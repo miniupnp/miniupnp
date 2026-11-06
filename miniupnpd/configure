@@ -94,7 +94,7 @@ case "$argv" in
 		echo " --uda-version=x.x     Set advertised UPnP version (default to ${UPNP_VERSION_MAJOR}.${UPNP_VERSION_MINOR})"
 		echo " --enable-udplite      Enable UDPLITE (RFC 3828) support"
 		echo " --disable-pppconn     Disable WANPPPConnection"
-		echo " --firewall=<name>     Force firewall type (nftables, iptables, pf, ipfw)"
+		echo " --firewall=<name>     Force firewall type (nftables, iptables, pf)"
 		echo " --libpfctl            Use libpfctl"
 		echo " --iptablespath=/path  Use a specific version of iptables"
 		echo " --disable-fork        Do not go to background and do not write pid file"
@@ -378,10 +378,6 @@ case $OS_NAME in
 			echo "Compiling for pf."
 			FW=pf
 		fi
-		if [ "$FW" = "ipfw" ] ; then
-			echo "!!! ipfw is known to not work with FreeBSD, please contribute !!!"
-			echo "!!! see https://github.com/miniupnp/miniupnp/issues/596       !!!"
-		fi
 		echo "#define USE_IFACEWATCHER 1" >> ${CONFIGFILE}
 		OS_URL=https://www.freebsd.org/
 		if [ "$CROSSBUILD" != "1" ] && [ -z "$V6SOCKETS_ARE_V6ONLY" ] ; then
@@ -572,13 +568,13 @@ case $OS_NAME in
 		# do not daemon() under macOS
 		NO_BACKGROUND_NO_PIDFILE=1
 		echo "#define USE_IFACEWATCHER 1" >> ${CONFIGFILE}
-		# OS X switched to pf since 10.7 Lion (Darwin 11.0)
-		if [ $MAJORVER -ge 11 ] ; then
-			FW=pf
-			echo "#define PFRULE_INOUT_COUNTS" >> ${CONFIGFILE}
-		else
-			FW=ipfw
+		# OS X has pf since 10.7 Lion (Darwin 11.0)
+		if [ $MAJORVER -lt 11 ] ; then
+			echo "Mac OS X before 10.7 has no pf"
+			exit 1
 		fi
+		FW=pf
+		echo "#define PFRULE_INOUT_COUNTS" >> ${CONFIGFILE}
 		OS_URL=https://developer.apple.com/macos/
 		;;
 	*)
@@ -619,9 +615,6 @@ case $FW in
 			echo "#define USE_LIBPFCTL 1" >> ${CONFIGFILE}
 		fi
         MINIUPNPD_DESC_SIZE=64
-		;;
-	ipfw)
-		echo "#define USE_IPFW 1" >> ${CONFIGFILE}
 		;;
 	iptables)
 		if ! [ "$OS_FAMILY" = "Linux" ] ; then
@@ -839,7 +832,7 @@ echo "#define MINIUPNPD_DESC_SIZE ${MINIUPNPD_DESC_SIZE}" >> ${CONFIGFILE}
 
 # define SUPPORT_REMOTEHOST if the FW related code really supports setting
 # a RemoteHost
-if [ \( "$FW" = "nftables" \) -o \( "$FW" = "iptables" \) -o \( "$FW" = "pf" \) -o \( "$FW" = "ipfw" \) ] ; then
+if [ \( "$FW" = "nftables" \) -o \( "$FW" = "iptables" \) -o \( "$FW" = "pf" \) ] ; then
 	echo "#define SUPPORT_REMOTEHOST" >> ${CONFIGFILE}
 fi
 
