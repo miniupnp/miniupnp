@@ -33,11 +33,13 @@ of the corpus, `notify_interval=10`) on a LAN network (of a fixture slot: `UPNP_
 the runner and daemon logs and the daemon's state directory of each run go to `.tmp/tests/upnp_wire/` in
 the repository (`status-data.json`, `runs/<time>/<build>/`).
 
-The runner runs once per build and family in a LAN container, with `e2e_run_family` of
+The runner runs once per build and family in a LAN container, with `e2e_run_families` of
 `common/e2e_lib.sh`, and the driver merges its rows into the report with `e2e_write_report`. A case that
-restarts the daemon (`kind: restart`, or `ssdp-listen` with `restart: true`) asks the driver for it
-through `router_call restart` (`--router-call-dir`); the driver's `restart_daemon` restarts the router
-container. The runner reads the daemon's `lease_file` from the state directory the driver shares (`--lease-file`).
+restarts the daemon (`kind: restart`, or `ssdp-listen` with `restart: true`; `requires: [restart]`) asks
+the driver for it through `router_call restart` (`--router-call-dir`); the driver's `restart_daemon`
+restarts the router container. A restart would break the case the other family runs at that moment, so
+these cases run first, one family after the other (`--restart-cases only`); then the other cases of IPv4
+and IPv6 run at once, in two containers (`--restart-cases skip`). The runner reads the daemon's `lease_file` from the state directory the driver shares (`--lease-file`).
 
 The runner can also be pointed at another daemon: `--router`, `--client-address`, `--family`, `--build`,
 `--interface` (the IPv6 multicast scope). Without `--router-call-dir` / `--lease-file` the cases that need
@@ -50,8 +52,8 @@ them are skipped.
 `run-freebsd.sh` runs the suite on the FreeBSD pf router of `pcp_e2e/run-freebsd.sh` (its QEMU VM, slots,
 `--reuse`, `up`, `down`), with a daemon built with `--igd2`, and fills the `freebsd-igd2` column of
 [status.md](status.md). That driver sources `freebsd-hooks.sh` (`PCP_E2E_SUITE_HOOKS`), whose functions
-replace its PCP ones: this suite's settings, `restart_daemon` in the VM, and `run_family`, which runs
-`e2e_run_family` as the Docker driver does. The cases of the lease file SKIP, as the file is in the VM.
+replace its PCP ones: this suite's settings, `restart_daemon` in the VM, and `run_families`, which runs
+`e2e_run_families` as the Docker driver does. The cases of the lease file SKIP, as the file is in the VM.
 
 ## On OpenBSD
 
