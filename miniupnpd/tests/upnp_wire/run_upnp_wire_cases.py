@@ -95,6 +95,10 @@ def validate(corpus):
         assert case.get("strict_path", True) is True, f"{where}: strict_path is true or absent"
         assert not ("strict_path" in case and "strict" in case.get("requires", [])), (
             f"{where}: requires: [strict] already runs on the strict build")
+        # ssdp_wait cuts a count: 0 step to SSDP_QUIET without --strict: only the strict build waits in full
+        assert on_strict_build(case) or not any(
+            step.get("kind") == "ssdp" and step.get("expect", {}).get("count") == 0 for step in case["steps"]), (
+            f"{where}: an ssdp step that expects no reply needs strict_path")
     return len(cases)
 
 
@@ -183,6 +187,13 @@ def self_test(corpus):
         raise AssertionError("a case name without doc, section and level must be rejected")
     except AssertionError as error:
         assert "not <doc>" in str(error), error
+    bad["sections"][0]["cases"][0].update(name="uda11-1-must-x", ref="UDA-1.1 §1",
+                                          steps=[{"kind": "ssdp", "expect": {"count": 0}}])
+    try:
+        validate(bad)
+        raise AssertionError("an ssdp step that expects no reply without strict_path must be rejected")
+    except AssertionError as error:
+        assert "needs strict_path" in str(error), error
     check_report_columns(lambda path, args: write_report(corpus, path, args), flatten_cases(corpus)[0], "upnp",
                          ("linux-igd1", "linux-igd2"))
     moved = str(read_corpus(lan4="172.28.9", lan6="2001:db8:1:9::"))
