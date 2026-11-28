@@ -1,7 +1,7 @@
 /* $Id: iptpinhole.c,v 1.24 2025/01/25 21:18:16 nanard Exp $ */
 /* MiniUPnP project
  * http://miniupnp.free.fr/ or https://miniupnp.tuxfamily.org/
- * (c) 2012-2025 Thomas Bernard
+ * (c) 2012-2026 Thomas Bernard
  * This software is subject to the conditions detailed
  * in the LICENCE file provided within the distribution */
 
@@ -132,9 +132,11 @@ new_match(int proto, unsigned short sport, unsigned short dport)
 	case IPPROTO_UDP:
 		name = "udp";
 		break;
+#if defined(ENABLE_UDPLITE) && defined(IPPROTO_UDPLITE)
 	case IPPROTO_UDPLITE:
 		name = "udplite";
 		break;
+#endif
 	default:
 		name = NULL;
 	}
