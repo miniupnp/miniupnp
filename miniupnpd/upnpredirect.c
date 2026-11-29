@@ -625,7 +625,13 @@ _upnp_delete_redir(unsigned short eport, int proto)
 int
 upnp_delete_redirection(unsigned short eport, const char * protocol)
 {
+	int proto;
 	syslog(LOG_INFO, "removing redirect rule port %hu %s", eport, protocol);
+	proto = proto_atoi(protocol);
+	if (proto < 0) {
+		syslog(LOG_WARNING, "upnp_delete_redirection: unsupported protocol \"%s\"", protocol);
+		return -1;
+	}
 	return _upnp_delete_redir(eport, proto_atoi(protocol));
 }
 
