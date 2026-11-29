@@ -475,6 +475,7 @@ int reload_from_lease_file6(void)
 	FILE * fd;
 	char * p, * p2;
 	unsigned short int_port, rem_port;
+	int iproto;
 	char * proto;
 	char * int_client;
 	char * desc;
@@ -585,7 +586,13 @@ int reload_from_lease_file6(void)
 			leaseduration = 0;	/* default value */
 		}
 
-		r = upnp_add_inboundpinhole(rem_client, rem_port, int_client, int_port, proto_atoi(proto),
+		iproto = proto_atoi(proto);
+		if (iproto < 0) {
+			syslog(LOG_WARNING, "unrecognized protocol \"%s\" in lease file", proto);
+			continue;
+		}
+
+		r = upnp_add_inboundpinhole(rem_client, rem_port, int_client, int_port, iproto,
                         		desc, leaseduration, &uid);
 		if(r == -1) {
 			syslog(LOG_ERR, "Failed to add %s:%hu -> %s:%hu protocol %s",
