@@ -127,8 +127,10 @@ Mutating MAP and PEER create, renew, and delete flows; enabled with --mutating.
 | map-renewal-extends-expiry | pcp | ipv4 | FAIL | — | — | linux: step 1 (pcp_map): response matched none of the expected replies: granted_lifetime was 120, expected 6 |
 | map-suggested-external-ipv4-all-zeros | pcp | ipv4 | PASS | — | PASS | RFC 6887 §5, §11.1: ::ffff:0.0.0.0 in the suggested external address means no preference for an IPv4 address, so the MAP succeeds. |
 | map-suggested-external-ipv4-all-zeros-prefer-failure | pcp | ipv4 | PASS | — | PASS | RFC 6887 §13.2: with PREFER_FAILURE, an all-zeros suggested address is not a mismatch; only the free suggested port binds the server. |
-| map-udplite-lifecycle | pcp | ipv4 | PASS | — | PASS | RFC 3828, RFC 6887 §11.1: a MAP for UDP-Lite (protocol 136) is created, renewed with the same external port and deleted. |
-| map-udplite-lifecycle | pcp | ipv6 | PASS | — | XFAIL | openbsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 8; expected: miniupnpd does not support UDP-Lite (RFC 3828, protocol 136) mappings on every firewall backend (#924). |
+| map-udplite-refused | pcp | ipv4 | PASS | — | — | RFC 6887 §11.1: a build without --enable-udplite refuses a MAP for UDP-Lite (protocol 136) with UNSUPP_PROTOCOL. |
+| map-udplite-refused | pcp | ipv6 | PASS | — | — | RFC 6887 §11.1: a build without --enable-udplite refuses a MAP for UDP-Lite (protocol 136) with UNSUPP_PROTOCOL. |
+| map-udplite-lifecycle | pcp | ipv4 | PASS | — | — | RFC 3828, RFC 6887 §11.1: a MAP for UDP-Lite (protocol 136) is created, renewed with the same external port and deleted. |
+| map-udplite-lifecycle | pcp | ipv6 | PASS | — | — | RFC 3828, RFC 6887 §11.1: a MAP for UDP-Lite (protocol 136) is created, renewed with the same external port and deleted. |
 
 ### RFC 6887 PCP: Edge cases
 
