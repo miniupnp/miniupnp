@@ -547,8 +547,10 @@ upnp_get_redirection_infos_by_index(int index,
 		else if(proto == IPPROTO_UDPLITE)
 			memcpy(protocol, "UDPLITE", 8);
 #endif /* IPPROTO_UDPLITE */
-		else
+		else if(proto == IPPROTO_UDP)
 			memcpy(protocol, "UDP", 4);
+		else
+			memcpy(protocol, "*UNKWN*", 8);
 		return 0;
 	}
 }
