@@ -259,7 +259,7 @@ proto_atoi(const char * protocol)
 #error "ENABLE_UDPLITE is defined but IPPROTO_UDPLITE is not"
 #endif /* IPPROTO_UDPLITE */
 #endif /* ENABLE_UDPLITE */
-	return -1;	// unknown
+	return -1;	/* unknown */
 }
 
 const char *
