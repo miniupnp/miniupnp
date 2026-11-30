@@ -3,7 +3,7 @@ name: i686-w64-mingw32
 
 # Controls when the action will run. Triggers the workflow on push or pull request
 # events but only for the master branch
-'on':
+on:
   push:
     branches: [master]
     paths:

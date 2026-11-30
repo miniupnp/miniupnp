@@ -13,7 +13,7 @@
 ---
 name: "CodeQL C/C++"
 
-'on':
+on:
   push:
     branches: [master]
   pull_request:
