@@ -1081,6 +1081,18 @@ DeletePortMappingRange(struct upnphttp * h, const char * action, const char * ns
 	unsigned short * port_list;
 	unsigned int i, number = 0;
 
+	/* WANIPConnection:2 Service 2.5.19 DeletePortMappingRange()
+	 * This action deletes port mapping entries defined by a range.
+	 * As the range is deleted, the array is compacted, the evented variable
+	 * PortMappingNumberOfEntries is decremented, and the evented variable
+	 * SystemUpdateID is incremented. When issued, this action will remove
+	 * all port mapping entries between NewStartPort and NewEndPort.
+	 * The NewManage argument is used to describe the intent of this action:
+	 * - If NewManage is set to "0" (false), then the gateway SHALL only
+	 *   remove port mappings having the InternalClient value matching IP
+	 *   address of the control point,
+	 * - If NewManage is set to "1" (true), the gateway SHALL remove all
+	 *   port mappings between NewStartPort and NewEndPort values. */
 	ParseNameValue(h->req_buf + h->req_contentoff, h->req_contentlen, &data);
 	startport_s = GetValueFromNameValueList(&data, "NewStartPort");
 	endport_s = GetValueFromNameValueList(&data, "NewEndPort");
@@ -1286,6 +1298,15 @@ GetListOfPortMappings(struct upnphttp * h, const char * action, const char * ns)
 	unsigned short * port_list;
 	unsigned int i, list_size = 0;
 
+	/* WANIPConnection:2 Service, 2.5.21 GetListOfPortMappings() :
+	 * This action returns a list of port mappings matching the arguments.
+	 * The operation of this action has two modes depending on NewManage value:
+	 * - If the NewManage argument is set to "0" (false), then this action
+	 *   returns a list of port mappings that have InternalClient value
+	 *   matching to the IP address of the control point between NewStartPort
+	 *   and NewEndPort,
+	 * - If the NewManage argument is set to "1" (true), then the gateway MUST
+	 *   return all port mappings between NewStartPort and NewEndPort. */
 	ParseNameValue(h->req_buf + h->req_contentoff, h->req_contentlen, &data);
 	startport_s = GetValueFromNameValueList(&data, "NewStartPort");
 	endport_s = GetValueFromNameValueList(&data, "NewEndPort");
