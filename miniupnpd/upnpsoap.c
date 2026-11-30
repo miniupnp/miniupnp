@@ -578,12 +578,7 @@ AddPortMapping(struct upnphttp * h, const char * action, const char * ns)
 	/* in WANIPConnection:2 Service, 2.3.20 allowed values for
 	 * PortMappingProtocol are TCP, UDP and "Vendor-defined",
 	 * allowing for vendor extensions */
-	if (!int_port || !ext_port || !protocol ||
-	   !(strcmp(protocol, "TCP") == 0 || strcmp(protocol, "UDP") == 0
-#if defined(ENABLE_UDPLITE)
-	   || strcmp(protocol, "UDPLITE") == 0
-#endif
-	   ))
+	if (!int_port || !ext_port || !protocol || proto_atoi(protocol) < 0)
 	{
 		ClearNameValueList(&data);
 		SoapError(h, 402, "Invalid Args");
