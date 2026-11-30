@@ -3,7 +3,7 @@ name: "CodeQL Python"
 
 # The Python half of codeql-analysis.yml. Python needs no build, so this
 # workflow skips the C build and runs only when Python files change.
-'on':
+on:
   push:
     branches: [master]
   pull_request:
