@@ -634,7 +634,7 @@ upnp_delete_redirection(unsigned short eport, const char * protocol)
 		syslog(LOG_WARNING, "upnp_delete_redirection: unsupported protocol \"%s\"", protocol);
 		return -1;
 	}
-	return _upnp_delete_redir(eport, proto_atoi(protocol));
+	return _upnp_delete_redir(eport, proto);
 }
 
 /* upnp_get_portmapping_number_of_entries() */
