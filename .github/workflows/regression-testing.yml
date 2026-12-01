@@ -22,7 +22,7 @@ name: 'miniupnpd: Regression testing'
 # with master's daemon and fails with the pull request's fails the job. On a push to
 # master, "master" is the commit before the push.
 
-'on':
+on:
   pull_request:
     branches: [master]
     paths:
