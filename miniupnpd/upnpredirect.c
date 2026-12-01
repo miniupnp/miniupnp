@@ -549,7 +549,7 @@ upnp_get_redirection_infos_by_index(int index,
 #endif /* IPPROTO_UDPLITE */
 		else if(proto == IPPROTO_UDP)
 			memcpy(protocol, "UDP", 4);
-		else
+		else	/* protocol is char[8] in callers: "*UNKNOWN*" won't fit */
 			memcpy(protocol, "*UNKWN*", 8);
 		return 0;
 	}
