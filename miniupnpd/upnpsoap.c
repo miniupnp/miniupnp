@@ -575,7 +575,10 @@ AddPortMapping(struct upnphttp * h, const char * action, const char * ns)
 	desc = GetValueFromNameValueList(&data, "NewPortMappingDescription");
 	leaseduration_str = GetValueFromNameValueList(&data, "NewLeaseDuration");
 
-	if (!int_port || !ext_port || !protocol)
+	/* in WANIPConnection:2 Service, 2.3.20 allowed values for
+	 * PortMappingProtocol are TCP, UDP and "Vendor-defined",
+	 * allowing for vendor extensions */
+	if (!int_port || !ext_port || !protocol || proto_atoi(protocol) < 0)
 	{
 		ClearNameValueList(&data);
 		SoapError(h, 402, "Invalid Args");
@@ -706,7 +709,10 @@ AddAnyPortMapping(struct upnphttp * h, const char * action, const char * ns)
 	if(leaseduration == 0)
 		leaseduration = 604800;
 
-	if (!int_ip || !ext_port || !int_port || !protocol)
+	/* in WANIPConnection:2 Service, 2.3.20 allowed values for
+	 * PortMappingProtocol are TCP, UDP and "Vendor-defined",
+	 * allowing for vendor extensions */
+	if (!int_ip || !ext_port || !int_port || !protocol || proto_atoi(protocol) < 0)
 	{
 		ClearNameValueList(&data);
 		SoapError(h, 402, "Invalid Args");
@@ -1075,6 +1081,18 @@ DeletePortMappingRange(struct upnphttp * h, const char * action, const char * ns
 	unsigned short * port_list;
 	unsigned int i, number = 0;
 
+	/* WANIPConnection:2 Service 2.5.19 DeletePortMappingRange()
+	 * This action deletes port mapping entries defined by a range.
+	 * As the range is deleted, the array is compacted, the evented variable
+	 * PortMappingNumberOfEntries is decremented, and the evented variable
+	 * SystemUpdateID is incremented. When issued, this action will remove
+	 * all port mapping entries between NewStartPort and NewEndPort.
+	 * The NewManage argument is used to describe the intent of this action:
+	 * - If NewManage is set to "0" (false), then the gateway SHALL only
+	 *   remove port mappings having the InternalClient value matching IP
+	 *   address of the control point,
+	 * - If NewManage is set to "1" (true), the gateway SHALL remove all
+	 *   port mappings between NewStartPort and NewEndPort values. */
 	ParseNameValue(h->req_buf + h->req_contentoff, h->req_contentlen, &data);
 	startport_s = GetValueFromNameValueList(&data, "NewStartPort");
 	endport_s = GetValueFromNameValueList(&data, "NewEndPort");
@@ -1280,6 +1298,15 @@ GetListOfPortMappings(struct upnphttp * h, const char * action, const char * ns)
 	unsigned short * port_list;
 	unsigned int i, list_size = 0;
 
+	/* WANIPConnection:2 Service, 2.5.21 GetListOfPortMappings() :
+	 * This action returns a list of port mappings matching the arguments.
+	 * The operation of this action has two modes depending on NewManage value:
+	 * - If the NewManage argument is set to "0" (false), then this action
+	 *   returns a list of port mappings that have InternalClient value
+	 *   matching to the IP address of the control point between NewStartPort
+	 *   and NewEndPort,
+	 * - If the NewManage argument is set to "1" (true), then the gateway MUST
+	 *   return all port mappings between NewStartPort and NewEndPort. */
 	ParseNameValue(h->req_buf + h->req_contentoff, h->req_contentlen, &data);
 	startport_s = GetValueFromNameValueList(&data, "NewStartPort");
 	endport_s = GetValueFromNameValueList(&data, "NewEndPort");
@@ -1289,7 +1316,7 @@ GetListOfPortMappings(struct upnphttp * h, const char * action, const char * ns)
 	if(startport_s == NULL || endport_s == NULL || protocol == NULL ||
 	   number_s == NULL || !is_numeric(number_s) ||
 	   !is_numeric(startport_s) || !is_numeric(endport_s) ||
-	   !(strcmp(protocol, "TCP") == 0 || strcmp(protocol, "UDP") == 0)) {
+	   (proto_atoi(protocol) < 0)) {
 		SoapError(h, 402, "Invalid Args");
 		ClearNameValueList(&data);
 		return;
@@ -1985,8 +2012,8 @@ AddPinhole(struct upnphttp * h, const char * action, const char * ns)
 		goto clear_and_exit;
 	}
 	if(proto != IPPROTO_UDP && proto != IPPROTO_TCP
-#ifdef IPPROTO_UDPITE
-	   && atoi(protocol) != IPPROTO_UDPLITE
+#if defined(IPPROTO_UDPLITE) && defined(ENABLE_UDPLITE)
+	   && proto != IPPROTO_UDPLITE
 #endif
 	  )
 	{

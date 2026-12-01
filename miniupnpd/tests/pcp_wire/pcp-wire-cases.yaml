@@ -12,6 +12,8 @@ profiles:
     description: 'Daemon fixture with pcp_min_lifetime_override=2, so a PCP lifetime of a few seconds is granted.'
   min-lifetime-only:
     description: 'Daemon fixture with min_lifetime=2 and without pcp_min_lifetime_override: the minimum stays 120 s.'
+  udplite:
+    description: 'Daemon built with --enable-udplite, so it maps UDP-Lite (RFC 3828, protocol 136).'
 defs:
   steps:
     map-success-mapping:
@@ -1865,8 +1867,30 @@ sections:
       \ suggested port binds the server."
   # github #924: UDP-Lite (RFC 3828, IP protocol 136). The iptables backend uses a udp match for it on IPv4 (the
   # commit fails) and on IPv6 writes a udplite rule that ip6tables cannot list or save. Linux 7.1 removed UDP-Lite
-  # (the IPv4 and IPv6 sockets; deprecated since 2023), which favours refusing it with UNSUPP_PROTOCOL there.
+  # (the IPv4 and IPv6 sockets; deprecated since 2023), so miniupnpd maps it only when built with --enable-udplite.
+  - name: map-udplite-refused
+    protocol: pcp
+    families: [ipv4, ipv6]
+    mutating: true
+    request:
+      kind: protocol_sequence
+      steps:
+      - protocol: pcp
+        request: {pcp: MAP, lifetime: 300, nonce: '924924924924924924924925', protocol: 136, internal_port: 50157,
+                  external_port: 50157}
+        expect: {version: 2, opcode: MAP_RESPONSE, result: [UNSUPP_PROTOCOL], length: 60}
+      cleanup:
+      - protocol: pcp
+        request: {pcp: MAP, lifetime: 0, nonce: '924924924924924924924925', protocol: 136, internal_port: 50157}
+        expect: {version: 2, opcode: MAP_RESPONSE, result: [SUCCESS, UNSUPP_PROTOCOL], length: 60}
+    expect:
+      kind: lifecycle
+      result: [SUCCESS]
+    description: "RFC 6887 \xA711.1: a build without --enable-udplite refuses a MAP for UDP-Lite (protocol 136) with\
+      \ UNSUPP_PROTOCOL."
+  # The same with the udplite profile (run-docker.sh builds that daemon with --enable-udplite).
   - name: map-udplite-lifecycle
+    profiles: [udplite]
     protocol: pcp
     families: [ipv4, ipv6]
     mutating: true

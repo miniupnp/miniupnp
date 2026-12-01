@@ -247,7 +247,7 @@ tomato_delete(void)
 	unsigned short eport;
 	unsigned short iport;
 	unsigned int leaseduration;
-	char proto[4];
+	char proto[8];
 	char iaddr[32];
 	char desc[64];
 	char rhost[32];

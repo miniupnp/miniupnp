@@ -1274,6 +1274,23 @@ static int ValidatePCPMsg(pcp_info_t *pcp_msg_info)
 		return 0;
 	}
 
+	/* RFC6887, section 11.3 : If the PCP server or PCP-controlled device
+	 * does not support the protocol, the UNSUPP_PROTOCOL error MUST be
+	 * returned.
+	 * We support at least TCP and UDP */
+	if (pcp_msg_info->protocol != 0 &&
+	    pcp_msg_info->protocol != IPPROTO_TCP &&
+#if defined(ENABLE_UDPLITE) && defined(IPPROTO_UDPLITE)
+	    pcp_msg_info->protocol != IPPROTO_UDPLITE &&
+#endif
+	    pcp_msg_info->protocol != IPPROTO_UDP) {
+		syslog(LOG_INFO, "PCP %s: unsupported protocol %hhu",
+		       getPCPOpCodeStr(pcp_msg_info->opcode),
+		       pcp_msg_info->protocol);
+		pcp_msg_info->result_code = PCP_ERR_UNSUPP_PROTOCOL;
+		return 0;
+	}
+
 	if (pcp_msg_info->pfailure_present) {
 		/* RFC 6887 section 13.2 requires a nonzero suggested port,
 		 * even when a suggested external address is supplied. */

@@ -485,6 +485,7 @@ tool. The default is `baseline`.
 | `baseline` | A daemon that leaves PORT_SET unprocessed and grants one MAP port. |
 | `port-set` | An allocator configured to grant the complete sets used by the corpus. |
 | `port-set-limited` | An allocator configured for two ports per new set and four ports per client. |
+| `udplite` | A daemon built with `--enable-udplite`. A full `run-docker.sh` run builds one and runs these cases on it. |
 
 Selecting a profile changes the cases and expectations; it does not enable a
 daemon feature or configure allocator quotas. Read the

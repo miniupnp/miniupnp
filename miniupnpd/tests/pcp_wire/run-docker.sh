@@ -302,12 +302,25 @@ run_profile() {
 	done
 }
 if [ "${PCP_TEST_LEASE_CASES:-1}" = 1 ] && [ "$#" -eq 0 ]; then
+	# Lease restart: create, restart the daemon, verify
 	for lease_family in ipv4 ipv6; do
 		run_lease_restart "$lease_family" || test_status=1
 	done
+
 	if [ "$WAN_PEER" = 0 ]; then
+		# Profile short-lifetime: PCP lifetimes of a few seconds
 		run_profile short-lifetime 'pcp_min_lifetime_override=2' lease-short-lifetime-granted map-renewal-extends-expiry lease-expiry || test_status=1
+
+		# Profile min-lifetime-only: min_lifetime without the PCP override
 		run_profile min-lifetime-only 'min_lifetime=2' lease-min-lifetime-without-option || test_status=1
+
+		# Profile udplite: a daemon built with --enable-udplite, on both families
+		default_mount=$DAEMON_MOUNT
+		e2e_build_daemon "--igd2 --enable-udplite"
+		DAEMON_MOUNT=$DAEMON_DIR:/opt/miniupnpd:ro
+		run_profile udplite '' map-udplite-lifecycle || test_status=1
+		run_tests ipv6 --profile udplite --case map-udplite-lifecycle || test_status=1
+		DAEMON_MOUNT=$default_mount
 	fi
 fi
 
