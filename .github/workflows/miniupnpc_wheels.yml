@@ -140,8 +140,6 @@ jobs:
               matrix: windows
             arch:
               matrix: universal2
-          - os:  # excluding windows entirely as that is presently handled in AppVeyor
-              matrix: windows
           - os:
               matrix: windows
             arch:
@@ -223,7 +221,6 @@ jobs:
           mingw32-make -f Makefile.mingw CC=gcc
           python -m pip install setuptools wheel
           mingw32-make -f Makefile.mingw pythonmodule PYTHON=python
-          7z a dist/*.whl miniupnpc.dll
           mkdir ../dist
           cp dist/*.whl ../dist
 
