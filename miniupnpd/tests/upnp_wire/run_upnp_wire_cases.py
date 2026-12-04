@@ -160,8 +160,8 @@ def missing_requirement(args):
             return "requires a build with UPNP_STRICT (configure --strict)"
         if "restart" in case.get("requires", []) and not args.router_call_dir:
             return "requires the driver's daemon restart (--router-call-dir)"
-        if "lease-file" in case.get("requires", []) and not args.lease_file:
-            return "requires the daemon's lease file (--lease-file)"
+        if "lease-file" in case.get("requires", []) and not (args.lease_file or args.lease_file_call):
+            return "requires the daemon's lease file (--lease-file or --lease-file-call)"
         return None
     return reason
 
@@ -210,7 +210,7 @@ def self_test(corpus):
 
 def run_selected(corpus, args, cases):
     variables = build_variables(corpus, args)
-    lease = LeaseSource(files=args.lease_file)
+    lease = LeaseSource(files=args.lease_file, call_dir=args.router_call_dir if args.lease_file_call else None)
     if args.second_client:
         prefix = "/64" if ":" in args.second_client else "/24"
         subprocess.run(["ip", "address", "add", args.second_client + prefix, "dev", args.interface,
@@ -241,6 +241,8 @@ def main():
                         help="only the cases that restart the daemon (requires: [restart]), or only the others: "
                              "the driver runs the others of both families at once")
     parser.add_argument("--lease-file", help="the daemon's lease_file, shared by the driver")
+    parser.add_argument("--lease-file-call", action="store_true",
+                        help="ask the driver for the daemon's lease files (router_call lease-file; a VM router)")
     parser.add_argument("--results", help="write the outcomes of the run to this file, for --write-status")
     add_status_arguments(parser, os.path.dirname(os.path.abspath(__file__)), SUITE, platform=None)
     parser.add_argument("--list-runs", action="store_true",
