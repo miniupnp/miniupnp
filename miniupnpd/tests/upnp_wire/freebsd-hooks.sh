@@ -1,8 +1,8 @@
 # shellcheck shell=sh disable=SC2034 # sourced by pcp_e2e/run-freebsd.sh, which uses these variables
 # The suite hooks of upnp_wire/run-freebsd.sh and run-openbsd.sh: pcp_e2e/run-freebsd.sh sources this
 # file after its own functions, so these replace them. Uses the variables of that script. The whole
-# corpus of one family runs in one LAN container, both families at once (e2e_run_families); the cases of
-# the lease file SKIP (the file is in the VM).
+# corpus of one family runs in one LAN container, both families at once (e2e_run_families); the runner
+# reads the lease files in the VM through the driver (--lease-file-call, read_lease_files).
 DIR=$ROOT/miniupnpd/tests/upnp_wire
 E2E_RUNNER=run_upnp_wire_cases.py
 E2E_UPNP=    # the driver sets it for the pcp_e2e runner
@@ -21,7 +21,10 @@ phase_settings() {
 
 restart_daemon() { vm sh $ROUTER_SCRIPT restart; }
 
+# the lease_file and lease_file6 of pf-router.sh; a file the daemon did not write yet has no lines
+read_lease_files() { vm "cat /var/tmp/miniupnpd.leases /var/tmp/miniupnpd.leases6 2>/dev/null; true"; }
+
 run_families() {
-  e2e_run_families
+  e2e_run_families --lease-file-call
   $SSH "$PRIV cat /tmp/pcp-e2e/miniupnpd.log" >"$RUN_DIR/daemon.log" 2>&1 || true
 }

@@ -289,6 +289,7 @@ e2e_router_policy() {
 # lose-rules needs lose_rules, which removes the rules of the daemon and prints their number before and after.
 # restart needs restart_daemon, which restarts the daemon with its state (the lease file) and returns once
 # it answers again.
+# lease-file needs read_lease_files, which prints the daemon's lease files (a router in a VM).
 router_call() {
   case $1 in
     case-start:*)
@@ -304,6 +305,7 @@ EOF
     restart)
       echo "restarting the daemon for the runner" >&2
       restart_daemon >/dev/null && echo restarted ;;
+    lease-file) read_lease_files ;;
     *) echo "unknown router command: $1" ;;
   esac
 }

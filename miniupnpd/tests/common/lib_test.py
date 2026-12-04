@@ -803,12 +803,14 @@ class LeaseSource:
 
     files: their paths when the fixture shares them (--state-file, once for lease_file, once for lease_file6);
     command: prints them when the daemon runs elsewhere, a VM (--state-command);
+    call_dir: or the driver prints them (router_call lease-file), for a runner in a container beside a VM;
     snapshot_dir: where the create and verify phases keep the lease-file snapshots (--snapshot-dir)."""
 
-    def __init__(self, files=None, command=None, snapshot_dir=None):
+    def __init__(self, files=None, command=None, snapshot_dir=None, call_dir=None):
         self.files = [files] if isinstance(files, str) else list(files or [])
         self.command = command
         self.snapshot_dir = snapshot_dir
+        self.call_dir = call_dir
 
     @classmethod
     def from_args(cls, args):
@@ -834,7 +836,9 @@ class LeaseSource:
         return lease_records(self.read_raw())
 
     def raw_lines(self):
-        """The lines as written, from --state-command or the files."""
+        """The lines as written, from --state-command, the driver or the files."""
+        if self.call_dir:
+            return router_call(self.call_dir, "lease-file").splitlines()
         if self.command:
             result = subprocess.run(shlex.split(self.command), capture_output=True, text=True, check=False)
             if result.returncode != 0:
@@ -3659,7 +3663,7 @@ def run_upnp_lease_step(step, variables, lease):
     pattern = resolve_value(step.get("match", ""), variables)
     deadline = time.monotonic() + step.get("wait_seconds", 0)
     while True:
-        lines = [line for line in (lease.raw_lines() if lease.file or lease.command else []) if line.strip()]
+        lines = [line for line in (lease.raw_lines() if lease.file or lease.command or lease.call_dir else []) if line.strip()]
         matched = [line for line in lines if re.search(pattern, line)]
         values = {"count": len(matched), "lines": matched, "all": len(lines)}
         if matched:

@@ -53,10 +53,12 @@ restarts the daemon (`kind: restart`, or `ssdp-listen` with `restart: true`; `re
 the driver for it through `router_call restart` (`--router-call-dir`); the driver's `restart_daemon`
 restarts the router container. A restart would break the case the other family runs at that moment, so
 these cases run first, one family after the other (`--restart-cases only`); then the other cases of IPv4
-and IPv6 run at once, in two containers (`--restart-cases skip`). The runner reads the daemon's `lease_file` from the state directory the driver shares (`--lease-file`).
+and IPv6 run at once, in two containers (`--restart-cases skip`). The runner reads the daemon's `lease_file` from the state directory the driver shares (`--lease-file`);
+on FreeBSD and OpenBSD it asks the driver, which reads the lease files in the VM (`--lease-file-call`,
+`router_call lease-file`).
 
 The runner can also be pointed at another daemon: `--router`, `--client-address`, `--family`, `--build`,
-`--interface` (the IPv6 multicast scope). Without `--router-call-dir` / `--lease-file` the cases that need
+`--interface` (the IPv6 multicast scope). Without `--router-call-dir` / `--lease-file` (or `--lease-file-call`) the cases that need
 them are skipped.
 
 ## On FreeBSD
@@ -70,8 +72,7 @@ them are skipped.
 the build and configuration of a run (`upnp_run`), `restart_daemon` in the VM, and `run_families`, which
 runs `e2e_run_families` as the Docker driver does. The `enter_phase` of that driver starts the daemon
 from a clean state for each later run, and first builds it again in the VM when the run needs another
-build. Each run writes into its own folder `<run>/` of the artifacts, as on Docker. The cases of the lease
-file SKIP, as the file is in the VM.
+build. Each run writes into its own folder `<run>/` of the artifacts, as on Docker.
 
 ## On OpenBSD
 
