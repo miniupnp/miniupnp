@@ -35,7 +35,7 @@ each, and their order the order of the runs (`run_upnp_e2e_cases.py --list-runs`
 `common/e2e_lib.sh`).
 It runs the cases of each run and address family in one runner container.
 The results go into [status.md](status.md), one column per platform and run (`linux-igd2`, `linux-igd1-light`); the raw results and the logs (runner, daemon per case, ruleset and lease file after each request)
-into `.tmp/tests/upnp_e2e/` of the repository.
+into `.tmp/tests/upnp_e2e/` of the repository. A `--case` run writes its report, data and logs into `cases-<time>/` there instead, and leaves `status.md` alone; `--output DIR` puts them in DIR. `--help` lists the options.
 
 ## On FreeBSD
 

@@ -40,6 +40,9 @@
 #   --reset                                  go back to the checkpoint of the first start (the
 #                                            tree built, the router up) before the stages
 #   --no-restart | --only-restart            skip / only run the restart check
+#   --case NAME                              run only that case (repeatable), see --output
+#   --output DIR                             the report, its data and the logs in DIR (a --case
+#                                            run: in cases-<time>/ of the logs), not status.md
 #
 # The fixture lives in $PCP_TEST_FREEBSD_CACHE/e2e-vm/$PCP_E2E_VM_NAME (default name
 # "slotN"; SSH port PCP_E2E_FREEBSD_SSH_PORT, default 2230+N, so it does not clash with
@@ -151,6 +154,8 @@ while [ "$argc" -gt 0 ]; do
   esac
 done
 e2e_parse_args "$@"
+e2e_output "$ARTIFACTS"
+ARTIFACTS=${E2E_OUTPUT_DIR:-$ARTIFACTS}
 # --freebsd-version or PCP_TEST_FREEBSD_VERSION; empty: the newest (vmlib_freebsd_image)
 # PCP_TEST_OPENBSD_VERSION for OpenBSD (default: vmlib_openbsd_image's)
 case "$ROUTER" in
