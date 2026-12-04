@@ -601,6 +601,16 @@ class LeaseFileStepTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "--state-command failed"):
             failing.lines()
 
+    def test_router_call_replaces_the_file(self):
+        calls = []
+        answer = lambda directory, command: calls.append((directory, command)) or LEASE_MAP4 + "\n" + LEASE_MAP6 + "\n"
+        with patch.object(lib_test, "router_call", answer):
+            lib_test.run_lease_file_step({"lines": [{"kind": "PCP-M", "count": 2}]}, {"case_name": "call"},
+                                          lib_test.LeaseSource(call_dir="calls"))
+            lib_test.run_upnp_lease_step({"match": "^UDP:43333:", "expect": {"count": 1}}, {},
+                                         lib_test.LeaseSource(call_dir="calls"))
+        self.assertEqual(calls, [("calls", "lease-file")] * 2)
+
     def test_wait_seconds_waits_for_lines_to_go(self):
         self.write(LEASE_MAP4)
         with self.assertRaises(AssertionError):

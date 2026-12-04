@@ -294,6 +294,7 @@ e2e_router_policy() {
 # admin_clear, which removes them. daemon-chain-forward:FAMILY:PROTO:EXTERNAL:INTERNAL needs
 # daemon_chain_forward, which adds a port forward without a comment inside the NAT chain of the daemon
 # and prints "ok"; admin_clear removes it too.
+# lease-file needs read_lease_files, which prints the daemon's lease files (a router in a VM).
 router_call() {
   case $1 in
     case-start:*)
@@ -312,6 +313,7 @@ EOF
     admin-forward:*) admin_forward "${1#admin-forward:}" ;;
     daemon-chain-forward:*) daemon_chain_forward "${1#daemon-chain-forward:}" ;;
     admin-clear) admin_clear ;;
+    lease-file) read_lease_files ;;
     *) echo "unknown router command: $1" ;;
   esac
 }
