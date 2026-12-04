@@ -210,8 +210,19 @@ e2e_self_test() {
   fi
 }
 
+# e2e_usage [all]: the usage lines of the script the user called (E2E_SCRIPT, which a wrapper exports
+# before it hands its options on; default $0), or with "all" its whole header comment.
+e2e_usage() {
+  if [ "${1:-}" = all ]; then
+    sed -n '2,/^[^#]/s/^# \{0,1\}//p' "${E2E_SCRIPT:-$0}"
+  else
+    sed -n '2,/^[^#]/s/^#   \([^ ]*run-[a-z-]*\.sh\)/usage: \1/p' "${E2E_SCRIPT:-$0}"
+  fi
+}
+
 # e2e_parse_args "$@": --case NAME (repeatable) selects cases into SELECTED_CASES; --freebsd-version
-# RELEASE sets PCP_TEST_FREEBSD_VERSION for the VM drivers.
+# RELEASE sets PCP_TEST_FREEBSD_VERSION for the VM drivers; --output DIR sets E2E_OUTPUT_DIR (see
+# e2e_output); --help prints the header of the script.
 e2e_parse_args() {
   SELECTED_CASES=
   while [ "$#" -gt 0 ]; do
@@ -230,9 +241,43 @@ e2e_parse_args() {
         export PCP_TEST_FREEBSD_VERSION
         shift 2
         ;;
-      *) echo "unsupported option: $1 (--case NAME and --freebsd-version RELEASE are accepted)" >&2; exit 2 ;;
+      --output)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || { echo "--output requires a directory" >&2; exit 2; }
+        E2E_OUTPUT_DIR=$2
+        shift 2
+        ;;
+      -h|--help) e2e_usage all; exit 0 ;;
+      *)
+        echo "unsupported option: $1" >&2
+        { e2e_usage; echo "(--help for more)"; } >&2
+        exit 2
+        ;;
     esac
   done
+}
+
+# e2e_output LOGS: where the run writes. Without --output and --case: STATUS_FILE and
+# E2E_STATUS_DATA_FILE as the script set them, the logs in LOGS. --output DIR, or a --case run that
+# would write a committed status.md (in LOGS/cases-<time>, so a partial run leaves it alone): the
+# report, its data and the logs (E2E_OUTPUT_DIR) all in that directory. The report and the data start
+# as copies of the script's. E2E_CASES_TO_REPORT=1 (compare_daemon_branches.py, which reads the report
+# of a scratch tree) keeps a --case run on the script's files.
+e2e_output() {
+  if [ -z "${E2E_OUTPUT_DIR:-}" ] && [ -n "${SELECTED_CASES:-}" ] && [ "${E2E_CASES_TO_REPORT:-0}" != 1 ]; then
+    case "$STATUS_FILE" in
+      */miniupnpd/tests/*/status.md) E2E_OUTPUT_DIR=$1/cases-$(date -u +%Y-%m-%dT%H-%M-%SZ) ;;
+    esac
+  fi
+  [ -n "${E2E_OUTPUT_DIR:-}" ] || return 0
+  mkdir -p "$E2E_OUTPUT_DIR"
+  E2E_OUTPUT_DIR=$(CDPATH='' cd -- "$E2E_OUTPUT_DIR" && pwd)
+  [ -e "$E2E_OUTPUT_DIR/status.md" ] || [ ! -f "$STATUS_FILE" ] || cp "$STATUS_FILE" "$E2E_OUTPUT_DIR/status.md"
+  [ -e "$E2E_OUTPUT_DIR/status-data.json" ] || [ ! -f "${E2E_STATUS_DATA_FILE:-}" ] \
+    || cp "$E2E_STATUS_DATA_FILE" "$E2E_OUTPUT_DIR/status-data.json"
+  STATUS_FILE=$E2E_OUTPUT_DIR/status.md
+  E2E_STATUS_DATA_FILE=$E2E_OUTPUT_DIR/status-data.json
+  export E2E_OUTPUT_DIR E2E_STATUS_DATA_FILE
+  echo "Output: $E2E_OUTPUT_DIR (status.md, status-data.json, logs)"
 }
 
 # The suite of the functions below: E2E_RUNNER (default the pcp_e2e runner) in DIR, and
