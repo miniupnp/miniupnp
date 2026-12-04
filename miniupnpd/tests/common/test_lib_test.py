@@ -615,12 +615,12 @@ class PacketCaptureTests(unittest.TestCase):
     def test_start_and_stop_write_the_log(self):
         with tempfile.TemporaryDirectory() as directory:
             tcpdump = self.fake_tcpdump(directory, "trap 'echo stopped >&2; exit 0' INT\n"
-                                                   "echo 'listening on lo' >&2\n"
+                                                   "echo 'Listening for' >&2\n"
                                                    "while :; do sleep 0.1; done\n")
             capture = lib_test.PacketCapture.start(tcpdump, "lo", "udp", directory, "case", 2)
             capture.stop()
             with open(os.path.join(directory, "case.tcpdump.log"), encoding="utf-8") as log:
-                self.assertEqual(log.read(), "listening on lo\nstopped\n")
+                self.assertEqual(log.read(), "Listening for\nstopped\n")
 
     def test_a_silent_tcpdump_does_not_hang_the_start(self):
         with tempfile.TemporaryDirectory() as directory:
