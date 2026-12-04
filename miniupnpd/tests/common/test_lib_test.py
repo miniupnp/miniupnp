@@ -1159,6 +1159,20 @@ class StatusReportTests(unittest.TestCase):
                           "freebsd", "freebsd-igd2", "freebsd-igd1", "debian-iptables", "openbsd",
                           "openbsd-igd2"])
 
+    def test_report_without_data_keeps_other_platforms(self):
+        # a new worktree has the committed report but no data: the report is the start
+        self.write("linux", "ipv4", {"pcp/a": ("FAIL", "got 1 | want 2"), "natpmp/b": ("PASS", "ok")})
+        self.write("linux", "ipv6", {"pcp/a": ("XFAIL", "known")}, run={"target": "[::1]:5351"})
+        before = self.write("freebsd", "ipv4", {"pcp/a": ("SKIP", "no fixture"), "pcp/c": ("FAIL", "late")})
+        os.unlink(self.data)
+        self.assertEqual(lib_test.render_status("Demo", lib_test.read_status_report(self.report), self.data,
+                                                self.sections), before)
+        after = self.write("openbsd", "ipv4", {"pcp/c": ("PASS", "")})
+        self.assertIn("| c | pcp | ipv4 | — | FAIL | PASS | freebsd: late |", after)
+        self.assertIn("| a | pcp | ipv4 | FAIL | SKIP | — | linux: got 1 \\| want 2; freebsd: no fixture |", after)
+        self.assertIn("(updated ", after.split("**linux**")[1].split("\n")[0])
+        self.assertIn("ipv6: target `[::1]:5351`", after)
+
     def test_runs_ending_together_lose_no_result(self):
         names = [f"case-{number}" for number in range(8)]
         sections = [{"title": "S", "description": "", "cases": [
