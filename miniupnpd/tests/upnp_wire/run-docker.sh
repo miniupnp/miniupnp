@@ -7,7 +7,7 @@
 # The results go into status.md (a part per run, e.g. linux-igd2, and each -strict); the raw data, the
 # logs and the daemon's state files of each run into .tmp/tests/upnp_wire/ of the repository.
 #
-#   run-docker.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--all-cases] [--case NAME]...
+#   run-docker.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--all-cases] [--case NAME]... [--output DIR]
 #
 # One call runs every case of each build, then the strict-path cases on the same built with --strict.
 # --base runs only the builds without --strict, --strict only those with it. A build option keeps the
@@ -47,6 +47,8 @@ while [ "$args" -gt 0 ]; do
   esac
 done
 e2e_parse_args "$@"
+e2e_output "$DATA_DIR"
+RUN_ROOT=${E2E_OUTPUT_DIR:-$RUN_ROOT}
 VERSIONS=${versions:-${UPNP_WIRE_BUILDS:-$(upnp_default_builds)}}
 command -v "$DOCKER" >/dev/null 2>&1 || { echo "Docker is required." >&2; exit 2; }
 e2e_self_test

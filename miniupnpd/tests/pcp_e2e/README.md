@@ -256,7 +256,9 @@ The report has the same structure as the one of `pcp_wire` (both are written by
 platform. A run updates only its own platform's column and the address families it
 ran. The raw results are in `.tmp/tests/pcp_e2e/status-data.json` of the repository
 (`E2E_STATUS_DATA_FILE` to change that), not in the test directory. Writing the
-report needs `python3` with PyYAML on the host.
+report needs `python3` with PyYAML on the host. A `--case` run writes its report, data and logs into
+`cases-<time>/` of the logs (`.tmp/pcp-e2e/`) and leaves `status.md` alone; `--output DIR` puts them
+in DIR. `--help` lists the options.
 
 ## Self-test
 
