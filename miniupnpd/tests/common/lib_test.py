@@ -1124,6 +1124,15 @@ def write_status(path, title, suite, platform, family, run, results, sections, d
                  keep_if_skipped=(), platform_cases=None):
     """Merge one run into the data of the suite (data_path, default status_data_path(suite)) and
     rewrite the report at `path` and the data."""
+    known = {case_key(case) for section in sections for case in section["cases"]}
+    rewrite_status(path, title, suite, sections, data_path, extra_lines,
+                   lambda data: merge_status(data, platform, family, run, results, known, keep_if_skipped,
+                                             platform_cases))
+
+
+def rewrite_status(path, title, suite, sections, data_path=None, extra_lines=(), update=None):
+    """Rewrite the report at `path` and the data (data_path, default status_data_path(suite)) after
+    update(data) changed the data; without update, only render the data again."""
     data_path = data_path or status_data_path(suite)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(data_path)), exist_ok=True)
@@ -1133,8 +1142,8 @@ def write_status(path, title, suite, platform, family, run, results, sections, d
         fcntl.flock(lock, fcntl.LOCK_EX)
         # a worktree without the data (it is not committed) starts from the committed report
         data = load_status_data(data_path) if os.path.exists(data_path) else read_status_report(path)
-        known = {case_key(case) for section in sections for case in section["cases"]}
-        merge_status(data, platform, family, run, results, known, keep_if_skipped, platform_cases)
+        if update:
+            update(data)
         report = render_status(title, data, data_path, sections, extra_lines)
         with open(data_path, "w", encoding="utf-8") as data_file:
             json.dump(data, data_file, indent=1)
@@ -1173,7 +1182,13 @@ def write_status_report(path, title, suite, platform, family, run, sections, out
 
 def write_suite_report(args, title, suite, family, sections, outcomes, run=None, **options):
     """The report of one run: what every runner says about it. run: what the report says about the run
-    (default its --run-info); options: write_status_report's."""
+    (default its --run-info); options: write_status_report's. With --render-status, merge nothing: only
+    render the report again from the data."""
+    if args.render_status:
+        rewrite_status(args.status_file, title, suite, sections, args.status_data_file,
+                       options.get("extra_lines", ()))
+        print(f"Status report written to {args.status_file}")
+        return
     write_status_report(args.status_file, title, suite, args.platform, family,
                         key_value_pairs(args.run_info) if run is None else run, sections, outcomes,
                         data_path=args.status_data_file, **options)
@@ -1195,6 +1210,9 @@ def write_driver_status(results_path, args, title, suite, sections, platform_cas
     """Merge a results file (write_results_tsv) into the report, one address family at a time. Every
     section is given, also the ones this run did not run, or their results would be forgotten.
     platform_cases: merge_status's."""
+    if args.render_status:
+        write_suite_report(args, title, suite, None, sections, {})
+        return
     protocols = {case["name"]: case["protocol"] for section in sections for case in section["cases"]}
     outcomes = {}
     with open(results_path, encoding="utf-8") as handle:
@@ -1215,7 +1233,7 @@ def check_report_columns(write_report, case, protocol, platforms=("linux", "free
     args) is the suite's; case is one of its cases of ipv4, with its section."""
     with tempfile.TemporaryDirectory() as directory:
         results = os.path.join(directory, "results.tsv")
-        args = argparse.Namespace(status_file=os.path.join(directory, "status.md"), run_info=["router=test"],
+        args = argparse.Namespace(status_file=os.path.join(directory, "status.md"), run_info=["router=test"], render_status=False,
                                   status_data_file=os.path.join(directory, "data", "status-data.json"))
         for platform, status in ((platforms[1], "FAIL"), (platforms[0], "PASS")):
             with open(results, "w", encoding="utf-8") as handle:
@@ -2158,7 +2176,7 @@ def run_driver_suite(parser, load, write_report, self_test, select, validate, ru
     if args.self_test:
         self_test(corpus)
         return 0
-    if args.write_status:
+    if args.write_status or args.render_status:
         write_report(corpus, args.write_status, args)
         return 0
     try:
@@ -2490,6 +2508,9 @@ def add_status_arguments(parser, directory, suite, platform="linux"):
     parser.add_argument("--platform", default=platform, help="the column of the report this run fills")
     parser.add_argument("--run-info", action="append", default=[], metavar="KEY=VALUE",
                         help="what the run was, shown in the platform's line of the report")
+    parser.add_argument("--render-status", action="store_true",
+                        help="render the report again from the data (after a change of the corpus or the "
+                             "report), run nothing, then exit")
 
 
 def add_corpus_arguments(parser, corpus, list_help="print the cases of this run, then exit",
