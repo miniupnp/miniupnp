@@ -1,4 +1,12 @@
 #!/bin/sh
+# pcp_e2e on Linux (Docker): builds miniupnpd, starts it as the router between a LAN and a WAN network,
+# and runs run_pcp_e2e_cases.py in a LAN client against traffic agents. The results go into the linux
+# column of status.md, the logs into .tmp/pcp-e2e/ (PCP_E2E_ARTIFACT_DIR) of the repository.
+#
+#   run-docker.sh [--case NAME]... [--output DIR]
+#
+# --case runs only the cases named; such a run writes its report into .tmp/pcp-e2e/cases-<time>/, or
+# into --output DIR, and leaves status.md alone. PCP_E2E_SLOT=N, PCP_E2E_KEEP=1, PCP_E2E_UPNP=0: see below.
 set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../../.." && pwd)
@@ -20,6 +28,8 @@ E2E_UPNP=${PCP_E2E_UPNP:-1}
 . "$ROOT/miniupnpd/tests/common/e2e_lib.sh"
 e2e_timestamp_output "$@"
 e2e_parse_args "$@"
+e2e_output "$ARTIFACTS"
+ARTIFACTS=${E2E_OUTPUT_DIR:-$ARTIFACTS}
 e2e_self_test
 
 # PCP_E2E_SLOT=N picks a slot of e2e_address_plan; by default the first free one

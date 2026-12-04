@@ -5,7 +5,7 @@
 # (the VM builds again when the configure options change). The results go into the freebsd-<run> columns of status.md. Options and
 # environment: see pcp_e2e/run-freebsd.sh.
 #
-#   run-freebsd.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--all-cases] [--slot N] [--case NAME]...
+#   run-freebsd.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--all-cases] [--slot N] [--case NAME]... [--output DIR]
 set -eu
 
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -39,4 +39,5 @@ export PCP_E2E_RESTART=0
 export PCP_E2E_ARTIFACT_DIR="${PCP_E2E_ARTIFACT_DIR:-$HERE/../../../.tmp/tests/upnp_wire/freebsd}"
 export E2E_STATUS_FILE="${UPNP_WIRE_STATUS_FILE:-$HERE/status.md}"
 export E2E_STATUS_DATA_FILE="${UPNP_WIRE_STATUS_DATA_FILE:-$HERE/../../../.tmp/tests/upnp_wire/status-data.json}"
+export E2E_SCRIPT="${E2E_SCRIPT:-$0}"   # the usage and --help of e2e_parse_args
 exec sh "$HERE/../pcp_e2e/run-freebsd.sh" "$@"

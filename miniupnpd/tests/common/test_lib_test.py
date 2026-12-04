@@ -1086,6 +1086,76 @@ class CaseSelectionTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), "S\ta\ttrue\nS\ta\n")
 
 
+class E2EOptionTests(unittest.TestCase):
+    """The options every run-*.sh takes (e2e_parse_args) and where a run writes (e2e_output)."""
+    LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e_lib.sh")
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+        self.script = os.path.join(self.directory, "run-demo.sh")
+        with open(self.script, "w", encoding="utf-8") as script:
+            script.write("#!/bin/sh\n# The demo suite.\n#\n#   run-demo.sh [--case NAME]... [--output DIR]\nset -eu\n")
+        # a committed report (e2e_output: */miniupnpd/tests/*/status.md)
+        self.report = os.path.join(self.directory, "miniupnpd", "tests", "demo", "status.md")
+        os.makedirs(os.path.dirname(self.report))
+        with open(self.report, "w", encoding="utf-8") as report:
+            report.write("the committed report\n")
+
+    def run_lib(self, *args, report=None, **env):
+        """e2e_parse_args ARGS, then e2e_output LOGS; prints STATUS_FILE, E2E_STATUS_DATA_FILE."""
+        script = f""". "{self.LIB}"
+STATUS_FILE="$1" E2E_STATUS_DATA_FILE="$2/status-data.json"; shift 2
+e2e_parse_args "$@"
+e2e_output "$LOGS" >/dev/null
+echo "$STATUS_FILE $E2E_STATUS_DATA_FILE"
+"""
+        env = dict(os.environ, E2E_SCRIPT=self.script, LOGS=os.path.join(self.directory, "logs"), **env)
+        env.pop("E2E_OUTPUT_DIR", None)
+        return subprocess.run(["sh", "-c", script, "sh", report or self.report, self.directory, *args], env=env,
+                              capture_output=True, text=True, check=False)
+
+    def test_an_unknown_option_prints_the_usage_of_the_script_called(self):
+        result = self.run_lib("--bogus")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "unsupported option: --bogus\n"
+                                        "usage: run-demo.sh [--case NAME]... [--output DIR]\n(--help for more)\n")
+
+    def test_help_prints_the_header(self):
+        result = self.run_lib("--help")
+        self.assertEqual((result.returncode, result.stdout),
+                         (0, "The demo suite.\n\n  run-demo.sh [--case NAME]... [--output DIR]\n"))
+
+    def test_a_full_run_writes_where_the_script_says(self):
+        result = self.run_lib()
+        self.assertEqual(result.stdout.split(), [self.report, os.path.join(self.directory, "status-data.json")])
+
+    def test_a_case_run_leaves_the_report_alone(self):
+        result = self.run_lib("--case", "a")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        status_file, data_file = result.stdout.split()
+        self.assertRegex(status_file, r"/logs/cases-[0-9T:-]+Z/status\.md$")
+        self.assertEqual(os.path.dirname(data_file), os.path.dirname(status_file))
+        with open(status_file, encoding="utf-8") as report:
+            self.assertEqual(report.read(), "the committed report\n")
+
+    def test_a_case_run_keeps_a_report_the_caller_chose(self):
+        chosen = os.path.join(self.directory, "chosen", "status.md")
+        for report, env in ((chosen, {}), (self.report, {"E2E_CASES_TO_REPORT": "1"})):
+            with self.subTest(report=report):
+                result = self.run_lib("--case", "a", report=report, **env)
+                self.assertEqual(result.stdout.split()[0], report)
+        self.assertFalse(os.path.exists(os.path.join(self.directory, "logs")))
+
+    def test_output_takes_the_report_its_data_and_the_logs(self):
+        output = os.path.join(self.directory, "out")
+        result = self.run_lib("--case", "a", "--output", output)
+        self.assertEqual(result.stdout.split(), [os.path.join(output, "status.md"),
+                                                 os.path.join(output, "status-data.json")])
+        self.assertFalse(os.path.exists(os.path.join(self.directory, "logs")))
+
+
 class RouterCallTests(unittest.TestCase):
     LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e_lib.sh")
 

@@ -46,7 +46,7 @@ of the corpus, `notify_interval=10`) on a LAN network (of a fixture slot: `UPNP_
 `run_upnp_wire_cases.py` in a LAN client container once per address family. The results are merged into
 [status.md](status.md), one column per platform and run (`linux-igd2`, `linux-igd1-light`, and each `-strict`). The raw results,
 the runner and daemon logs and the daemon's state directory of each run go to `.tmp/tests/upnp_wire/` in
-the repository (`status-data.json`, `runs/<time>/<build>/`).
+the repository (`status-data.json`, `runs/<time>/<build>/`). A `--case` run writes its report, data and logs into `cases-<time>/` there instead, and leaves `status.md` alone; `--output DIR` puts them in DIR. `--help` lists the options.
 
 The runner runs once per build and family in a LAN container, with `e2e_run_families` of
 `common/e2e_lib.sh`, and the driver merges its rows into the report with `e2e_write_report`. A case that
