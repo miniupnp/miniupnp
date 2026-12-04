@@ -202,7 +202,7 @@ Report arguments:
 `status.md` holds one status column per platform, so a row reads, for example,
 `PASS | FAIL` for Linux and FreeBSD. Each run fills in only its own platform's
 column (`--platform`, default `linux`) and replaces only the cases and address
-family it exercised; the raw per-platform results live in `status-data.json` (kept in `.tmp/tests/pcp_wire/` of the repository, outside the test directory; set `PCP_TEST_DATA_DIR` to change that, or pass `--status-data-file` to the runner). The Docker wrapper fills the `linux` column. The FreeBSD wrapper
+family it exercised; the raw per-platform results live in `status-data.json` (kept in `.tmp/tests/pcp_wire/` of the repository, outside the test directory; set `PCP_TEST_DATA_DIR` to change that, or pass `--status-data-file` to the runner). Without that file, as in a new worktree, a run starts from the columns of the committed `status.md`. The Docker wrapper fills the `linux` column. The FreeBSD wrapper
 fills the `freebsd` column:
 
 ```sh
