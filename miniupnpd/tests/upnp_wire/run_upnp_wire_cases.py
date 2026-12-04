@@ -170,7 +170,7 @@ def write_report(corpus, results_path, args):
     """The -strict columns have only the cases of the strict build: a result an older run left for
     another case is dropped."""
     strict = ({f"upnp/{case['name']}" for case in flatten_cases(corpus) if on_strict_build(case)}
-              if args.platform.endswith("-strict") and not args.all_cases else None)
+              if (args.platform or "").endswith("-strict") and not args.all_cases else None)  # no --platform with --render-status
     write_driver_status(results_path, args, TITLE, SUITE, report_sections(corpus), platform_cases=strict)
 
 

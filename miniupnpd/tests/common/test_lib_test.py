@@ -980,6 +980,7 @@ class DriverSuiteTests(unittest.TestCase):
     def main(self, argv, extra=(), **overrides):
         parser = argparse.ArgumentParser()
         lib_test.add_corpus_arguments(parser, "corpus.yaml")
+        lib_test.add_status_arguments(parser, ".", "demo")
         parser.add_argument("--case", action="append")
         for option in extra:
             parser.add_argument(option)
@@ -1010,6 +1011,7 @@ class DriverSuiteTests(unittest.TestCase):
     def test_self_test_and_report_read_only_the_corpus(self):
         self.assertEqual(self.main(["--self-test"])[:2], (0, ["self-test"]))
         self.assertEqual(self.main(["--write-status", "r.tsv"])[:2], (0, ["report r.tsv"]))
+        self.assertEqual(self.main(["--render-status"])[:2], (0, ["report None"]))
 
     def test_the_list_needs_no_validation_and_has_the_flag(self):
         status, calls, output, _errors = self.main(["--list-cases"], flag=lambda _corpus: lambda _case: False)
@@ -1173,6 +1175,16 @@ class StatusReportTests(unittest.TestCase):
         self.assertIn("(updated ", after.split("**linux**")[1].split("\n")[0])
         self.assertIn("ipv6: target `[::1]:5351`", after)
 
+    def test_render_status_merges_nothing(self):
+        self.write("linux", "ipv4", {"pcp/a": ("FAIL", "late")})
+        with open(self.report, "w", encoding="utf-8") as report:
+            report.write("stale\n")
+        args = argparse.Namespace(render_status=True, status_file=self.report, status_data_file=self.data)
+        with contextlib.redirect_stdout(io.StringIO()):
+            lib_test.write_suite_report(args, "Demo", "demo", "ipv4", self.sections, {("pcp", "a"): ("PASS", "")})
+        with open(self.report, encoding="utf-8") as report:
+            self.assertIn("| a | pcp | ipv4 | FAIL | late |", report.read())
+
     def test_runs_ending_together_lose_no_result(self):
         names = [f"case-{number}" for number in range(8)]
         sections = [{"title": "S", "description": "", "cases": [
@@ -1211,7 +1223,7 @@ class StatusReportTests(unittest.TestCase):
         with open(results, "w", encoding="utf-8") as handle:
             handle.write("ipv4\tFirst\ta\tPASS\tok\tfile\nipv6\tFirst\ta\tFAIL\tboom\tfile\n"
                          "ipv4\tFirst\tgone\tPASS\tok\tfile\nshort\tline\n")
-        args = SimpleNamespace(status_file=self.report, status_data_file=self.data, platform="linux",
+        args = SimpleNamespace(status_file=self.report, status_data_file=self.data, platform="linux", render_status=False,
                                run_info=["router=x"])
         lib_test.write_driver_status(results, args, "Demo", "demo", self.sections)
         with open(self.report, encoding="utf-8") as handle:
@@ -1224,7 +1236,7 @@ class StatusReportTests(unittest.TestCase):
         results = os.path.join(os.path.dirname(self.report), "results.tsv")
         cases = [{"protocol": "pcp", "name": "a", "section": "First"}, {"protocol": "pcp", "name": "c", "section": "Second"}]
         lib_test.write_results_tsv(results, "ipv4", cases, {("pcp", "a"): ("FAIL", "one\ttwo\nthree")})
-        args = SimpleNamespace(status_file=self.report, status_data_file=self.data, platform="linux", run_info=[])
+        args = SimpleNamespace(status_file=self.report, status_data_file=self.data, platform="linux", run_info=[], render_status=False)
         lib_test.write_driver_status(results, args, "Demo", "demo", self.sections)
         with open(self.report, encoding="utf-8") as handle:
             self.assertIn("| a | pcp | ipv4 | FAIL | one two three |", handle.read())
