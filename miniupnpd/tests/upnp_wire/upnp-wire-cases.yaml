@@ -1500,6 +1500,33 @@ sections:
             expect: {status: 500, fault: 402}
         cleanup:
           - {kind: soap, action: DeletePortMapping, args: {NewRemoteHost: "", NewExternalPort: 43060, NewProtocol: UDP}}
+      - name: uda11-3.2.5-must-getspecific-missing-remote-host
+        strict_path: true
+        # spec gap: without --strict, GetSpecificPortMappingEntry() (upnpsoap.c) does not need NewRemoteHost and answers the entry
+        ref: "UDA-1.1 §3.2.5"
+        families: [ipv4]
+        description: GetSpecificPortMappingEntry without NewRemoteHost gets 402 Invalid Args, also for a mapping
+          that exists.
+        steps:
+          - {kind: soap, action: AddPortMapping, args: {<<: *add_args, NewExternalPort: 43065, NewInternalPort: 43065}}
+          - {kind: soap, action: GetSpecificPortMappingEntry, args: {NewExternalPort: 43065, NewProtocol: UDP},
+             expect: {status: 500, fault: 402}}
+        cleanup:
+          - {kind: soap, action: DeletePortMapping, args: {NewRemoteHost: "", NewExternalPort: 43065, NewProtocol: UDP}}
+      - name: uda11-3.2.5-must-delete-missing-remote-host
+        strict_path: true
+        # spec gap: without --strict, DeletePortMapping() (upnpsoap.c) does not need NewRemoteHost and deletes the mapping
+        ref: "UDA-1.1 §3.2.5"
+        families: [ipv4]
+        description: DeletePortMapping without NewRemoteHost gets 402 Invalid Args, and the mapping stays.
+        steps:
+          - {kind: soap, action: AddPortMapping, args: {<<: *add_args, NewExternalPort: 43066, NewInternalPort: 43066}}
+          - {kind: soap, action: DeletePortMapping, args: {NewExternalPort: 43066, NewProtocol: UDP},
+             expect: {status: 500, fault: 402}}
+          - {kind: soap, action: GetSpecificPortMappingEntry, args: {NewRemoteHost: "", NewExternalPort: 43066, NewProtocol: UDP},
+             expect: {status: 200}}
+        cleanup:
+          - {kind: soap, action: DeletePortMapping, args: {NewRemoteHost: "", NewExternalPort: 43066, NewProtocol: UDP}}
       - name: uda11-3.2.5-must-bad-port-number
         # spec gap: a port that is not a number is read as 0 and answered 716 WildCardNotPermittedInExtPort
         ref: "UDA-1.1 §3.2.5"
