@@ -995,6 +995,46 @@ def load_status_data(path):
     return {"version": 1, "platforms": {}}
 
 
+def read_status_report(path):
+    """The data behind a report of render_status, read back from the report: the start of a worktree
+    without status data (the data lives in .tmp, the report is committed). Exact for what the report
+    shows; a PASS loses its detail, which the report does not show."""
+    data = {"version": 1, "platforms": {}}
+    try:
+        with open(path, encoding="utf-8") as report:
+            text = report.read()
+    except OSError:
+        return data
+    for name, updated, runs in re.findall(r"^- \*\*([^*]+)\*\*: .*? \(updated ([^;)]+)(?:; (.*))?\)$", text, re.M):
+        data["platforms"][name] = {"updated": updated, "results": {}, "runs": {
+            family: dict(re.findall(r"(\w+) `([^`]*)`", run))
+            for family, run in re.findall(r"(\w+): (.*?)(?=; \w+: \w+ `|$)", runs)}}
+    names = "|".join(re.escape(name) for name in data["platforms"])
+    columns = None
+    for line in text.splitlines():
+        if not line.startswith("| ") or line.startswith("|---"):
+            continue
+        cells = [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", line)[1:-1]]
+        if cells[:3] == ["Case", "Protocol", "Family"]:
+            columns = cells[3:-1]
+            continue
+        if columns is None:
+            continue
+        name, protocol, family, note = cells[0], cells[1], cells[2], cells[-1]
+        for platform, status in zip(columns, cells[3:-1]):
+            if status not in STATUS_ORDER:
+                continue
+            detail = ""
+            if status != "PASS":
+                if len(columns) == 1:
+                    detail = note
+                else:
+                    found = re.search(rf"(?:^|; ){re.escape(platform)}: (.*?)(?=; (?:{names}): |$)", note)
+                    detail = found[1] if found else ""
+            data["platforms"][platform]["results"].setdefault(family, {})[f"{protocol}/{name}"] = [status, detail]
+    return data
+
+
 def merge_status(data, platform, family, run, results, known, keep_if_skipped=(), platform_cases=None):
     """Put the results of one run in the data of its platform.
 
@@ -1091,7 +1131,8 @@ def write_status(path, title, suite, platform, family, run, results, sections, d
     # as a container's root may have made the lock file and the next run be the user on the host
     with os.fdopen(os.open(data_path + ".lock", os.O_RDONLY | os.O_CREAT, 0o644)) as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        data = load_status_data(data_path)
+        # a worktree without the data (it is not committed) starts from the committed report
+        data = load_status_data(data_path) if os.path.exists(data_path) else read_status_report(path)
         known = {case_key(case) for section in sections for case in section["cases"]}
         merge_status(data, platform, family, run, results, known, keep_if_skipped, platform_cases)
         report = render_status(title, data, data_path, sections, extra_lines)
