@@ -1226,10 +1226,28 @@ class StatusReportTests(unittest.TestCase):
                  "freebsd-igd2", "linux-igd1", "linux", "linux-igd2-strict", "openbsd", "freebsd",
                  "linux-igd1-light-strict", "linux-igd1-light"]
         self.assertEqual(sorted(names, key=lib_test.platform_sort_key),
-                         ["linux", "linux-igd2", "linux-igd1-light", "linux-igd1", "linux-igd2-strict",
-                          "linux-igd1-light-strict", "linux-igd1-strict",
-                          "freebsd", "freebsd-igd2", "freebsd-igd1", "debian-iptables", "openbsd",
+                         ["linux", "linux-igd1", "linux-igd1-light", "linux-igd1-light-strict", "linux-igd1-strict",
+                          "linux-igd2", "linux-igd2-strict",
+                          "freebsd", "freebsd-igd1", "freebsd-igd2", "debian-iptables", "openbsd",
                           "openbsd-igd2"])
+        self.assertEqual(lib_test.split_platform("debian-iptables-igd2-strict"), ("debian-iptables", "igd2-strict"))
+
+    def test_report_by_run(self):
+        # a suite with runs: a part per run in the order given, a column per platform in it
+        self.write("freebsd-igd2", "ipv4", {"pcp/a": ("FAIL", "late")}, runs=("igd2", "igd1"))
+        self.write("linux-igd1", "ipv4", {"pcp/a": ("PASS", "")}, runs=("igd2", "igd1"))
+        before = self.write("linux-igd2", "ipv4", {"pcp/a": ("FAIL", "gap"), "pcp/c": ("PASS", "")},
+                            runs=("igd2", "igd1"))
+        self.assertLess(before.index("\n## igd2\n"), before.index("\n## igd1\n"))
+        self.assertNotIn("## Results by section", before)
+        self.assertIn("| a | pcp | ipv4 | FAIL | FAIL | linux: gap; freebsd: late |", before)
+        self.assertIn("| a | pcp | ipv4 | PASS | Case a. |", before.split("## igd1")[1])
+        self.assertLess(before.index("**linux-igd2**"), before.index("**freebsd-igd2**"))
+        self.assertLess(before.index("**freebsd-igd2**"), before.index("**linux-igd1**"))
+        # the round trip of a worktree without the data
+        os.unlink(self.data)
+        self.assertEqual(lib_test.render_status("Demo", lib_test.read_status_report(self.report), self.data,
+                                                self.sections, runs=("igd2", "igd1")), before)
 
     def test_report_without_data_keeps_other_platforms(self):
         # a new worktree has the committed report but no data: the report is the start

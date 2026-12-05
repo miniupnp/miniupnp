@@ -44,7 +44,7 @@ each, and their order the order of the runs (`run_upnp_wire_cases.py --list-runs
 For each run it starts the daemon in UPnP mode (`PCP_TEST_ENABLE_UPNP=yes`: `enable_upnp=yes`, `http_port=5000`, the uuid
 of the corpus, `notify_interval=10`) on a LAN network (of a fixture slot: `UPNP_WIRE_SLOT`, by default the first free one), and runs
 `run_upnp_wire_cases.py` in a LAN client container once per address family. The results are merged into
-[status.md](status.md), one column per platform and run (`linux-igd2`, `linux-igd1-light`, and each `-strict`). The raw results,
+[status.md](status.md), a part per run (`## igd2`, ... and each `-strict`) with a column per platform (`linux`, `freebsd`, `openbsd`). The raw results,
 the runner and daemon logs and the daemon's state directory of each run go to `.tmp/tests/upnp_wire/` in
 the repository (`status-data.json`, `runs/<time>/<build>/`). A `--case` run writes its report, data and logs into `cases-<time>/` there instead, and leaves `status.md` alone; `--output DIR` puts them in DIR. `--help` lists the options.
 
