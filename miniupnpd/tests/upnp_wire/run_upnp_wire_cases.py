@@ -2,8 +2,8 @@
 """The UPnP IGD protocol suite: SSDP, HTTP, description, SOAP and GENA cases (upnp-wire-cases.yaml) run
 from a LAN client against a running miniupnpd (enable_upnp=yes, http_port=5000, the corpus's uuid).
 
-Each case cites the spec section it checks (ref:) and runs on the builds (igd1, igd2) and address
-families it lists. run-docker.sh builds the daemon, runs this file in a LAN container for each build and
+Each case cites the spec section it checks (ref:) and runs on the builds (igd1, igd2, igd1-light, igd2-desc-v1) and
+address families it lists. run-docker.sh builds the daemon, runs this file in a LAN container for each build and
 family, and merges the results into status.md (--write-status)."""
 
 import argparse
@@ -29,9 +29,11 @@ from lib_test import (  # noqa: E402
     host_literal,
     load_yaml,
     print_build_runs,
+    resolve_build,
     resolve_variant,
     run_cases,
     run_driver_suite,
+    upnp_runs,
     run_protocol_sequence,
     select_build_cases,
     status_sections,
@@ -56,16 +58,16 @@ def load(args):
     return read_corpus(args.cases, args.lan4, args.lan6)
 
 
-def case_refs(case, builds):
+def case_refs(case, corpus):
     """The refs of a case on each of its builds (a ref may be {igd1: .., igd2: ..})."""
-    return sorted({resolve_variant(case.get("ref", ""), tuple(builds), build) for build in case_builds(case, builds)})
+    builds = corpus.get("builds", {})
+    return sorted({resolve_build(case.get("ref", ""), corpus, build) for build in case_builds(case, builds)})
 
 
 def report_sections(corpus):
     """The sections of the report: every case is UPnP, and its description cites its refs."""
-    builds = set(corpus["builds"])
     return status_sections(corpus, lambda _case: "upnp",
-                           lambda case: f"{case.get('description', '')} ({'; '.join(case_refs(case, builds))})")
+                           lambda case: f"{case.get('description', '')} ({'; '.join(case_refs(case, corpus))})")
 
 
 CASE_NAME = re.compile(r"[a-z0-9]+-\d+(\.\d+)*-(must|should|may|impl)-[a-z0-9-]+")
@@ -74,15 +76,15 @@ CASE_NAME = re.compile(r"[a-z0-9]+-\d+(\.\d+)*-(must|should|may|impl)-[a-z0-9-]+
 def validate(corpus):
     """The corpus shape: unique names, a ref whose spec id is in `specs`, valid builds, families and steps."""
     specs = set(corpus.get("specs", []))
-    builds = set(corpus.get("builds", {}))
+    builds = corpus.get("builds", {})
     cases = flatten_cases(corpus)
     names = [case.get("name") for case in cases]
     assert cases and all(names) and len(names) == len(set(names)), "case names must be present and unique"
     for case in cases:
         where = case["name"]
         assert CASE_NAME.fullmatch(where), f"{where}: not <doc>-<section>-<level>-<what>"
-        assert set(case_builds(case, builds)) <= builds, f"{where}: unknown build"
-        for ref in case_refs(case, builds):
+        assert set(case_builds(case, builds)) <= set(builds), f"{where}: unknown build"
+        for ref in case_refs(case, corpus):
             assert isinstance(ref, str) and ref.split(" ", 1)[0] in specs, (
                 f"{where}: ref {ref!r} cites no spec of the corpus's specs list")
             assert " §" in ref, f"{where}: ref {ref!r} names no section"
@@ -138,10 +140,8 @@ def selected_cases(corpus, args):
     """The cases of this build and family (resolved for them), in corpus order. A --strict run has only the
     cases UPNP_STRICT can change: the others give the same result as the run without it. --restart-cases
     keeps the cases that restart the daemon (only) or the others (skip)."""
-    builds = tuple(corpus["builds"])
-
     def resolve(case):
-        resolved = resolve_variant(resolve_variant(case, ("ipv4", "ipv6"), args.family), builds, args.build)
+        resolved = resolve_build(resolve_variant(case, ("ipv4", "ipv6"), args.family), corpus, args.build)
         return dict(resolved, protocol="upnp")
     cases = select_build_cases(corpus, args, resolve)
     if args.strict:
@@ -201,7 +201,7 @@ def self_test(corpus):
     except AssertionError as error:
         assert "needs strict_path" in str(error), error
     check_report_columns(lambda path, args: write_report(corpus, path, args), flatten_cases(corpus)[0], "upnp",
-                         ("linux-igd1", "linux-igd2"))
+                         ("linux-igd2", "linux-igd1-light", "linux-igd1"))
     moved = str(read_corpus(lan4="172.28.9", lan6="2001:db8:1:9::"))
     assert "@LAN" not in moved and DEFAULT_LAN4 not in moved and DEFAULT_LAN6 not in moved, "a corpus address is not filled"
     assert re.escape("172.28.9").replace("\\", "\\\\") in moved, "the addresses in regular expressions are not filled"
@@ -231,7 +231,7 @@ def main():
     parser.add_argument("--second-client", help="a second LAN address of --interface, added by this runner")
     parser.add_argument("--interface", help="the LAN interface (the IPv6 multicast scope)")
     parser.add_argument("--family", choices=("ipv4", "ipv6"), default="ipv4")
-    parser.add_argument("--build", default="igd1", help="the daemon build: igd1 or igd2")
+    parser.add_argument("--build", default="igd2", help="the daemon build: igd1, igd2, igd1-light or igd2-desc-v1")
     parser.add_argument("--strict", action="store_true", help="the daemon was built with configure --strict")
     parser.add_argument("--lan4", default=DEFAULT_LAN4, help="the first three octets of the LAN of this fixture")
     parser.add_argument("--lan6", default=DEFAULT_LAN6, help='the LAN /64 of this fixture, ending in "::"')
@@ -243,8 +243,10 @@ def main():
     parser.add_argument("--lease-file", help="the daemon's lease_file, shared by the driver")
     parser.add_argument("--results", help="write the outcomes of the run to this file, for --write-status")
     add_status_arguments(parser, os.path.dirname(os.path.abspath(__file__)), SUITE, platform=None)
+    parser.add_argument("--list-runs", action="store_true",
+                        help="print the runs of the drivers: run, configure options, conf lines, runner arguments")
     return run_driver_suite(parser, load, write_report, self_test, selected_cases, validate, run_selected,
-                            empty_case_ok=True)
+                            empty_case_ok=True, runs=lambda corpus: upnp_runs(corpus, strict=True))
 
 
 if __name__ == "__main__":

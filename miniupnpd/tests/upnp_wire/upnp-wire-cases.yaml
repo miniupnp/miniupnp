@@ -5,8 +5,10 @@
 # REQUIRED, a required action), should (SHOULD, RECOMMENDED), may (MAY, OPTIONAL, an optional action) or
 # impl (no requirement of the spec: miniupnpd's own behaviour). Cases of a section are in spec order.
 # A ref of several builds names the first version. Every case cites a section of a spec (ref: "<id> §<section>",
-# the ids of `specs`, see specs/README.md), lists its builds (igd1: the default build, igd2: --igd2; default both) and address families (default
-# both), and runs `steps` (then `cleanup`, also after a failure) with lib_test.run_upnp_step:
+# the ids of `specs`, see specs/README.md), lists its builds (igd2: the --igd2 build, igd1: the default build, igd1-light: the default build with
+# only the cases that list it, those where IGDv1 differs from IGDv2, igd2-desc-v1: the --igd2 build with
+# force_igd_desc_v1=yes and only the cases that check what the option changes; default igd2 and igd1) and
+# address families (default both), and runs `steps` (then `cleanup`, also after a failure) with lib_test.run_upnp_step:
 #
 #   kind: ssdp         an M-SEARCH (st, mx, man, host; null leaves a header out; target: multicast | unicast)
 #                      collects replies for `wait` s (default MX+1); a step expecting none (count: 0) waits
@@ -24,8 +26,8 @@
 # `expect` checks the step's values ({field: rules}: a bare value is `equals`; rules: equals, not_equals,
 # min, max, nonzero, present, matches, contains, not_contains, one_of, remember); `capture` keeps a value
 # as a variable ("$name" in later steps). A value {igd1: .., igd2: ..} or {ipv4: .., ipv6: ..} is resolved
-# for the build and family. A check the daemon only builds with UPNP_STRICT has `requires: [strict]`, a
-# SKIP unless the daemon was built with --strict (the igd1-strict, igd2-strict runs). A case whose request takes a path
+# for the build and family; igd1-light and igd2-desc-v1 take the igd1 value unless the map has their own. A check the daemon only builds with UPNP_STRICT has `requires: [strict]`, a
+# SKIP unless the daemon was built with --strict (the -strict runs). A case whose request takes a path
 # UPNP_STRICT changes (SSDP MAN/MX/ST checks, the delayed M-SEARCH replies, the IPv6 and start-up NOTIFY,
 # the HTTP Date header, GENA headers, SOAP argument checks)
 # has `strict_path: true`. The -strict runs have only these and the `requires: [strict]` cases: the others
@@ -40,16 +42,21 @@ specs: [UDA-1.0, UDA-1.1, IGD1, IGD2, WANDEV1, WANDEV2, WANCD1, WANCD2, WANIPC1,
 
 uuid: 3d3cec3a-8cf0-11e0-98ee-001a6bd2d07b
 
+# builds: a run of the drivers each, in this order (runner --list-runs); configure: its configure options
+# besides those of every build, conf: its miniupnpd.conf lines (comma separated); extra: true: only when
+# asked for (a driver option --NAME, or UPNP_WIRE_BUILDS / UPNP_E2E_BUILDS); the default runs are igd2 and igd1-light
 builds:
+  # the default build with every case of IGDv1: only on request (extra:), igd1-light runs by default
   igd1:
-    services:
+    extra: true
+    services: &igd1_services
       WANIPConnection: {type: "urn:schemas-upnp-org:service:WANIPConnection:1", control: /ctl/IPConn,
                         event: /evt/IPConn, scpd: /WANIPCn.xml}
       WANCommonInterfaceConfig: {type: "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1",
                                  control: /ctl/CmnIfCfg, event: /evt/CmnIfCfg, scpd: /WANCfg.xml}
       Layer3Forwarding: {type: "urn:schemas-upnp-org:service:Layer3Forwarding:1", control: /ctl/L3F,
                          event: /evt/L3F, scpd: /L3F.xml}
-    variables:
+    variables: &igd1_variables
       igd: "urn:schemas-upnp-org:device:InternetGatewayDevice:1"
       wandevice: "urn:schemas-upnp-org:device:WANDevice:1"
       wancd: "urn:schemas-upnp-org:device:WANConnectionDevice:1"
@@ -57,6 +64,7 @@ builds:
       wancic: "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1"
       l3f: "urn:schemas-upnp-org:service:Layer3Forwarding:1"
   igd2:
+    configure: --igd2
     services:
       WANIPConnection: {type: "urn:schemas-upnp-org:service:WANIPConnection:2", control: /ctl/IPConn,
                         event: /evt/IPConn, scpd: /WANIPCn.xml}
@@ -64,7 +72,7 @@ builds:
                                  control: /ctl/CmnIfCfg, event: /evt/CmnIfCfg, scpd: /WANCfg.xml}
       Layer3Forwarding: {type: "urn:schemas-upnp-org:service:Layer3Forwarding:1", control: /ctl/L3F,
                          event: /evt/L3F, scpd: /L3F.xml}
-      WANIPv6FirewallControl: {type: "urn:schemas-upnp-org:service:WANIPv6FirewallControl:1",
+      WANIPv6FirewallControl: &fc6_service {type: "urn:schemas-upnp-org:service:WANIPv6FirewallControl:1",
                                control: /ctl/IP6FCtl, event: /evt/IP6FCtl, scpd: /WANIP6FC.xml}
     variables:
       igd: "urn:schemas-upnp-org:device:InternetGatewayDevice:2"
@@ -73,6 +81,26 @@ builds:
       wanipc: "urn:schemas-upnp-org:service:WANIPConnection:2"
       wancic: "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1"
       l3f: "urn:schemas-upnp-org:service:Layer3Forwarding:1"
+      fc6: "urn:schemas-upnp-org:service:WANIPv6FirewallControl:1"
+  # the default build again, with only the cases that list it: where IGDv1 differs from IGDv2
+  igd1-light:
+    services: *igd1_services
+    variables: *igd1_variables
+    like: igd1
+    opt_in: true
+  # the --igd2 build with force_igd_desc_v1=yes: the IGDv1 description, the IGDv2 lease rules; it keeps
+  # WANIPv6FirewallControl, which is IPv6 only and has no IGDv1 counterpart
+  igd2-desc-v1:
+    configure: --igd2
+    conf: force_igd_desc_v1=yes
+    like: igd1
+    opt_in: true
+    extra: true
+    services:
+      <<: *igd1_services
+      WANIPv6FirewallControl: *fc6_service
+    variables:
+      <<: *igd1_variables
       fc6: "urn:schemas-upnp-org:service:WANIPv6FirewallControl:1"
 
 defs:
@@ -197,20 +225,24 @@ sections:
         steps:
           - {kind: ssdp, st: null, expect: {count: 0}}
       - name: uda11-1.3.3-must-igd-v2-to-igdv1
+        # spec gap: igd2-desc-v1: the --igd2 build answers for its v2 types; force_igd_desc_v1 changes only the description
         requires: [strict]
         ref: "UDA-1.1 §1.3.3"
-        builds: [igd1]
+        builds: [igd1, igd1-light, igd2-desc-v1]
         description: An IGDv1 does not answer a search for InternetGatewayDevice:2, a version it does not have.
         steps:
           - {kind: ssdp, st: "urn:schemas-upnp-org:device:InternetGatewayDevice:2", expect: {count: 0}}
       - name: uda11-1.3.3-must-wanipconnection-v2-to-igdv1
+        # spec gap: igd2-desc-v1: the --igd2 build answers for its v2 types; force_igd_desc_v1 changes only the description
         requires: [strict]
         ref: "UDA-1.1 §1.3.3"
-        builds: [igd1]
+        builds: [igd1, igd1-light, igd2-desc-v1]
         description: An IGDv1 does not answer a search for WANIPConnection:2.
         steps:
           - {kind: ssdp, st: "urn:schemas-upnp-org:service:WANIPConnection:2", expect: {count: 0}}
       - name: uda11-1.3.3-must-all-every-type
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
+        # spec gap: igd2-desc-v1: ssdp:all lists the v2 types (InternetGatewayDevice:2 ...) of the --igd2 build, not the v1 types of the description
         strict_path: true
         ref: "UDA-1.1 §1.3.3"
         description: ssdp:all is answered for the root device, every device and service type and every UUID.
@@ -222,11 +254,13 @@ sections:
       - name: uda11-1.3.3-must-all-fc6
         strict_path: true
         ref: "UDA-1.1 §1.3.3"
-        builds: [igd2]
+        builds: [igd2, igd2-desc-v1]
         description: ssdp:all includes WANIPv6FirewallControl:1 on an IGDv2.
         steps:
           - {kind: ssdp, st: "ssdp:all", expect: {sts: {contains: $fc6}}}
       - name: uda11-1.3.3-must-all-only-described-types
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
+        # spec gap: igd2-desc-v1: also the v2 types, which the v1 description does not have
         strict_path: true
         # spec gap: sts ['upnp:rootdevice', 'urn:schemas-upnp-org:device:InternetGatewayDevice:1', 'urn:schemas-upnp-org:device:WA
         ref: "UDA-1.1 §1.3.3"
@@ -238,7 +272,7 @@ sections:
             st: "ssdp:all"
             expect:
               sts: {not_contains: "urn:schemas-upnp-org:service:WANPPPConnection:1"}
-              count: {igd1: 10, igd2: 11}
+              count: {igd1: 10, igd2: 11, igd2-desc-v1: 11}
       - name: uda11-1.3.3-must-rootdevice
         strict_path: true
         ref: "UDA-1.1 §1.3.3"
@@ -303,7 +337,7 @@ sections:
       - name: uda11-1.3.3-must-wanipv6firewallcontrol-type
         strict_path: true
         ref: "UDA-1.1 §1.3.3"
-        builds: [igd2]
+        builds: [igd2, igd2-desc-v1]
         description: WANIPv6FirewallControl:1 is answered once on an IGDv2.
         steps:
           - {kind: ssdp, st: $fc6, expect: {count: 1, header.st: $fc6}}
@@ -699,7 +733,7 @@ sections:
           - {kind: http, path: /L3F.xml, expect: {status: 200, body: {contains: "<scpd"}}}
       - name: uda11-2.11-must-get-scpd-wanipv6firewallcontrol
         ref: "UDA-1.1 §2.11"
-        builds: [igd2]
+        builds: [igd2, igd2-desc-v1]
         description: GET of the WANIPv6FirewallControl SCPD returns 200.
         steps:
           - {kind: http, path: /WANIP6FC.xml, expect: {status: 200, body: {contains: "<scpd"}}}
@@ -1041,6 +1075,7 @@ sections:
         steps:
           - {"kind": "http", "path": "/WANIPCn.xml", "parse": "scpd", "expect": {"scpd.config_id": {"matches": "^[0-9]+$"}}}
       - name: igd1-2.2-must-device-tree
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
         ref: {igd1: "IGD1 §2.2", igd2: "IGD2 §2.2"}
         description: The root device is the InternetGatewayDevice of the build, with an embedded WANDevice and
           WANConnectionDevice.
@@ -1048,15 +1083,18 @@ sections:
           - {kind: http, path: /rootDesc.xml, parse: description,
              expect: {desc.device_types: [$igd, $wandevice, $wancd]}}
       - name: igd1-2.2-must-service-types
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
+        # spec gap: igd2-desc-v1: force_igd_desc_v1 leaves WANIPv6FirewallControl:1 out of the description
         ref: {igd1: "IGD1 §2.2", igd2: "IGD2 §2.2"}
         description: The services are Layer3Forwarding, WANCommonInterfaceConfig and WANIPConnection of the
-          build (and WANIPv6FirewallControl on IGDv2).
+          build (and WANIPv6FirewallControl on IGDv2 and with force_igd_desc_v1).
         steps:
           - kind: http
             path: /rootDesc.xml
             parse: description
             expect:
-              desc.service_types: {igd1: [$l3f, $wancic, $wanipc], igd2: [$l3f, $wancic, $wanipc, $fc6]}
+              desc.service_types: {igd1: [$l3f, $wancic, $wanipc], igd2: [$l3f, $wancic, $wanipc, $fc6],
+                                   igd2-desc-v1: [$l3f, $wancic, $wanipc, $fc6]}
       - name: igd1-2.2-must-service-ids
         ref: "IGD1 §2.2"
         description: "The service ids are the ones of the device tables."
@@ -1073,16 +1111,20 @@ sections:
             parse: description
             expect: {desc.service_types: {not_contains: "urn:schemas-upnp-org:service:DeviceProtection:1"}}
       - name: wandev1-2.2-must-device-placement
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
         ref: "WANDEV1 §2.2"
         description: "WANConnectionDevice sits in WANDevice."
         steps:
           - {"kind": "http", "path": "/rootDesc.xml", "parse": "description", "expect": {"desc.device_children": {"contains": [{"igd1": "urn:schemas-upnp-org:device:WANDevice:1 urn:schemas-upnp-org:device:WANConnectionDevice:1", "igd2": "urn:schemas-upnp-org:device:WANDevice:2 urn:schemas-upnp-org:device:WANConnectionDevice:2"}]}}}
       - name: wancd1-2.2-must-service-placement
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
         ref: "WANCD1 §2.2"
         description: "WANIPConnection sits in WANConnectionDevice."
         steps:
           - {"kind": "http", "path": "/rootDesc.xml", "parse": "description", "expect": {"desc.service_placement": {"contains": [{"igd1": "urn:schemas-upnp-org:device:WANConnectionDevice:1 urn:schemas-upnp-org:service:WANIPConnection:1", "igd2": "urn:schemas-upnp-org:device:WANConnectionDevice:2 urn:schemas-upnp-org:service:WANIPConnection:2"}]}}}
       - name: wanipc1-2.3-must-scpd-wanipconnection-evented
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
+        # spec gap: igd2-desc-v1: the --igd2 build serves the WANIPConnection:2 SCPD, which also events SystemUpdateID
         ref: {igd1: "WANIPC1 §2.3", igd2: "WANIPC2 §2.4"}
         description: The evented state variables of WANIPConnection (and SystemUpdateID on v2).
         steps:
@@ -1095,6 +1137,7 @@ sections:
                 igd2: [ConnectionStatus, ExternalIPAddress, PortMappingNumberOfEntries, PossibleConnectionTypes,
                        SystemUpdateID]
       - name: wanipc1-2.4-must-scpd-wanipconnection-actions
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
         ref: {igd1: "WANIPC1 §2.4", igd2: "WANIPC2 §2.5"}
         description: The WANIPConnection SCPD lists the REQUIRED actions of the service version.
         steps:
@@ -1113,7 +1156,7 @@ sections:
                          GetListOfPortMappings]
       - name: wanipc1-2.4-must-scpd-wanipconnection-v1-has-no-v2-actions
         ref: "WANIPC1 §2.4"
-        builds: [igd1]
+        builds: [igd1, igd1-light, igd2-desc-v1]
         description: The WANIPConnection:1 SCPD does not list the actions WANIPConnection:2 added.
         steps:
           - kind: http
@@ -1415,7 +1458,7 @@ sections:
         # spec gap: executes it: the service version of SOAPAction is not checked
         ref: "UDA-1.1 §3.2.5"
         families: [ipv4]
-        builds: [igd1]
+        builds: [igd1, igd1-light, igd2-desc-v1]
         description: WANIPConnection:1 refuses a request for WANIPConnection:2, a version it does not implement.
         steps:
           - {kind: soap, action: GetExternalIPAddress, service_type: "urn:schemas-upnp-org:service:WANIPConnection:2",
@@ -1424,7 +1467,7 @@ sections:
         # spec gap: executes AddAnyPortMapping: ExecuteSoapAction() (upnpsoap.c) looks the action up in one table for every service and version
         ref: "UDA-1.1 §3.2.5"
         families: [ipv4]
-        builds: [igd1]
+        builds: [igd1, igd1-light, igd2-desc-v1]
         description: AddAnyPortMapping, an action WANIPConnection:1 does not have, gets 401 Invalid Action.
         steps:
           - {kind: soap, action: AddAnyPortMapping, args: {<<: *add_args, NewExternalPort: 43017, NewInternalPort: 43017},
@@ -1509,7 +1552,7 @@ sections:
       - name: wanipc1-2.2.14-must-addportmapping-lease-zero-v1-permanent
         ref: "WANIPC1 §2.2.14"
         families: [ipv4]
-        builds: [igd1]
+        builds: [igd1, igd1-light]
         description: On WANIPConnection:1 NewLeaseDuration 0 makes a permanent mapping (lease 0 is kept).
         steps:
           - {kind: soap, action: AddPortMapping, args: {<<: *add_args, NewExternalPort: 43010, NewInternalPort: 43010, NewLeaseDuration: 0},
@@ -1539,6 +1582,7 @@ sections:
         cleanup:
           - {"kind": "soap", "action": "DeletePortMapping", "args": {"NewRemoteHost": "", "NewExternalPort": 43112, "NewProtocol": "UDP"}}
       - name: wanipc1-2.2.18-must-bad-protocol
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
         # spec gap: answers 200: proto_atoi() (upnputils.c) takes any protocol name other than UDP / UDPLITE as TCP, so a TCP mapping is made
         ref: {igd1: "WANIPC1 §2.2.18", igd2: "WANIPC2 §2.5.16"}
         families: [ipv4]
@@ -1591,7 +1635,7 @@ sections:
       - name: wanipc1-2.2.19-must-empty-internal-client
         ref: "WANIPC1 §2.2.19"
         families: ["ipv4"]
-        builds: ["igd1"]
+        builds: [igd1, igd1-light, igd2-desc-v1]
         description: "An empty NewInternalClient is refused."
         steps:
           - {"kind": "soap", "action": "AddPortMapping", "args": {"NewRemoteHost": "", "NewProtocol": "UDP", "NewInternalClient": "", "NewEnabled": 1, "NewPortMappingDescription": "upnp-wire", "NewLeaseDuration": 3600, "NewExternalPort": 43108, "NewInternalPort": 43108}, "expect": {"status": 500}}
@@ -1616,7 +1660,7 @@ sections:
         # spec gap: fault was 731, expected 703
         ref: "WANIPC1 §2.4.1"
         families: ["ipv4"]
-        builds: ["igd1"]
+        builds: [igd1, igd1-light, igd2-desc-v1]
         description: "SetConnectionType while Connected gets 703."
         steps:
           - {"kind": "soap", "action": "SetConnectionType", "args": {"NewConnectionType": "IP_Routed"}, "expect": {"status": 500, "fault": 703}}
@@ -1641,7 +1685,7 @@ sections:
         # spec gap: status was 500, expected 200
         ref: "WANIPC1 §2.4.3"
         families: ["ipv4"]
-        builds: ["igd1"]
+        builds: [igd1, igd1-light, igd2-desc-v1]
         description: "RequestConnection on a connected service succeeds."
         steps:
           - {"kind": "soap", "action": "RequestConnection", "expect": {"status": 200}}
@@ -1649,7 +1693,7 @@ sections:
         # spec gap: fault unexpectedly equals 606
         ref: "WANIPC1 §2.4.5"
         families: ["ipv4"]
-        builds: ["igd1"]
+        builds: [igd1, igd1-light, igd2-desc-v1]
         description: "ForceTermination gets no 606, which its error table does not list."
         steps:
           - {"kind": "soap", "action": "ForceTermination", "expect": {"fault": {"not_equals": 606}}}
@@ -1986,6 +2030,8 @@ sections:
         cleanup:
           - {kind: soap, action: DeletePortMapping, args: {NewRemoteHost: "", NewExternalPort: 43001, NewProtocol: UDP}}
       - name: wanipc1-2.4.16-impl-addportmapping-other-client
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
+        # spec gap: igd2-desc-v1: the --igd2 build answers 606 (an IGDv2 error) where WANIPConnection:1 has 718
         ref: {igd1: "WANIPC1 §2.4.16", igd2: "WANIPC2 §2.5.16"}
         families: [ipv4]
         description: In secure mode a mapping for another InternalClient than the sender is refused (606 Action
@@ -1997,6 +2043,8 @@ sections:
         cleanup:
           - {kind: soap, action: DeletePortMapping, args: {NewRemoteHost: "", NewExternalPort: 43006, NewProtocol: UDP}}
       - name: wanipc1-2.4.16-impl-addportmapping-denied-port
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
+        # spec gap: igd2-desc-v1: the --igd2 build answers 606 (an IGDv2 error) where WANIPConnection:1 has 718
         ref: {igd1: "WANIPC1 §2.4.16", igd2: "WANIPC2 §2.5.16"}
         families: [ipv4]
         description: A mapping the permission rules deny (internal port 80; allow covers 1024-65535) is refused
@@ -2014,6 +2062,7 @@ sections:
           - {kind: soap, action: AddPortMapping, args: {<<: *add_args, NewExternalPort: 0, NewInternalPort: 43008},
              expect: {status: 500, fault: 716}}
       - name: wanipc1-2.4.16-may-addportmapping-remote-host
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
         strict_path: true
         ref: {igd1: "WANIPC1 §2.4.16", igd2: "WANIPC2 §2.5.16"}
         families: [ipv4]
@@ -2024,6 +2073,8 @@ sections:
         cleanup:
           - {kind: soap, action: DeletePortMapping, args: {NewRemoteHost: 198.51.100.2, NewExternalPort: 43013, NewProtocol: UDP}}
       - name: wanipc1-2.4.16-impl-addportmapping-from-ipv6-client
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
+        # spec gap: igd2-desc-v1: the --igd2 build answers 606 (an IGDv2 error) where WANIPConnection:1 has 718
         ref: {igd1: "WANIPC1 §2.4.16", igd2: "WANIPC2 §2.5.16"}
         families: [ipv6]
         description: A client on IPv6 cannot map an IPv4 port for an IPv4 InternalClient in secure mode
@@ -2065,6 +2116,7 @@ sections:
         cleanup:
           - {"kind": "soap", "client": "second", "action": "DeletePortMapping", "args": {"NewRemoteHost": "", "NewExternalPort": 43120, "NewProtocol": "TCP"}}
       - name: wanipc1-2.4.16-impl-reserved-description
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
         ref: {igd1: "WANIPC1 §2.4.16", igd2: "WANIPC2 §2.5.16"}
         families: ["ipv4"]
         description: "The exact text which marks a PCP or NAT-PMP mapping is refused."
@@ -2076,7 +2128,7 @@ sections:
       - name: wanipc1-2.4.16-must-internal-port-zero
         ref: "WANIPC1 §2.4.16"
         families: ["ipv4"]
-        builds: ["igd1"]
+        builds: [igd1, igd1-light, igd2-desc-v1]
         description: "NewInternalPort 0 is refused."
         steps:
           - {"kind": "soap", "action": "AddPortMapping", "args": {"NewRemoteHost": "", "NewProtocol": "UDP", "NewInternalClient": "$client", "NewEnabled": 1, "NewPortMappingDescription": "upnp-wire", "NewLeaseDuration": 3600, "NewExternalPort": 43109, "NewInternalPort": 0}, "expect": {"status": 500}}
@@ -2432,7 +2484,8 @@ sections:
       - name: wanipc2-2.3.16-must-addportmapping-lease-zero-v2-one-week
         ref: "WANIPC2 §2.3.16"
         families: [ipv4]
-        builds: [igd2]
+        # force_igd_desc_v1 keeps the IGDv2 lease limit (the build is IGDv2)
+        builds: [igd2, igd2-desc-v1]
         description: On WANIPConnection:2 NewLeaseDuration 0 MUST be taken as 604800 seconds (no static mappings).
         steps:
           - {kind: soap, action: AddPortMapping, args: {<<: *add_args, NewExternalPort: 43011, NewInternalPort: 43011, NewLeaseDuration: 0},
@@ -3065,7 +3118,7 @@ sections:
           - {"kind": "soap", "service": "WANIPv6FirewallControl", "action": "DeletePinhole", "args": {"UniqueID": "$b"}, "expect": {}}
       - name: 6fc1-2.6.1-must-getfirewallstatus
         ref: "6FC1 §2.6.1"
-        builds: [igd2]
+        builds: [igd2, igd2-desc-v1]
         description: GetFirewallStatus returns FirewallEnabled and InboundPinholeAllowed 1.
         steps:
           - {kind: soap, service: WANIPv6FirewallControl, action: GetFirewallStatus,
@@ -3820,6 +3873,7 @@ sections:
           - {"kind": "subscribe", "mode": "unsubscribe", "sid": "$a"}
           - {"kind": "subscribe", "mode": "unsubscribe", "sid": "$b"}
       - name: uda11-4.3.2-must-initial-event-wanipconnection
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
         ref: "UDA-1.1 §4.3.2"
         description: The initial NOTIFY has SEQ 0, NT upnp:event, NTS upnp:propchange and every evented variable.
         steps:
@@ -3904,7 +3958,7 @@ sections:
       - name: wanipc1-2.2.14-impl-lease-permanent-restored-after-restart
         ref: "WANIPC1 §2.2.14"
         families: [ipv4]
-        builds: [igd1]
+        builds: [igd1, igd1-light]
         requires: [restart, lease-file]
         description: A permanent mapping (lease 0, IGDv1) is restored after a daemon restart.
         steps:
