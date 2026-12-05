@@ -141,6 +141,41 @@ e2e_build_daemon() {
   touch "$DAEMON_DIR" "$DAEMON_DIR.lock"
 }
 
+# The runs of the UPnP suites come from the corpus: UPNP_RUNS is the --list-runs of the suite's runner
+# (upnp_list_runs), a line per run in run order: run, configure options, miniupnpd.conf lines, runner
+# arguments, separated by tabs.
+upnp_list_runs() {
+  UPNP_RUNS=$(python3 "$1" --list-runs) || { echo "$1 --list-runs failed" >&2; exit 2; }
+}
+
+# upnp_run RUN: sets UPNP_RUN_CONFIGURE (the configure options), UPNP_RUN_CONF (miniupnpd.conf lines,
+# comma separated) and UPNP_RUN_ARGS (the runner's --build and --strict) of RUN.
+upnp_run() {
+  upnp_line=$(printf '%s\n' "$UPNP_RUNS" | awk -F '\t' -v run="$1" '$1 == run')
+  [ -n "$upnp_line" ] || { echo "Unknown run: $1" >&2; exit 2; }
+  UPNP_RUN_CONFIGURE=$(printf '%s\n' "$upnp_line" | cut -f2)
+  UPNP_RUN_CONF=$(printf '%s\n' "$upnp_line" | cut -f3)
+  UPNP_RUN_ARGS=$(printf '%s\n' "$upnp_line" | cut -f4)
+}
+
+# upnp_builds: the builds of UPNP_RUNS (the runs without --strict).
+upnp_builds() { printf '%s\n' "$UPNP_RUNS" | cut -f1 | grep -v -- '-strict$' | tr '\n' ' '; }
+
+# upnp_default_builds: the builds a driver runs when it is not asked for others: those without extra:.
+upnp_default_builds() { printf '%s\n' "$UPNP_RUNS" | awk -F '\t' '$5 == "" && $1 !~ /-strict$/ { print $1 }' | tr '\n' ' '; }
+
+# upnp_is_build NAME: NAME is a build of UPNP_RUNS (a driver option --NAME picks its runs).
+upnp_is_build() { case " $(upnp_builds) " in *" $1 "*) return 0 ;; esac; return 1; }
+
+# upnp_runs PHASES BUILDS: the runs of PHASES (base, strict) and BUILDS, in run order.
+upnp_runs() {
+  printf '%s\n' "$UPNP_RUNS" | cut -f1 | while read -r upnp_name; do
+    upnp_phase=base; case "$upnp_name" in *-strict) upnp_phase=strict ;; esac
+    case " $1 " in *" $upnp_phase "*) ;; *) continue ;; esac
+    case " $2 " in *" ${upnp_name%-strict} "*) printf '%s ' "$upnp_name" ;; esac
+  done
+}
+
 # e2e_result STATUS [STATUS_FILE PLATFORM]: the last lines of a run of several parts, each with its own
 # Summary: the result, and with a status report the total, the column PLATFORM of it. Pass the report
 # only when it holds this run alone: a run of a few cases leaves the other results of the column.

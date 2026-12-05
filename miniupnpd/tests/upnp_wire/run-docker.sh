@@ -1,11 +1,17 @@
 #!/bin/sh
-# The UPnP wire suite on Linux (Docker): builds miniupnpd (igd1: the default build, igd2: --igd2, and each with --strict), starts
-# it in UPnP mode (PCP_TEST_ENABLE_UPNP=yes) on a LAN network, and runs run_upnp_wire_cases.py in a LAN client
-# container for IPv4 and IPv6 (both at once, after the cases that restart the daemon: e2e_run_families).
-# The results go into status.md (columns linux-igd1, linux-igd2); the raw data, the logs and the daemon's
-# state files of each run into .tmp/tests/upnp_wire/ of the repository.
+# The UPnP wire suite on Linux (Docker): starts miniupnpd in UPnP mode (PCP_TEST_ENABLE_UPNP=yes) on a LAN
+# network, and runs run_upnp_wire_cases.py in a LAN client container for IPv4 and IPv6 (both at once, after
+# the cases that restart the daemon: e2e_run_families). The runs are the builds of the corpus: igd2 (the
+# --igd2 build) and igd1-light (the default build, only the cases where IGDv1 differs from IGDv2), and on
+# request igd1 (the default build, every case) and igd2-desc-v1 (--igd2 with force_igd_desc_v1=yes).
+# The results go into status.md (a part per run, e.g. linux-igd2, and each -strict); the raw data, the
+# logs and the daemon's state files of each run into .tmp/tests/upnp_wire/ of the repository.
 #
-#   run-docker.sh [igd1|igd2|all] [--case NAME]...
+#   run-docker.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--case NAME]...
+#
+# One call runs every case of each build, then the strict-path cases on the same built with --strict.
+# --base runs only the builds without --strict, --strict only those with it. A build option keeps the
+# runs of that build (default igd2 and igd1-light, or UPNP_WIRE_BUILDS="igd2 igd1").
 #
 # A case that needs a daemon restart asks this script for it (router_call restart). UPNP_WIRE_SLOT=N picks a
 # slot of e2e_address_plan for the LAN; by default the first free one, so runs go side by side.
@@ -27,18 +33,20 @@ EXECUTED=0
 . "$ROOT/miniupnpd/tests/common/e2e_lib.sh"
 e2e_timestamp_output "$@"
 
-BUILDS=
+upnp_list_runs "$DIR/run_upnp_wire_cases.py"
+phases='' versions=''
 args=$#
 while [ "$args" -gt 0 ]; do
   argument=$1; shift; args=$((args - 1))
   case "$argument" in
-    igd1|igd2|igd1-strict|igd2-strict) BUILDS="$BUILDS $argument" ;;
-    all) BUILDS="igd1 igd2 igd1-strict igd2-strict" ;;
+    --base) phases="$phases base" ;;
+    --strict) phases="$phases strict" ;;
+    --*) if upnp_is_build "${argument#--}"; then versions="$versions ${argument#--}"; else set -- "$@" "$argument"; fi ;;
     *) set -- "$@" "$argument" ;;
   esac
 done
 e2e_parse_args "$@"
-[ -n "$BUILDS" ] || BUILDS="igd1 igd2 igd1-strict igd2-strict"
+VERSIONS=${versions:-${UPNP_WIRE_BUILDS:-$(upnp_default_builds)}}
 command -v "$DOCKER" >/dev/null 2>&1 || { echo "Docker is required." >&2; exit 2; }
 e2e_self_test
 E2E_RUNNER=run_upnp_wire_cases.py
@@ -78,20 +86,19 @@ restart_daemon() {
 }
 
 e2e_tools_image
-for build in $BUILDS; do
-  flags='' strict=''
-  case "$build" in igd2*) flags=--igd2 ;; esac
-  case "$build" in *-strict) flags="$flags --strict"; strict=--strict ;; esac
-  E2E_RUNNER_ARGS="--build ${build%-strict} $strict"
+for build in $(upnp_runs "${phases:-base strict}" "$VERSIONS"); do
+  upnp_run "$build"
+  e2e_build_daemon "$UPNP_RUN_CONFIGURE"   # cached: the runs of one build build once
+  E2E_RUNNER_ARGS=$UPNP_RUN_ARGS
   E2E_PLATFORM=linux-$build
   RUN_DIR=$RUN_ROOT/$build
   RESULTS_FILE=$RUN_DIR/results.tsv
   mkdir -p "$RUN_DIR/state"
   chmod 777 "$RUN_DIR/state"
   : > "$RESULTS_FILE"
-  e2e_build_daemon "$flags"
   "$DOCKER" run -d --name "$ROUTER" --network "$LAN" --ip "$LAN4.1" --ip6 "${LAN6}1" \
     --cap-add NET_ADMIN --cap-add NET_RAW --env PCP_TEST_ENABLE_UPNP=yes --env "PCP_TEST_UPNP_UUID=$UUID" \
+    --env "PCP_TEST_EXTRA_CONF=$UPNP_RUN_CONF" \
     --volume "$RUN_DIR/state:/var/lib/miniupnpd" --volume "$DAEMON_DIR:/opt/miniupnpd:ro" "$IMAGE" >/dev/null
   e2e_wait_upnp "$ROUTER" "$LAN4.1"
   echo "=== $build ==="
