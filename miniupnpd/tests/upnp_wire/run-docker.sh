@@ -7,11 +7,11 @@
 # The results go into status.md (a part per run, e.g. linux-igd2, and each -strict); the raw data, the
 # logs and the daemon's state files of each run into .tmp/tests/upnp_wire/ of the repository.
 #
-#   run-docker.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--case NAME]...
+#   run-docker.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--all-cases] [--case NAME]...
 #
 # One call runs every case of each build, then the strict-path cases on the same built with --strict.
 # --base runs only the builds without --strict, --strict only those with it. A build option keeps the
-# runs of that build (default igd2 and igd1-light, or UPNP_WIRE_BUILDS="igd2 igd1").
+# runs of that build (default igd2 and igd1-light, or UPNP_WIRE_BUILDS="igd2 igd1"). --all-cases runs every case on the --strict builds too, to check the strict_path set.
 #
 # A case that needs a daemon restart asks this script for it (router_call restart). UPNP_WIRE_SLOT=N picks a
 # slot of e2e_address_plan for the LAN; by default the first free one, so runs go side by side.
@@ -34,13 +34,14 @@ EXECUTED=0
 e2e_timestamp_output "$@"
 
 upnp_list_runs "$DIR/run_upnp_wire_cases.py"
-phases='' versions=''
+phases='' versions='' UPNP_WIRE_ALL_CASES=''
 args=$#
 while [ "$args" -gt 0 ]; do
   argument=$1; shift; args=$((args - 1))
   case "$argument" in
     --base) phases="$phases base" ;;
     --strict) phases="$phases strict" ;;
+    --all-cases) UPNP_WIRE_ALL_CASES=--all-cases ;;
     --*) if upnp_is_build "${argument#--}"; then versions="$versions ${argument#--}"; else set -- "$@" "$argument"; fi ;;
     *) set -- "$@" "$argument" ;;
   esac
@@ -89,7 +90,7 @@ e2e_tools_image
 for build in $(upnp_runs "${phases:-base strict}" "$VERSIONS"); do
   upnp_run "$build"
   e2e_build_daemon "$UPNP_RUN_CONFIGURE"   # cached: the runs of one build build once
-  E2E_RUNNER_ARGS=$UPNP_RUN_ARGS
+  E2E_RUNNER_ARGS="$UPNP_RUN_ARGS $UPNP_WIRE_ALL_CASES"
   E2E_PLATFORM=linux-$build
   RUN_DIR=$RUN_ROOT/$build
   RESULTS_FILE=$RUN_DIR/results.tsv
