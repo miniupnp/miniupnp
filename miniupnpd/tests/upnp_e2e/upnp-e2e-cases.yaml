@@ -9,15 +9,27 @@
 #   {upnp: AddPinhole, protocol, internal_port, remote_host, remote_port, lease_time}  IPv6, igd2
 #   {upnp: UpdatePinhole | DeletePinhole, protocol, internal_port, lease_time}  (the pinhole's UniqueID)
 #
-# A case lists its builds (igd1: the default build, igd2: --igd2; default both) as it lists its
-# families; a value {igd1: .., igd2: ..} is chosen for the build. The UPnP port mapping requests of an
+# A case lists its builds (igd2: the --igd2 build, igd1: the default build, igd1-light: the default
+# build, igd2-desc-v1: the --igd2 build with force_igd_desc_v1=yes; default igd2 and igd1: igd1-light and
+# igd2-desc-v1 run only the cases that list them) as it
+# lists its families; a value {igd1: .., igd2: ..} is chosen
+# for the build, igd1-light and igd2-desc-v1 take the igd1 value unless the map has their own. The UPnP port mapping requests of an
 # igd2 run go to WANIPConnection:2. `requires: [restart]`: the runner has the driver restart the daemon after the first
 # request (traffic_stages after_request 1 then run on the restarted daemon). `exposure:` cases send a
 # payload from a WAN peer to the router's WAN address and check that nothing answers.
 
+# builds: a run of the drivers each, in this order (runner --list-runs); configure: its configure options
+# besides those of every build, conf: its miniupnpd.conf lines (comma separated); extra: true: only when
+# asked for (a driver option --NAME, or UPNP_WIRE_BUILDS / UPNP_E2E_BUILDS); the default runs are igd2 and igd1-light
 builds:
-  igd1: {wanipc: "urn:schemas-upnp-org:service:WANIPConnection:1"}
-  igd2: {wanipc: "urn:schemas-upnp-org:service:WANIPConnection:2"}
+  # the default build with every case of IGDv1: only on request (extra:), igd1-light runs by default
+  igd1: {wanipc: "urn:schemas-upnp-org:service:WANIPConnection:1", extra: true}
+  igd2: {wanipc: "urn:schemas-upnp-org:service:WANIPConnection:2", configure: --igd2}
+  # the default build again, with only the cases that list it: where IGDv1 differs from IGDv2
+  igd1-light: {wanipc: "urn:schemas-upnp-org:service:WANIPConnection:1", like: igd1, opt_in: true}
+  # the --igd2 build with force_igd_desc_v1=yes: the IGDv1 description, the IGDv2 lease rules
+  igd2-desc-v1: {wanipc: "urn:schemas-upnp-org:service:WANIPConnection:1", configure: --igd2,
+                 conf: force_igd_desc_v1=yes, like: igd1, opt_in: true, extra: true}
 
 sections:
   - name: PortMapping
@@ -26,6 +38,8 @@ sections:
     cases:
       - name: upnp-e2e-udp-lifecycle
         families: [ipv4]
+        # igd1-light: a v1 control point maps, forwards and deletes over WANIPConnection:1
+        builds: [igd2, igd1, igd1-light]
         description: A UDP mapping forwards UDP (and not TCP); after DeletePortMapping it forwards nothing.
         requests:
           - {upnp: AddPortMapping, protocol: udp, internal_port: 45000, external_port: 45000, lease_duration: 3600}
@@ -41,6 +55,8 @@ sections:
             - {from: allowed-peer, protocol: udp, service_port: 45000, external_port: 45000, expect: blocked}
       - name: upnp-e2e-tcp-lifecycle
         families: [ipv4]
+        # igd1-light: a v1 control point maps, forwards and deletes over WANIPConnection:1
+        builds: [igd2, igd1, igd1-light]
         description: A TCP mapping forwards TCP from every peer; after DeletePortMapping it forwards nothing.
         requests:
           - {upnp: AddPortMapping, protocol: tcp, internal_port: 45001, external_port: 45001, lease_duration: 3600}
@@ -139,7 +155,8 @@ sections:
             - {from: allowed-peer, protocol: tcp, service_port: 45040, expect: delivered}
       - name: upnp-e2e-lease-zero-igd2
         families: [ipv4]
-        builds: [igd2]
+        # force_igd_desc_v1 keeps the IGDv2 lease limit (the build is IGDv2)
+        builds: [igd2, igd2-desc-v1]
         description: NewLeaseDuration 0 on WANIPConnection:2 (taken as 604800 seconds) forwards traffic.
         request: {upnp: AddPortMapping, protocol: udp, internal_port: 45041, external_port: 45041, lease_duration: 0}
         expect:
@@ -250,6 +267,7 @@ sections:
             - {from: allowed-peer, protocol: udp, service_port: 45200, external_port: 45200, expect: delivered}
             - {from: allowed-peer, protocol: udp, service_port: 45201, expect: delivered}
       - name: pcp-then-upnp-same-port
+        builds: [igd2, igd2-desc-v1, igd1, igd1-light]
         # spec gap: answers 200 and takes the port over: upnp_redirect() finds the PCP mapping of the same client and updates it to the UPnP request's internal port (the PCP rule is deleted)
         families: [ipv4]
         description: After a PCP MAP of 45210, a UPnP AddPortMapping of 45210 (another internal port) is refused
@@ -343,7 +361,7 @@ sections:
                 - {from: allowed-peer, protocol: udp, service_port: 45300, external_port: 45300, expect: delivered}
       - name: upnp-e2e-permanent-mapping-survives-restart
         families: [ipv4]
-        builds: [igd1]
+        builds: [igd1, igd1-light]
         requires: [restart]
         description: A permanent TCP mapping (lease 0, IGDv1) forwards traffic after the daemon restarted.
         request: {upnp: AddPortMapping, protocol: tcp, internal_port: 45301, external_port: 45301, lease_duration: 0}

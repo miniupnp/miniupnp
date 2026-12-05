@@ -14,15 +14,27 @@ PCP.
 ## Running
 
     sh miniupnpd/tests/upnp_e2e/run-docker.sh
-    UPNP_E2E_BUILDS=igd2 sh miniupnpd/tests/upnp_e2e/run-docker.sh --case upnp-e2e-pinhole-remote-host
+    sh miniupnpd/tests/upnp_e2e/run-docker.sh --case upnp-e2e-pinhole-remote-host
+    UPNP_E2E_BUILDS=igd2 sh miniupnpd/tests/upnp_e2e/run-docker.sh   # only the igd2 run (also igd1-light, igd1, igd2-desc-v1)
 
 The topology is that of `pcp_e2e/run-docker.sh` (`common/compose.yaml`, on a fixture slot: `UPNP_E2E_SLOT`,
 by default the first free one, so it runs beside the other suites): a LAN with the runner, the router
 (miniupnpd in UPnP mode, `PCP_TEST_ENABLE_UPNP=yes`, with PCP on), and a WAN with three traffic agents
-(allowed-peer, denied-peer, third-peer). The driver compiles the `igd1` and `igd2` daemons in the
-shared tools image (`e2e_build_daemon`) and runs the cases of each build and address family in one runner container.
-The results go into [status.md](status.md), one column per platform and build (`linux-igd1`,
-`linux-igd2`); the raw results and the logs (runner, daemon per case, ruleset and lease file after each request)
+(allowed-peer, denied-peer, third-peer). The driver compiles the daemon in the shared tools image
+(`e2e_build_daemon`) and runs the cases once per build:
+
+- `igd2`: the `--igd2` build.
+- `igd1-light`: the build without `--igd2`, only the cases where IGDv1 differs from IGDv2.
+- `igd1`: the build without `--igd2`, every case. Only when `UPNP_E2E_BUILDS` names it.
+- `igd2-desc-v1`: the `--igd2` build with `force_igd_desc_v1=yes`, the IGDv1 description, which a Microsoft
+  client also gets. Only when `UPNP_E2E_BUILDS` names it.
+
+The default, also in the GitHub workflow, is `igd2` and `igd1-light`.
+The `builds:` of the corpus give the configure options (`configure:`) and configuration lines (`conf:`) of
+each, and their order the order of the runs (`run_upnp_e2e_cases.py --list-runs`, read by `upnp_run` of
+`common/e2e_lib.sh`).
+It runs the cases of each run and address family in one runner container.
+The results go into [status.md](status.md), one column per platform and run (`linux-igd2`, `linux-igd1-light`); the raw results and the logs (runner, daemon per case, ruleset and lease file after each request)
 into `.tmp/tests/upnp_e2e/` of the repository.
 
 ## On FreeBSD
@@ -30,10 +42,12 @@ into `.tmp/tests/upnp_e2e/` of the repository.
     sh miniupnpd/tests/upnp_e2e/run-freebsd.sh [--slot N] [--case NAME]...
 
 `run-freebsd.sh` runs the suite on the FreeBSD pf router of `pcp_e2e/run-freebsd.sh` (its QEMU VM, slots,
-`--reuse`, `up`, `down`), with a daemon built with `--igd2`, and fills the `freebsd-igd2` column of
-[status.md](status.md). That driver sources `freebsd-hooks.sh` (`PCP_E2E_SUITE_HOOKS`), whose functions
-replace its PCP ones; it defines only the settings of this suite and `restart_daemon`, the restart of
-the daemon in the VM.
+`--reuse`, `up`, `down`), in the runs of `run-docker.sh` (`UPNP_E2E_BUILDS` picks them), and fills the
+`freebsd-<run>` columns of [status.md](status.md). That driver sources `freebsd-hooks.sh`
+(`PCP_E2E_SUITE_HOOKS`), whose functions replace its PCP ones: the settings of this suite, `phase_settings`,
+the build and configuration of a run (`upnp_run`), and `restart_daemon`, the restart of the daemon in the VM.
+The `enter_phase` of that driver starts the daemon again from a clean state for each later run (built
+again in the VM for igd1). Each run writes into its own folder `<run>/` of the artifacts.
 
 The request and traffic keys of the corpus are those of the pcp_e2e corpus (`lib_test.CaseRun`), with the
 UPnP request kinds listed at the top of the corpus. A case with `requires: [restart]` asks the driver
@@ -55,7 +69,7 @@ its `e2e_case_start` and `e2e_case_end` keep the daemon log of each case.
 
 `run-openbsd.sh` is `run-freebsd.sh` with the OpenBSD pf router of `pcp_e2e/run-openbsd.sh` (the same
 `pf-router.sh`, slots and options; `PCP_TEST_OPENBSD_VERSION` picks the release, default 8.0). It fills
-the `openbsd-igd2` column of [status.md](status.md).
+the `openbsd-<run>` columns of [status.md](status.md).
 
 ## Master against a pull request
 
