@@ -1,8 +1,9 @@
 #!/bin/sh
 # upnp_e2e with an OpenBSD pf router in QEMU: run-freebsd.sh with the router of pcp_e2e/run-openbsd.sh
-# (the same fixture, slots and options). The results go into the openbsd-igd2 column of status.md.
+# (the same fixture, slots, options and runs). The results go into the openbsd-<run> columns of
+# status.md.
 #
-#   run-openbsd.sh --slot 2 [--case NAME]...
+#   run-openbsd.sh [--slot N] [--case NAME]...
 #
 # PCP_TEST_OPENBSD_VERSION picks the release (default 8.0).
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
