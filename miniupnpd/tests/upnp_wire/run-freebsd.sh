@@ -5,20 +5,21 @@
 # (the VM builds again when the configure options change). The results go into the freebsd-<run> columns of status.md. Options and
 # environment: see pcp_e2e/run-freebsd.sh.
 #
-#   run-freebsd.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--slot N] [--case NAME]...
+#   run-freebsd.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--all-cases] [--slot N] [--case NAME]...
 set -eu
 
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$HERE/../common/e2e_lib.sh"   # upnp_runs, upnp_run
 upnp_list_runs "$HERE/run_upnp_wire_cases.py"
 export UPNP_RUNS
-builds='' versions=''
+builds='' versions='' UPNP_WIRE_ALL_CASES=''
 args=$#
 while [ "$args" -gt 0 ]; do
   argument=$1; shift; args=$((args - 1))
   case "$argument" in
     --base) builds="$builds base" ;;
     --strict) builds="$builds strict" ;;
+    --all-cases) UPNP_WIRE_ALL_CASES=--all-cases ;;
     --*) if upnp_is_build "${argument#--}"; then versions="$versions ${argument#--}"; else set -- "$@" "$argument"; fi ;;
     *) set -- "$@" "$argument" ;;
   esac
@@ -27,7 +28,7 @@ UPNP_WIRE_PHASES=$(upnp_runs "${builds:-base strict}" "${versions:-${UPNP_WIRE_B
 export UPNP_WIRE_PHASES="${UPNP_WIRE_PHASES% }"
 # the miniupnpd.conf lines of every run; upnp_run adds those of a run (freebsd-hooks.sh)
 UPNP_WIRE_CONF="uuid=$(sed -n 's/^uuid: //p' "$HERE/upnp-wire-cases.yaml"),notify_interval=10"
-export UPNP_WIRE_CONF
+export UPNP_WIRE_CONF UPNP_WIRE_ALL_CASES
 # the build and the configuration of the first phase, which the fixture starts (phase_settings of
 # freebsd-hooks.sh gives the same)
 upnp_run "${UPNP_WIRE_PHASES%% *}"
