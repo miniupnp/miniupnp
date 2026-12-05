@@ -171,7 +171,8 @@ def write_report(corpus, results_path, args):
     another case is dropped."""
     strict = ({f"upnp/{case['name']}" for case in flatten_cases(corpus) if on_strict_build(case)}
               if (args.platform or "").endswith("-strict") and not args.all_cases else None)  # no --platform with --render-status
-    write_driver_status(results_path, args, TITLE, SUITE, report_sections(corpus), platform_cases=strict)
+    write_driver_status(results_path, args, TITLE, SUITE, report_sections(corpus), platform_cases=strict,
+                        runs=[run[0] for run in upnp_runs(corpus, strict=True)])
 
 
 def self_test(corpus):
@@ -201,7 +202,7 @@ def self_test(corpus):
     except AssertionError as error:
         assert "needs strict_path" in str(error), error
     check_report_columns(lambda path, args: write_report(corpus, path, args), flatten_cases(corpus)[0], "upnp",
-                         ("linux-igd2", "linux-igd1-light", "linux-igd1"))
+                         ("linux-igd2", "freebsd-igd2"))
     moved = str(read_corpus(lan4="172.28.9", lan6="2001:db8:1:9::"))
     assert "@LAN" not in moved and DEFAULT_LAN4 not in moved and DEFAULT_LAN6 not in moved, "a corpus address is not filled"
     assert re.escape("172.28.9").replace("\\", "\\\\") in moved, "the addresses in regular expressions are not filled"
