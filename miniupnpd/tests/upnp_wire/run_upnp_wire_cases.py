@@ -144,7 +144,7 @@ def selected_cases(corpus, args):
         resolved = resolve_build(resolve_variant(case, ("ipv4", "ipv6"), args.family), corpus, args.build)
         return dict(resolved, protocol="upnp")
     cases = select_build_cases(corpus, args, resolve)
-    if args.strict:
+    if args.strict and not args.all_cases:
         cases = [case for case in cases if on_strict_build(case)]
     if args.restart_cases:
         restarts = args.restart_cases == "only"
@@ -170,7 +170,7 @@ def write_report(corpus, results_path, args):
     """The -strict columns have only the cases of the strict build: a result an older run left for
     another case is dropped."""
     strict = ({f"upnp/{case['name']}" for case in flatten_cases(corpus) if on_strict_build(case)}
-              if args.platform.endswith("-strict") else None)
+              if args.platform.endswith("-strict") and not args.all_cases else None)
     write_driver_status(results_path, args, TITLE, SUITE, report_sections(corpus), platform_cases=strict)
 
 
@@ -233,6 +233,9 @@ def main():
     parser.add_argument("--family", choices=("ipv4", "ipv6"), default="ipv4")
     parser.add_argument("--build", default="igd2", help="the daemon build: igd1, igd2, igd1-light or igd2-desc-v1")
     parser.add_argument("--strict", action="store_true", help="the daemon was built with configure --strict")
+    parser.add_argument("--all-cases", action="store_true",
+                        help="with --strict, run every case, not only the strict-path ones: a result that differs "
+                             "from the run without --strict shows a case that misses strict_path")
     parser.add_argument("--lan4", default=DEFAULT_LAN4, help="the first three octets of the LAN of this fixture")
     parser.add_argument("--lan6", default=DEFAULT_LAN6, help='the LAN /64 of this fixture, ending in "::"')
     parser.add_argument("--case", action="append")
