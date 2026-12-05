@@ -24,6 +24,7 @@ on the runs without `--strict` only, and the `-strict` columns list only the str
     sh miniupnpd/tests/upnp_wire/run-docker.sh            # igd2, igd1-light, then each -strict
     sh miniupnpd/tests/upnp_wire/run-docker.sh --base --case uda11-4.1.3-must-renew   # without --strict only (--strict: with it only)
     sh miniupnpd/tests/upnp_wire/run-docker.sh --igd1     # the full igd1 runs only (also --igd2, --igd1-light, --igd2-desc-v1)
+    sh miniupnpd/tests/upnp_wire/run-docker.sh --strict --all-cases   # every case on the -strict builds: checks the strict_path set
 
 `run-docker.sh` compiles one daemon per build in the shared tools image (`e2e_build_daemon`,
 `.tmp/tests/daemon`): `--ipv6 --leasefile` with `--igd2` and without, and each with `--strict`.
@@ -63,7 +64,7 @@ them are skipped.
 
 ## On FreeBSD
 
-    sh miniupnpd/tests/upnp_wire/run-freebsd.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--slot N] [--case NAME]...
+    sh miniupnpd/tests/upnp_wire/run-freebsd.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--all-cases] [--slot N] [--case NAME]...
 
 `run-freebsd.sh` runs the suite on the FreeBSD pf router of `pcp_e2e/run-freebsd.sh` (its QEMU VM, slots,
 `--reuse`, `up`, `down`) in the same runs as `run-docker.sh`, with the same options, and fills the
@@ -76,7 +77,7 @@ build. Each run writes into its own folder `<run>/` of the artifacts, as on Dock
 
 ## On OpenBSD
 
-    sh miniupnpd/tests/upnp_wire/run-openbsd.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--slot N] [--case NAME]...
+    sh miniupnpd/tests/upnp_wire/run-openbsd.sh [--base|--strict] [--igd1|--igd2|--igd1-light|--igd2-desc-v1]... [--all-cases] [--slot N] [--case NAME]...
 
 `run-openbsd.sh` is `run-freebsd.sh` with the OpenBSD pf router of `pcp_e2e/run-openbsd.sh` (the same
 `pf-router.sh`, slots and options; `PCP_TEST_OPENBSD_VERSION` picks the release, default 8.0). It fills
