@@ -3,7 +3,8 @@
 # host driver (../run-freebsd.sh, ../run-openbsd.sh) does to the pf router.
 #
 #   pf-router.sh setup         build + net + start, from a clean work directory
-#   pf-router.sh build [OPTIONS]  configure (extra OPTIONS, default --igd2 --pcp-peer) and make miniupnpd
+#   pf-router.sh build [OPTIONS]  configure (extra OPTIONS, which may be empty; default or the word
+#                              default: --igd2 --pcp-peer) and make miniupnpd
 #   pf-router.sh net [LAN4 LAN6 WAN4 WAN6]  configure the LAN and WAN NICs and the main pf ruleset;
 #                              the address plan of the fixture slot (run-freebsd.sh --slot), as
 #                              e2e_address_plan sets it (172.28.1 2001:db8:1:1:: 6.18.1 2001:db8:9000:1::)
@@ -199,7 +200,9 @@ cmd_build() {
 	set -e
 	mkdir -p "$WORK"
 	pfctl_dir=$(dirname "$(ls /usr/lib/private/libpfctl.* 2>/dev/null | head -n 1)")   # part of the stamp
-	options="--firewall=pf --ipv6 --leasefile --disable-tests ${1:---igd2 $(freebsd_peer_option)}"
+	extra=${1-default}
+	[ "$extra" != default ] || extra="--igd2 $(freebsd_peer_option)"
+	options="--firewall=pf --ipv6 --leasefile --disable-tests $extra"
 	link_pfctl=freebsd_link_pfctl; [ "$OS" = OpenBSD ] && link_pfctl=true
 	stamp=$( { echo "$options $pfctl_dir $(uname -r)"
 		cat miniupnpd/configure miniupnpd/VERSION miniupnpd/Makefile.bsd; } | cksum)

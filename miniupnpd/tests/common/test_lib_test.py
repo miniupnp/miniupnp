@@ -967,10 +967,12 @@ class ShellScriptTests(unittest.TestCase):
 
 
 class DriverSuiteTests(unittest.TestCase):
-    def main(self, argv, **overrides):
+    def main(self, argv, extra=(), **overrides):
         parser = argparse.ArgumentParser()
         lib_test.add_corpus_arguments(parser, "corpus.yaml")
         parser.add_argument("--case", action="append")
+        for option in extra:
+            parser.add_argument(option)
         calls = []
 
         def run(_corpus, _args, _cases):
@@ -1009,6 +1011,15 @@ class DriverSuiteTests(unittest.TestCase):
         status, calls, _output, _errors = self.main(["--case", "a"], select=none, empty_case_ok=True)
         self.assertEqual((status, calls), (0, ["validate", "run"]))
         self.assertEqual(self.main([], select=none, empty_case_ok=True)[0], 2)
+
+    def test_an_opt_in_build_may_have_no_case_in_a_family(self):
+        none = lambda _corpus, _args: []  # noqa: E731
+        builds = {"builds": {"igd1": {}, "light": {"opt_in": True}}}
+        for build, expected in (("light", 0), ("igd1", 2)):
+            with self.subTest(build=build):
+                status = self.main(["--build", build], select=none, empty_case_ok=True,
+                                   load=lambda _args: builds, extra=("--build",))[0]
+                self.assertEqual(status, expected)
 
     def test_an_empty_or_wrong_selection_is_a_usage_error(self):
         status, calls, _output, errors = self.main([], select=lambda _corpus, _args: [])
@@ -1127,6 +1138,16 @@ class StatusReportTests(unittest.TestCase):
                                   results, sections or self.sections, data_path=self.data, **extra)
         with open(self.report, encoding="utf-8") as report:
             return report.read()
+
+    def test_platform_order(self):
+        names = ["openbsd-igd2", "linux-igd1-strict", "freebsd-igd1", "debian-iptables", "linux-igd2",
+                 "freebsd-igd2", "linux-igd1", "linux", "linux-igd2-strict", "openbsd", "freebsd",
+                 "linux-igd1-light-strict", "linux-igd1-light"]
+        self.assertEqual(sorted(names, key=lib_test.platform_sort_key),
+                         ["linux", "linux-igd2", "linux-igd1-light", "linux-igd1", "linux-igd2-strict",
+                          "linux-igd1-light-strict", "linux-igd1-strict",
+                          "freebsd", "freebsd-igd2", "freebsd-igd1", "debian-iptables", "openbsd",
+                          "openbsd-igd2"])
 
     def test_runs_ending_together_lose_no_result(self):
         names = [f"case-{number}" for number in range(8)]
@@ -2406,6 +2427,34 @@ class BuildVariantTests(unittest.TestCase):
         self.assertEqual(lib_test.case_builds(dict(case, builds=["igd2"]), {"igd1", "igd2"}), ["igd2"])
         with self.assertRaises(ValueError):
             lib_test.case_builds(dict(case, builds=[]), {"igd1"})
+
+    def test_resolve_build_like(self):
+        corpus = {"builds": {"igd1": {"v": 1}, "igd2": {"v": 2}, "igd2-desc-v1": {"v": 1, "like": "igd1", "opt_in": True}}}
+        case = {"fault": {"igd1": 718, "igd2": 606}, "lease": {"igd1": 0, "igd2": 1, "igd2-desc-v1": 2},
+                "other": {"igd2-desc-v1": 3}}
+        self.assertEqual(lib_test.resolve_build(case, corpus, "igd2-desc-v1"),
+                         {"fault": 718, "lease": 2, "other": {"igd2-desc-v1": 3}})
+        self.assertEqual(lib_test.resolve_build(case, corpus, "igd2")["lease"], 1)
+        # a build with opt_in: runs only the cases that list it; like: alone does not make it opt-in
+        self.assertEqual(lib_test.case_builds({"name": "c"}, corpus["builds"]), ["igd1", "igd2"])
+        self.assertEqual(lib_test.case_builds({"name": "c"}, dict(corpus["builds"], igd3={"like": "igd2"})),
+                         ["igd1", "igd2", "igd3"])
+        self.assertEqual(lib_test.case_builds({"name": "c", "builds": ["igd2-desc-v1"]}, corpus["builds"]),
+                         ["igd2-desc-v1"])
+        # the runs: the builds in corpus order, then each with --strict
+        corpus["builds"]["igd2"].update(configure="--igd2")
+        corpus["builds"]["igd2-desc-v1"].update(configure="--igd2", conf="force_igd_desc_v1=yes", extra=True)
+        self.assertEqual(lib_test.upnp_runs(corpus), [
+            ("igd1", "", "", "--build igd1", ""), ("igd2", "--igd2", "", "--build igd2", ""),
+            ("igd2-desc-v1", "--igd2", "force_igd_desc_v1=yes", "--build igd2-desc-v1", "extra")])
+        self.assertEqual(lib_test.upnp_runs(corpus, strict=True)[3:6], [
+            ("igd1-strict", "--strict", "", "--build igd1 --strict", ""),
+            ("igd2-strict", "--igd2 --strict", "", "--build igd2 --strict", ""),
+            ("igd2-desc-v1-strict", "--igd2 --strict", "force_igd_desc_v1=yes", "--build igd2-desc-v1 --strict",
+             "extra")])
+        # without like, a map needs every build: {igd1, igd2} is no variant of three builds
+        self.assertEqual(lib_test.resolve_variant(case, ("igd1", "igd2", "igd2-desc-v1"), "igd1")["fault"],
+                         {"igd1": 718, "igd2": 606})
 
 
 

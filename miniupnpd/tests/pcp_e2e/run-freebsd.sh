@@ -351,7 +351,7 @@ sync_tree() {
 build_router() {
   # --rebuild: configure again, which also cleans
   if [ "$REBUILD" = 1 ]; then vm rm -f miniupnpd/.e2e-configure.stamp; fi
-  vm sh $ROUTER_SCRIPT build "'${E2E_CONFIGURE_OPTIONS:-}'"
+  vm sh $ROUTER_SCRIPT build "'${E2E_CONFIGURE_OPTIONS-default}'"
   $SSH "$PRIV cat /tmp/pcp-e2e/build.log" >"$RUN_DIR/daemon-build.log" 2>&1 || true
 }
 
@@ -530,9 +530,6 @@ if [ "$COMMAND" = up ]; then
   exit 0
 fi
 
-RESULTS_FILE=$RUN_DIR/results.tsv
-: > "$RESULTS_FILE"
-
 snapshot_daemon_state() {
   {
     echo "Snapshot time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -652,6 +649,38 @@ run_families() {
   run_family ipv6
 }
 
+# The phases of the run, one status column each. A suite with more phases sets E2E_PHASES in its
+# hooks and replaces phase_settings PHASE, which sets the E2E_RUNNER_ARGS, E2E_CONFIGURE_OPTIONS and
+# E2E_EXTRA_CONF of the phase (upnp_wire: igd2 ..., then igd2-strict ...). The fixture started the
+# daemon of the first phase with the same settings, from the suite's wrapper.
+E2E_PHASES=default
+phase_settings() { :; }
+
+# enter_phase PHASE: its column (E2E_PLATFORM <platform>-PHASE) and RUN_DIR (<run>/PHASE); after the
+# first phase, the daemon from a clean state, built again when the configure options changed.
+PHASES_DIR=$RUN_DIR
+BASE_PLATFORM=$E2E_PLATFORM
+STARTED_PHASE=''
+STARTED_OPTIONS=${E2E_CONFIGURE_OPTIONS-default}
+enter_phase() {
+  [ "$1" != default ] || return 0
+  E2E_PLATFORM=$BASE_PLATFORM-$1
+  phase_settings "$1"
+  RUN_DIR=$PHASES_DIR/$1
+  mkdir -p "$RUN_DIR"
+  if [ -n "$STARTED_PHASE" ]; then
+    if [ "${E2E_CONFIGURE_OPTIONS-default}" != "$STARTED_OPTIONS" ]; then
+      echo "=== $1: building and starting the daemon ==="
+      build_router
+      STARTED_OPTIONS=${E2E_CONFIGURE_OPTIONS-default}
+    else
+      echo "=== $1: starting the daemon ==="
+    fi
+    start_router
+  fi
+  STARTED_PHASE=$1
+}
+
 # Another suite on this fixture (upnp_e2e/run-freebsd.sh): a file that replaces the functions above.
 if [ -n "${PCP_E2E_SUITE_HOOKS:-}" ]; then
   # shellcheck disable=SC1090
@@ -671,14 +700,24 @@ if [ "${PCP_E2E_PF_MAKE:-0}" = 1 ]; then
   fi
 fi
 
-if [ "${PCP_E2E_ONLY_RESTART:-0}" != 1 ] && stage_on cases; then
-  run_families
-fi
-if [ "${PCP_E2E_RESTART:-1}" = 1 ] && stage_on restart; then
-  run_restart_check
-fi
-if [ "${PCP_E2E_ONLY_RESTART:-0}" = 1 ]; then
-  exit "$STATUS"
-fi
-e2e_write_status "${RUN_DIR#"$ROOT"/}" "router=$ROUTER_NAME" "peers=Linux Docker"
+ALL_RESULTS=$RUN_DIR/results-all.tsv
+mkdir -p "$RUN_DIR"
+: > "$ALL_RESULTS"
+for phase in $E2E_PHASES; do
+  enter_phase "$phase"
+  RESULTS_FILE=$RUN_DIR/results.tsv
+  : > "$RESULTS_FILE"
+  if [ "${PCP_E2E_ONLY_RESTART:-0}" != 1 ] && stage_on cases; then
+    run_families
+  fi
+  if [ "${PCP_E2E_RESTART:-1}" = 1 ] && stage_on restart; then
+    run_restart_check
+  fi
+  if [ "${PCP_E2E_ONLY_RESTART:-0}" = 1 ]; then
+    exit "$STATUS"
+  fi
+  e2e_write_report "${RUN_DIR#"$ROOT"/}" "router=$ROUTER_NAME" "peers=Linux Docker"
+  cat "$RESULTS_FILE" >> "$ALL_RESULTS"
+done
+e2e_check_selection "$ALL_RESULTS"
 exit "$STATUS"

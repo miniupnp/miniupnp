@@ -1,6 +1,6 @@
-"""upnp-wire: the UPnP IGD protocol suite on Docker (run-docker.sh), every build (igd1,
-igd2, each also with --strict), for ../common/tools/compare_daemon_branches.py (the interface is in
-../common/tools/suite_compare.py)."""
+"""upnp-wire: the UPnP IGD protocol suite on Docker (run-docker.sh), the runs of
+UPNP_WIRE_BUILDS (default igd2 and igd1-light), each also built with --strict, for
+../common/tools/compare_daemon_branches.py (the interface is in ../common/tools/suite_compare.py)."""
 
 import sys
 from pathlib import Path
