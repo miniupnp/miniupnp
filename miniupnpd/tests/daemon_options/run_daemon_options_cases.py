@@ -167,6 +167,9 @@ def main():
     args.config = [config_line(word) for word in args.config]
     try:
         sections, cases, profiles, earlier_cases = read_corpus()
+        if args.render_status:
+            write_report(args, sections, {})
+            return 0
         if args.list_runs:
             listed = [case for case in cases if (not args.case or case["name"] in args.case)
                       and on_platform(case, args.platform)]

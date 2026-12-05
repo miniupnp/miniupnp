@@ -233,12 +233,18 @@ client's `fd42:1::2` ULA and verifies that address is preserved in the response.
 
 Set `PCP_E2E_KEEP=1` to retain containers and networks for debugging. Set
 `PCP_E2E_ARTIFACT_DIR` to change the output root (default: `.tmp/pcp-e2e/`).
-Each run stores daemon startup and final logs. Per-case artifacts are grouped
+The cases of one address family run in one runner container
+(`e2e_run_family` of `common/e2e_lib.sh`); before and after each case the runner
+asks the driver for its per-case steps (router calls `case-start`, `case-end`).
+Each run stores daemon startup and final logs, and the runner log of each family
+(`<run>/runner-<family>.log`). Per-case artifacts are grouped
 under `<run>/<family>/<section>/<case>/`; for example,
-`ipv4/MAP/map-single-udp-only/`. That folder contains the packet capture
-(`packet-capture.pcap`), tcpdump diagnostics, runner and daemon logs, and
-before/after daemon snapshots containing the process, config, interfaces,
-routes, nftables ruleset, daemon state files, and lease files. The runner
+`ipv4/MAP/map-single-udp-only/`. That folder contains the daemon
+log, and before/after daemon snapshots containing the process, config,
+interfaces, routes, nftables ruleset, daemon state files, and lease files.
+Set `PCAP_CAPTURE=1` for a packet capture of each case as well
+(`packet-capture.pcap` and its tcpdump diagnostics; on FreeBSD and OpenBSD
+`packet-capture-IF.pcap`, one per router interface). The runner
 pauses after each PCP response so `daemon-expect-N.txt` captures daemon state
 immediately before the expected-result assertion. The status report includes
 the run artifact directory; browse its nested folders for per-case artifacts.
@@ -250,7 +256,9 @@ The report has the same structure as the one of `pcp_wire` (both are written by
 platform. A run updates only its own platform's column and the address families it
 ran. The raw results are in `.tmp/tests/pcp_e2e/status-data.json` of the repository
 (`E2E_STATUS_DATA_FILE` to change that), not in the test directory. Writing the
-report needs `python3` with PyYAML on the host.
+report needs `python3` with PyYAML on the host. A `--case` run writes its report, data and logs into
+`cases-<time>/` of the logs (`.tmp/pcp-e2e/`) and leaves `status.md` alone; `--output DIR` puts them
+in DIR. `--help` lists the options.
 
 ## Self-test
 

@@ -1,10 +1,12 @@
 #!/bin/sh
 # The UPnP end-to-end suite on Linux (Docker): the pcp_e2e topology (a LAN with the runner, a router
-# running miniupnpd in UPnP mode with a real WAN, three WAN peers with traffic agents), once per build
-# (igd1: the default build, igd2: --igd2). Each case runs in its own runner container; the results go
-# into status.md (columns linux-igd1, linux-igd2), the raw data and the logs into .tmp/tests/upnp_e2e/.
+# running miniupnpd in UPnP mode with a real WAN, three WAN peers with traffic agents), once per build of
+# the corpus: igd2 (the --igd2 build) and igd1-light (the default build, only the cases where IGDv1
+# differs from IGDv2); igd1 (the default build, every case) and igd2-desc-v1 (--igd2 with
+# force_igd_desc_v1=yes) on request. The cases of a family run in one runner container; the results go into status.md (a part per
+# run, e.g. linux-igd2), the raw data and the logs into .tmp/tests/upnp_e2e/.
 #
-#   run-docker.sh [--case NAME]...        UPNP_E2E_BUILDS="igd1 igd2" (default) selects the builds
+#   run-docker.sh [--case NAME]... [--output DIR]   UPNP_E2E_BUILDS="igd2 igd1" selects the runs (default igd2 igd1-light)
 #
 # The fixture is common/compose.yaml. UPNP_E2E_SLOT=N picks a slot of e2e_address_plan; by default the
 # first free one, so it runs beside the other suites.
@@ -15,7 +17,6 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../../.." && pwd)
 DIR=$ROOT/miniupnpd/tests/upnp_e2e
 DOCKER=${DOCKER:-docker}
 KEEP=${UPNP_E2E_KEEP:-0}
-BUILDS=${UPNP_E2E_BUILDS:-igd1 igd2}
 DATA_DIR=$ROOT/.tmp/tests/upnp_e2e
 STATUS_FILE=${UPNP_E2E_STATUS_FILE:-$DIR/status.md}
 E2E_STATUS_DATA_FILE=${UPNP_E2E_STATUS_DATA_FILE:-$DATA_DIR/status-data.json}
@@ -24,8 +25,11 @@ STATUS=0
 EXECUTED=0
 
 . "$ROOT/miniupnpd/tests/common/e2e_lib.sh"
+upnp_list_runs "$DIR/run_upnp_e2e_cases.py"
+BUILDS=${UPNP_E2E_BUILDS:-$(upnp_default_builds)}
 e2e_timestamp_output "$@"
 e2e_parse_args "$@"
+e2e_output "$DATA_DIR"
 e2e_self_test
 
 E2E_RUNNER=run_upnp_e2e_cases.py
@@ -36,12 +40,12 @@ ROUTER=pcp-e2e-router-$SLOT
 ALLOW=pcp-e2e-allow-$SLOT
 RUNNER=pcp-e2e-runner-$SLOT
 e2e_tools_image
-RUN_ROOT=$DATA_DIR/runs/$RUN_ID
+RUN_ROOT=${E2E_OUTPUT_DIR:-$DATA_DIR/runs/$RUN_ID}
 RUN_DIR=$RUN_ROOT
 export COMPOSE_PROFILES=agents PCP_TEST_ENABLE_UPNP=yes
 
 cleanup_fixture() {
-  "$DOCKER" rm -f "$RUNNER" >/dev/null 2>&1 || true
+  "$DOCKER" rm -f "$RUNNER-ipv4" "$RUNNER-ipv6" >/dev/null 2>&1 || true
   e2e_compose down --timeout 1 >/dev/null 2>&1 || true
 }
 cleanup() {
@@ -62,6 +66,12 @@ snapshot_daemon_state() {
 
 # restart_daemon (router_call restart, which a requires: [restart] case sends after its first request):
 # the same container, so the lease file stays; its entrypoint rebuilds the ruleset.
+# e2e_case_start / e2e_case_end (router_call case-start, case-end): the daemon log of each case.
+e2e_case_start() { case_start=$(date -u +%Y-%m-%dT%H:%M:%SZ); }
+e2e_case_end() {
+  "$DOCKER" logs --timestamps --since "$case_start" "$ROUTER" > "$case_dir/daemon.log" 2>&1 || true
+}
+
 restart_daemon() {
   "$DOCKER" restart "$ROUTER" >/dev/null
   e2e_wait_upnp "$ROUTER" "$LAN4.1"
@@ -69,15 +79,16 @@ restart_daemon() {
 }
 
 run_build() {
-  E2E_RUNNER_ARGS="--build $build"
+  upnp_run "$build"
+  E2E_RUNNER_ARGS=$UPNP_RUN_ARGS
   E2E_PLATFORM=linux-$build
   RUN_DIR=$RUN_ROOT/$build
   RESULTS_FILE=$RUN_DIR/results.tsv
   mkdir -p "$RUN_DIR"
   : > "$RESULTS_FILE"
-  flags=
-  [ "$build" = igd2 ] && flags=--igd2
-  e2e_build_daemon "$flags"
+  e2e_build_daemon "$UPNP_RUN_CONFIGURE"
+  PCP_TEST_EXTRA_CONF=$UPNP_RUN_CONF
+  export PCP_TEST_EXTRA_CONF
   e2e_compose up --detach --quiet-pull >/dev/null
   e2e_wait_agent "$ALLOW"
   e2e_wait_upnp "$ROUTER" "$LAN4.1"
@@ -92,22 +103,7 @@ run_build() {
       allow_ip=${WAN6}2 deny_ip=${WAN6}130 third_ip=${WAN6}200
     fi
     allow_url=http://$LAN4.12:18080 deny_url=http://$LAN4.13:18080 third_url=http://$LAN4.14:18080 unowned_ip=$external
-    rows=$(e2e_case_rows "$family")
-    while IFS="$(printf '\t')" read -r section_name case_name _flag; do
-      [ -n "$case_name" ] || continue
-      e2e_case_selected "$case_name" || continue
-      EXECUTED=$((EXECUTED + 1))
-      case_client=$lanip case_router=$router runner_ula=skip
-      case_dir=$RUN_DIR/$family/$section_name/$case_name
-      mkdir -p "$case_dir"
-      case_start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-      e2e_start_runner
-      e2e_wait_runner
-      "$DOCKER" logs --timestamps --since "$case_start" "$ROUTER" > "$case_dir/daemon.log" 2>&1 || true
-      e2e_record_result "$family/$section_name/$case_name/runner.log; daemon.log; daemon-expect-*.txt"
-    done <<EOF
-$rows
-EOF
+    e2e_run_family "$family"
   done
   "$DOCKER" logs --timestamps "$ROUTER" > "$RUN_DIR/daemon-final.log" 2>&1 || true
   e2e_write_report "${RUN_DIR#"$ROOT"/}" "router=Linux nftables"

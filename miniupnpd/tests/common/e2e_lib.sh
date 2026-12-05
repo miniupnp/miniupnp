@@ -141,6 +141,41 @@ e2e_build_daemon() {
   touch "$DAEMON_DIR" "$DAEMON_DIR.lock"
 }
 
+# The runs of the UPnP suites come from the corpus: UPNP_RUNS is the --list-runs of the suite's runner
+# (upnp_list_runs), a line per run in run order: run, configure options, miniupnpd.conf lines, runner
+# arguments, separated by tabs.
+upnp_list_runs() {
+  UPNP_RUNS=$(python3 "$1" --list-runs) || { echo "$1 --list-runs failed" >&2; exit 2; }
+}
+
+# upnp_run RUN: sets UPNP_RUN_CONFIGURE (the configure options), UPNP_RUN_CONF (miniupnpd.conf lines,
+# comma separated) and UPNP_RUN_ARGS (the runner's --build and --strict) of RUN.
+upnp_run() {
+  upnp_line=$(printf '%s\n' "$UPNP_RUNS" | awk -F '\t' -v run="$1" '$1 == run')
+  [ -n "$upnp_line" ] || { echo "Unknown run: $1" >&2; exit 2; }
+  UPNP_RUN_CONFIGURE=$(printf '%s\n' "$upnp_line" | cut -f2)
+  UPNP_RUN_CONF=$(printf '%s\n' "$upnp_line" | cut -f3)
+  UPNP_RUN_ARGS=$(printf '%s\n' "$upnp_line" | cut -f4)
+}
+
+# upnp_builds: the builds of UPNP_RUNS (the runs without --strict).
+upnp_builds() { printf '%s\n' "$UPNP_RUNS" | cut -f1 | grep -v -- '-strict$' | tr '\n' ' '; }
+
+# upnp_default_builds: the builds a driver runs when it is not asked for others: those without extra:.
+upnp_default_builds() { printf '%s\n' "$UPNP_RUNS" | awk -F '\t' '$5 == "" && $1 !~ /-strict$/ { print $1 }' | tr '\n' ' '; }
+
+# upnp_is_build NAME: NAME is a build of UPNP_RUNS (a driver option --NAME picks its runs).
+upnp_is_build() { case " $(upnp_builds) " in *" $1 "*) return 0 ;; esac; return 1; }
+
+# upnp_runs PHASES BUILDS: the runs of PHASES (base, strict) and BUILDS, in run order.
+upnp_runs() {
+  printf '%s\n' "$UPNP_RUNS" | cut -f1 | while read -r upnp_name; do
+    upnp_phase=base; case "$upnp_name" in *-strict) upnp_phase=strict ;; esac
+    case " $1 " in *" $upnp_phase "*) ;; *) continue ;; esac
+    case " $2 " in *" ${upnp_name%-strict} "*) printf '%s ' "$upnp_name" ;; esac
+  done
+}
+
 # e2e_result STATUS [STATUS_FILE PLATFORM]: the last lines of a run of several parts, each with its own
 # Summary: the result, and with a status report the total, the column PLATFORM of it. Pass the report
 # only when it holds this run alone: a run of a few cases leaves the other results of the column.
@@ -175,8 +210,19 @@ e2e_self_test() {
   fi
 }
 
+# e2e_usage [all]: the usage lines of the script the user called (E2E_SCRIPT, which a wrapper exports
+# before it hands its options on; default $0), or with "all" its whole header comment.
+e2e_usage() {
+  if [ "${1:-}" = all ]; then
+    sed -n '2,/^[^#]/s/^# \{0,1\}//p' "${E2E_SCRIPT:-$0}"
+  else
+    sed -n '2,/^[^#]/s/^#   \([^ ]*run-[a-z-]*\.sh\)/usage: \1/p' "${E2E_SCRIPT:-$0}"
+  fi
+}
+
 # e2e_parse_args "$@": --case NAME (repeatable) selects cases into SELECTED_CASES; --freebsd-version
-# RELEASE sets PCP_TEST_FREEBSD_VERSION for the VM drivers.
+# RELEASE sets PCP_TEST_FREEBSD_VERSION for the VM drivers; --output DIR sets E2E_OUTPUT_DIR (see
+# e2e_output); --help prints the header of the script.
 e2e_parse_args() {
   SELECTED_CASES=
   while [ "$#" -gt 0 ]; do
@@ -195,16 +241,43 @@ e2e_parse_args() {
         export PCP_TEST_FREEBSD_VERSION
         shift 2
         ;;
-      *) echo "unsupported option: $1 (--case NAME and --freebsd-version RELEASE are accepted)" >&2; exit 2 ;;
+      --output)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || { echo "--output requires a directory" >&2; exit 2; }
+        E2E_OUTPUT_DIR=$2
+        shift 2
+        ;;
+      -h|--help) e2e_usage all; exit 0 ;;
+      *)
+        echo "unsupported option: $1" >&2
+        { e2e_usage; echo "(--help for more)"; } >&2
+        exit 2
+        ;;
     esac
   done
 }
 
-# e2e_case_selected NAME: true when no --case was given or NAME was selected.
-e2e_case_selected() {
-  [ -z "$SELECTED_CASES" ] && return 0
-  case " $SELECTED_CASES " in *" $1 "*) return 0 ;; esac
-  return 1
+# e2e_output LOGS: where the run writes. Without --output and --case: STATUS_FILE and
+# E2E_STATUS_DATA_FILE as the script set them, the logs in LOGS. --output DIR, or a --case run that
+# would write a committed status.md (in LOGS/cases-<time>, so a partial run leaves it alone): the
+# report, its data and the logs (E2E_OUTPUT_DIR) all in that directory. The report and the data start
+# as copies of the script's. E2E_CASES_TO_REPORT=1 (compare_daemon_branches.py, which reads the report
+# of a scratch tree) keeps a --case run on the script's files.
+e2e_output() {
+  if [ -z "${E2E_OUTPUT_DIR:-}" ] && [ -n "${SELECTED_CASES:-}" ] && [ "${E2E_CASES_TO_REPORT:-0}" != 1 ]; then
+    case "$STATUS_FILE" in
+      */miniupnpd/tests/*/status.md) E2E_OUTPUT_DIR=$1/cases-$(date -u +%Y-%m-%dT%H-%M-%SZ) ;;
+    esac
+  fi
+  [ -n "${E2E_OUTPUT_DIR:-}" ] || return 0
+  mkdir -p "$E2E_OUTPUT_DIR"
+  E2E_OUTPUT_DIR=$(CDPATH='' cd -- "$E2E_OUTPUT_DIR" && pwd)
+  [ -e "$E2E_OUTPUT_DIR/status.md" ] || [ ! -f "$STATUS_FILE" ] || cp "$STATUS_FILE" "$E2E_OUTPUT_DIR/status.md"
+  [ -e "$E2E_OUTPUT_DIR/status-data.json" ] || [ ! -f "${E2E_STATUS_DATA_FILE:-}" ] \
+    || cp "$E2E_STATUS_DATA_FILE" "$E2E_OUTPUT_DIR/status-data.json"
+  STATUS_FILE=$E2E_OUTPUT_DIR/status.md
+  E2E_STATUS_DATA_FILE=$E2E_OUTPUT_DIR/status-data.json
+  export E2E_OUTPUT_DIR E2E_STATUS_DATA_FILE
+  echo "Output: $E2E_OUTPUT_DIR (status.md, status-data.json, logs)"
 }
 
 # The suite of the functions below: E2E_RUNNER (default the pcp_e2e runner) in DIR, and
@@ -253,52 +326,31 @@ e2e_router_policy() {
   "$DOCKER" exec "$1" nft add rule inet filter postrouting meta nfproto ipv4 oifname wan0 masquerade
 }
 
-# e2e_case_rows FAMILY: "section<TAB>case<TAB>flag" for every case that runs on FAMILY (the flag of
-# pcp_e2e is nat66; upnp_e2e has none).
-e2e_case_rows() {
-  # shellcheck disable=SC2086 # E2E_RUNNER_ARGS is a list of options
-  "$DOCKER" run --rm --volume "$ROOT/miniupnpd/tests:/pcp-tests:ro" --entrypoint python3 "$IMAGE" \
-    "/pcp-tests/${DIR##*/}/$E2E_RUNNER" --list-cases --family "$1" ${E2E_UPNP:+--enable-upnp} ${E2E_RUNNER_ARGS:-}
-}
-
-# e2e_start_runner: start the detached runner container for one case.  Uses family,
-# section_name, case_name, case_client, case_router, runner_ula, lanip,
-# external, unowned_ip (a WAN address the router does not own), the *_url and *_ip peer
-# variables. The runner has a fixed address in both families: a free one from Docker
-# is the first of the subnet, which on FreeBSD is the address of the router, and
-# the host then sends its requests to the MAC of the runner, which is gone.
-e2e_start_runner() {
-  mkdir -p "$RUN_DIR/calls"
-  chmod 777 "$RUN_DIR/calls"   # the runner may be another user
-  # shellcheck disable=SC2086 # E2E_RUNNER_ARGS is a list of options
-  "$DOCKER" run -d --name "$RUNNER" --network "$LAN" --ip "$LAN4.2" --ip6 "${LAN6}2" \
-    --cap-add NET_ADMIN --entrypoint sh \
-    --volume "$ROOT/miniupnpd/tests:/pcp-tests:ro" --volume "$RUN_DIR:/pcp-e2e-artifacts" \
-    "$IMAGE" -c 'if [ "$1" = add ]; then ip -6 address replace fd42:1::2/64 dev eth0 nodad; fi; shift; exec python3 "$@"' \
-    pcp-e2e-runner "$runner_ula" "/pcp-tests/${DIR##*/}/$E2E_RUNNER" ${E2E_RUNNER_ARGS:-} \
-    --route-through-router --family "$family" --case "$case_name" ${E2E_UPNP:+--enable-upnp} \
-    --router "$case_router" --client-address "$case_client" --external-address "$external" \
-    --agent "allowed-peer=$allow_url" --agent "denied-peer=$deny_url" \
-    --agent "third-peer=$third_url" \
-    --peer-address "allowed-peer=$allow_ip" --peer-address "denied-peer=$deny_ip" \
-    --peer-address "third-peer=$third_ip" \
-    --peer-address "client=$lanip" --peer-address "router-wan=$external" \
-    --peer-address "unowned-wan=$unowned_ip" \
-    --router-call-dir /pcp-e2e-artifacts/calls >/dev/null
-}
-
 # router_call COMMAND: what a runner asks of the driver (lib_test.router_call); the output is the answer.
-# A driver replaces it to add commands. snapshot:N, after request N of a case, needs snapshot_daemon_state.
+# A driver replaces it to add commands. case-start:SECTION<TAB>CASE<TAB>FLAG, before a case of an e2e
+# runner (lib_test.run_e2e_cases), sets section_name, case_name, case_flag (pcp_e2e: the section has NAT66)
+# and case_dir (made here) and calls the driver's e2e_case_start; case-end, after it, its e2e_case_end.
+# snapshot:N, after request N of a case, needs snapshot_daemon_state.
 # lose-rules needs lose_rules, which removes the rules of the daemon and prints their number before and after.
 # restart needs restart_daemon, which restarts the daemon with its state (the lease file) and returns once
 # it answers again.
+# lease-file needs read_lease_files, which prints the daemon's lease files (a router in a VM).
 router_call() {
   case $1 in
+    case-start:*)
+      IFS="$(printf '\t')" read -r section_name case_name case_flag <<EOF
+${1#case-start:}
+EOF
+      case_dir=$RUN_DIR/$family/$section_name/$case_name
+      mkdir -p "$case_dir"
+      e2e_case_start ;;
+    case-end) e2e_case_end ;;
     snapshot:*) snapshot_daemon_state "$case_dir/daemon-expect-${1#snapshot:}.txt" ;;
     lose-rules) lose_rules ;;
     restart)
       echo "restarting the daemon for the runner" >&2
       restart_daemon >/dev/null && echo restarted ;;
+    lease-file) read_lease_files ;;
     *) echo "unknown router command: $1" ;;
   esac
 }
@@ -317,73 +369,102 @@ e2e_serve_router_calls() {
   return "$calls_served"
 }
 
-# e2e_serve_runner DIRECTORY: answer the router calls of the runner container while it runs.
+# e2e_serve_runner DIRECTORY [CONTAINER ...]: answer the router calls of the runner containers (default
+# RUNNER) while one of them runs.
 e2e_serve_runner() {
-  while [ "$("$DOCKER" inspect -f '{{.State.Running}}' "$RUNNER" 2>/dev/null || echo false)" = true ]; do
-    e2e_serve_router_calls "$1" || sleep 0.05
+  calls=$1; shift
+  [ "$#" -gt 0 ] || set -- "$RUNNER"
+  while "$DOCKER" inspect -f '{{.State.Running}}' "$@" 2>/dev/null | grep -q true; do
+    e2e_serve_router_calls "$calls" || sleep 0.05
   done
 }
 
-# e2e_collect_runner LOG: the end of the runner container: its exit status in runner_exit, its log in LOG.
+# e2e_collect_runner LOG [CONTAINER]: the end of the runner container (default RUNNER): its exit status in
+# runner_exit, its log in LOG.
 e2e_collect_runner() {
-  runner_exit=$("$DOCKER" wait "$RUNNER")
-  "$DOCKER" logs "$RUNNER" > "$1" 2>&1 || true
-  "$DOCKER" rm "$RUNNER" >/dev/null
+  container=${2:-$RUNNER}
+  runner_exit=$("$DOCKER" wait "$container")
+  "$DOCKER" logs "$container" > "$1" 2>&1 || true
+  "$DOCKER" rm "$container" >/dev/null
 }
 
-# e2e_wait_runner: answer the runner's router calls until it ends, then collect its result into
-# case_result / case_note (and STATUS=1 on failure).
-e2e_wait_runner() {
-  e2e_serve_runner "$RUN_DIR/calls"
-  e2e_collect_runner "$case_dir/runner.log"
-  sed '/^Summary: /d' "$case_dir/runner.log"
-  # a known_failure that still fails exits 0, but is an XFAIL in the report, not a PASS
-  case_note=$(sed -n 's/^XFAIL [^:]*: //p' "$case_dir/runner.log" | head -n 1)
-  if [ "$runner_exit" = 0 ] && [ -n "$case_note" ]; then
-    case_result=XFAIL
-  elif [ "$runner_exit" = 0 ]; then
-    case_result=PASS
-    case_note="all configured assertions passed"
-  else
-    STATUS=1
-    case_result=FAIL
-    case_note=$(sed -n 's/^FAIL [^:]*: //p' "$case_dir/runner.log" | head -n 1)
-  fi
-}
-
-# e2e_run_family FAMILY [RUNNER OPTION ...]: a runner that takes all the selected cases of FAMILY in one
-# LAN container (upnp_wire), as the client .2 with a second address .3 it adds itself. Its router calls are
-# answered, its log goes to RUN_DIR/runner-FAMILY.log and its rows to RESULTS_FILE. Uses DIR, E2E_RUNNER,
-# E2E_RUNNER_ARGS, LAN, RUNNER; RUN_DIR is /out in the container.
-e2e_run_family() {
-  family=$1; shift
-  if [ "$family" = ipv4 ]; then router=$LAN4.1 client=$LAN4.2 second=$LAN4.3
-  else router=${LAN6}1 client=${LAN6}2 second=${LAN6}3; fi
+# e2e_start_family FAMILY PART [RUNNER OPTION ...]: start the runner of FAMILY in the LAN container
+# RUNNER-FAMILY. It takes the selected cases of FAMILY, as the client .2 (::2); the container's address of
+# the other family is .4 (::4), so the runners of both families can run at once. Its log goes to
+# RUN_DIR/runner-FAMILYPART.log and its rows to results-FAMILYPART.tsv (e2e_end_family). Uses DIR,
+# E2E_RUNNER, E2E_RUNNER_ARGS, LAN, RUNNER; RUN_DIR is /out in the container.
+e2e_start_family() {
+  family=$1 part=$2; shift 2
+  if [ "$family" = ipv4 ]; then router=$LAN4.1 client=$LAN4.2 ip4=$LAN4.2 ip6=${LAN6}4
+  else router=${LAN6}1 client=${LAN6}2 ip4=$LAN4.4 ip6=${LAN6}2; fi
   mkdir -p "$RUN_DIR/calls"
   chmod 777 "$RUN_DIR" "$RUN_DIR/calls"   # the runner may be another user
   for selected in $SELECTED_CASES; do set -- "$@" --case "$selected"; done
   # shellcheck disable=SC2086 # E2E_RUNNER_ARGS is a list of options
-  "$DOCKER" run -d --name "$RUNNER" --network "$LAN" --ip "$LAN4.2" --ip6 "${LAN6}2" --cap-add NET_ADMIN \
+  "$DOCKER" run -d --name "$RUNNER-$family" --network "$LAN" --ip "$ip4" --ip6 "$ip6" --cap-add NET_ADMIN \
     --volume "$ROOT/miniupnpd/tests:/pcp-tests:ro" --volume "$RUN_DIR:/out" --entrypoint python3 "$IMAGE" \
     "/pcp-tests/${DIR##*/}/$E2E_RUNNER" ${E2E_RUNNER_ARGS:-} --family "$family" --router "$router" \
-    --client-address "$client" --second-client "$second" --interface eth0 --router-call-dir /out/calls \
-    --lan4 "$LAN4" --lan6 "$LAN6" --results "/out/results-$family.tsv" "$@" >/dev/null
-  e2e_serve_runner "$RUN_DIR/calls"
-  e2e_collect_runner "$RUN_DIR/runner-$family.log"
-  grep -E '^(PASS|XFAIL|FAIL|SKIP|Summary)' "$RUN_DIR/runner-$family.log" || true
+    --client-address "$client" --router-call-dir /out/calls --results "/out/results-$family$part.tsv" \
+    "$@" >/dev/null
+}
+
+# e2e_end_family FAMILY PART: wait for the runner of e2e_start_family FAMILY PART, keep its log and put its
+# rows into RESULTS_FILE.
+e2e_end_family() {
+  family=$1 part=$2
+  e2e_collect_runner "$RUN_DIR/runner-$family$part.log" "$RUNNER-$family"
+  grep -E '^(PASS|XFAIL|FAIL|SKIP|Summary)' "$RUN_DIR/runner-$family$part.log" || true
   [ "$runner_exit" = 0 ] || STATUS=1
-  if [ -f "$RUN_DIR/results-$family.tsv" ]; then
+  if [ -f "$RUN_DIR/results-$family$part.tsv" ]; then
     EXECUTED=$((EXECUTED + 1))
-    cat "$RUN_DIR/results-$family.tsv" >> "$RESULTS_FILE"
+    cat "$RUN_DIR/results-$family$part.tsv" >> "$RESULTS_FILE"
   else
-    echo "The runner wrote no results ($family); see $RUN_DIR/runner-$family.log" >&2
+    echo "The runner wrote no results ($family$part); see $RUN_DIR/runner-$family$part.log" >&2
     STATUS=1
   fi
 }
 
-# e2e_record_result ARTIFACTS: append this case's row to RESULTS_FILE.
-e2e_record_result() {
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$family" "$section_name" "$case_name" "$case_result" "$case_note" "$1" >> "$RESULTS_FILE"
+# e2e_run_family FAMILY [RUNNER OPTION ...]: the selected cases of FAMILY of an e2e corpus (pcp_e2e,
+# upnp_e2e) in one runner, with its router calls answered: the router's external address, the traffic
+# agents and the peer addresses come from the driver's external, unowned_ip, lanip, *_url and *_ip. The
+# driver's e2e_case_start and e2e_case_end take its steps around each case (router_call).
+e2e_run_family() {
+  family=$1; shift
+  e2e_start_family "$family" "" --route-through-router ${E2E_UPNP:+--enable-upnp} \
+    --external-address "$external" \
+    --agent "allowed-peer=$allow_url" --agent "denied-peer=$deny_url" --agent "third-peer=$third_url" \
+    --peer-address "allowed-peer=$allow_ip" --peer-address "denied-peer=$deny_ip" \
+    --peer-address "third-peer=$third_ip" --peer-address "client=$lanip" \
+    --peer-address "router-wan=$external" --peer-address "unowned-wan=$unowned_ip" "$@"
+  e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-$family"
+  e2e_end_family "$family" ""
+}
+
+# e2e_wire_options FAMILY: the options of the upnp_wire runner: a second client address .3 (::3), which it
+# adds itself, and the LAN prefixes.
+e2e_wire_options() {
+  if [ "$1" = ipv4 ]; then second=$LAN4.3; else second=${LAN6}3; fi
+  echo "--second-client $second --interface eth0 --lan4 $LAN4 --lan6 $LAN6"
+}
+
+# e2e_run_families [RUNNER OPTION ...]: the selected cases of both families, with their router calls
+# answered. A case that restarts the daemon (requires: [restart]) would break the case the other family
+# runs at that moment, so these run first, one family after the other (--restart-cases only); then the
+# other cases of both families at once (--restart-cases skip).
+e2e_run_families() {
+  for family in ipv4 ipv6; do
+    # shellcheck disable=SC2046 # e2e_wire_options is a list of options
+    e2e_start_family "$family" -restart --restart-cases only $(e2e_wire_options "$family") "$@"
+    e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-$family"
+    e2e_end_family "$family" -restart
+  done
+  # shellcheck disable=SC2046 # e2e_wire_options is a list of options
+  e2e_start_family ipv4 "" --restart-cases skip $(e2e_wire_options ipv4) "$@"
+  # shellcheck disable=SC2046
+  e2e_start_family ipv6 "" --restart-cases skip $(e2e_wire_options ipv6) "$@"
+  e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-ipv4" "$RUNNER-ipv6"
+  e2e_end_family ipv4 ""
+  e2e_end_family ipv6 ""
 }
 
 # e2e_check_selection RESULTS: a run that ran no case, or not a selected one, failed.
