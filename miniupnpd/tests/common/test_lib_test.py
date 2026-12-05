@@ -8,6 +8,7 @@ import json
 import multiprocessing
 import os
 import re
+import select
 import socket
 import struct
 import subprocess
@@ -166,6 +167,16 @@ class WireTests(unittest.TestCase):
     def test_exchange_returns_the_response(self):
         address = self.server(b"answer")
         self.assertEqual(lib_test.exchange(self.client(), address, b"question"), b"answer")
+
+    def test_exchange_drops_a_late_reply_to_an_earlier_request(self):
+        address = self.server(b"answer")
+        client = self.client()
+        client.bind(("127.0.0.1", 0))
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as late:
+            late.sendto(b"late reply", client.getsockname())
+        select.select([client], [], [], lib_test.TIMEOUT)
+        self.assertEqual(lib_test.exchange(client, address, b"question"), b"answer")
+        self.assertIsNone(lib_test.receive_within(client, 0.1))
 
     def test_exchange_needs_a_timeout(self):
         sock = self.client()
@@ -590,6 +601,16 @@ class LeaseFileStepTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "--state-command failed"):
             failing.lines()
 
+    def test_router_call_replaces_the_file(self):
+        calls = []
+        answer = lambda directory, command: calls.append((directory, command)) or LEASE_MAP4 + "\n" + LEASE_MAP6 + "\n"
+        with patch.object(lib_test, "router_call", answer):
+            lib_test.run_lease_file_step({"lines": [{"kind": "PCP-M", "count": 2}]}, {"case_name": "call"},
+                                          lib_test.LeaseSource(call_dir="calls"))
+            lib_test.run_upnp_lease_step({"match": "^UDP:43333:", "expect": {"count": 1}}, {},
+                                         lib_test.LeaseSource(call_dir="calls"))
+        self.assertEqual(calls, [("calls", "lease-file")] * 2)
+
     def test_wait_seconds_waits_for_lines_to_go(self):
         self.write(LEASE_MAP4)
         with self.assertRaises(AssertionError):
@@ -884,6 +905,27 @@ class RunCasesTests(unittest.TestCase):
         self.assertRegex(text, r"CASE END \S+ a\n")
         self.assertEqual(entered, ["a"])
 
+    def test_an_e2e_runner_frames_each_case_with_router_calls_and_writes_its_results(self):
+        calls = []
+        cases = [{"protocol": "pcp", "name": "a", "section": "MAP"},
+                 {"protocol": "pcp", "name": "b", "section": "NAT66"}]
+
+        def run(case):
+            calls.append("run " + case["name"])
+            if case["name"] == "b":
+                raise RuntimeError("boom")
+        with tempfile.TemporaryDirectory() as directory:
+            args = argparse.Namespace(router_call_dir=directory, family="ipv6",
+                                      results=os.path.join(directory, "results.tsv"))
+            with patch.object(lib_test, "router_call", lambda _directory, command: calls.append(command)), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                lib_test.run_e2e_cases(args, cases, run, lambda case: case["section"] == "NAT66")
+            with open(args.results, encoding="utf-8") as handle:
+                rows = [line.split("\t")[:5] for line in handle.read().splitlines()]
+        self.assertEqual(calls, ["case-start:MAP\ta\tfalse", "run a", "case-end",
+                                 "case-start:NAT66\tb\ttrue", "run b", "case-end"])
+        self.assertEqual(rows, [["ipv6", "MAP", "a", "PASS", ""], ["ipv6", "NAT66", "b", "FAIL", "boom"]])
+
 
 class RunnerOptionsTests(unittest.TestCase):
     def test_a_runner_gets_its_corpus_options(self):
@@ -935,10 +977,12 @@ class ShellScriptTests(unittest.TestCase):
 
 
 class DriverSuiteTests(unittest.TestCase):
-    def main(self, argv, **overrides):
+    def main(self, argv, extra=(), **overrides):
         parser = argparse.ArgumentParser()
         lib_test.add_corpus_arguments(parser, "corpus.yaml")
         parser.add_argument("--case", action="append")
+        for option in extra:
+            parser.add_argument(option)
         calls = []
 
         def run(_corpus, _args, _cases):
@@ -977,6 +1021,15 @@ class DriverSuiteTests(unittest.TestCase):
         status, calls, _output, _errors = self.main(["--case", "a"], select=none, empty_case_ok=True)
         self.assertEqual((status, calls), (0, ["validate", "run"]))
         self.assertEqual(self.main([], select=none, empty_case_ok=True)[0], 2)
+
+    def test_an_opt_in_build_may_have_no_case_in_a_family(self):
+        none = lambda _corpus, _args: []  # noqa: E731
+        builds = {"builds": {"igd1": {}, "light": {"opt_in": True}}}
+        for build, expected in (("light", 0), ("igd1", 2)):
+            with self.subTest(build=build):
+                status = self.main(["--build", build], select=none, empty_case_ok=True,
+                                   load=lambda _args: builds, extra=("--build",))[0]
+                self.assertEqual(status, expected)
 
     def test_an_empty_or_wrong_selection_is_a_usage_error(self):
         status, calls, _output, errors = self.main([], select=lambda _corpus, _args: [])
@@ -1096,6 +1149,16 @@ class StatusReportTests(unittest.TestCase):
         with open(self.report, encoding="utf-8") as report:
             return report.read()
 
+    def test_platform_order(self):
+        names = ["openbsd-igd2", "linux-igd1-strict", "freebsd-igd1", "debian-iptables", "linux-igd2",
+                 "freebsd-igd2", "linux-igd1", "linux", "linux-igd2-strict", "openbsd", "freebsd",
+                 "linux-igd1-light-strict", "linux-igd1-light"]
+        self.assertEqual(sorted(names, key=lib_test.platform_sort_key),
+                         ["linux", "linux-igd2", "linux-igd1-light", "linux-igd1", "linux-igd2-strict",
+                          "linux-igd1-light-strict", "linux-igd1-strict",
+                          "freebsd", "freebsd-igd2", "freebsd-igd1", "debian-iptables", "openbsd",
+                          "openbsd-igd2"])
+
     def test_runs_ending_together_lose_no_result(self):
         names = [f"case-{number}" for number in range(8)]
         sections = [{"title": "S", "description": "", "cases": [
@@ -1114,6 +1177,13 @@ class StatusReportTests(unittest.TestCase):
             data = handle.read()
         for name in names:
             self.assertIn(f'"{name}"', data)
+
+    def test_platform_cases_drop_the_other_results_of_that_platform_only(self):
+        for platform in ("linux", "linux-strict"):
+            self.write(platform, "ipv4", {"pcp/a": ("PASS", ""), "natpmp/b": ("FAIL", "old")})
+        report = self.write("linux-strict", "ipv4", {"pcp/a": ("PASS", "")}, platform_cases={"pcp/a"})
+        self.assertIn("| a | pcp | ipv4 | PASS | PASS |", report)
+        self.assertIn("| b | natpmp | ipv4 | FAIL | — |", report)
 
     def test_a_lock_file_of_another_user_does_not_stop_the_report(self):
         os.makedirs(os.path.dirname(self.data))
@@ -2011,6 +2081,48 @@ class SsdpTests(unittest.TestCase):
         self.assertEqual(values["count"], 2)
         self.assertEqual(values["header.st"], "upnp:rootdevice")
 
+    def test_ssdp_enough_from_the_counts(self):
+        alive, byebye = ({"headers": {"nts": nts}} for nts in ("ssdp:alive", "ssdp:byebye"))
+        for expect in ({}, {"count": 0}, {"count": {"max": 2}}, {"count": "$n"}, {"count": 1, "count.x": 0}):
+            self.assertIsNone(lib_test.ssdp_enough(expect), expect)
+        enough = lib_test.ssdp_enough({"count": 2, "header.st": "x"})
+        self.assertEqual([enough([alive] * n) for n in (1, 2, 3)], [False, True, True])
+        self.assertIsNone(lib_test.ssdp_enough({"count": 2}, exact=False))
+        self.assertTrue(lib_test.ssdp_enough({"count": {"min": 2}}, exact=False)([alive, alive]))
+        enough = lib_test.ssdp_enough({"count.ssdp:alive": {"min": 2}, "count.ssdp:byebye": {"min": 1}})
+        self.assertFalse(enough([alive, alive]))
+        self.assertTrue(enough([alive, byebye, alive]))
+
+    def test_ssdp_wait_short_for_no_reply_without_strict(self):
+        quiet = lib_test.SSDP_QUIET
+        self.assertEqual(lib_test.ssdp_wait({}, {"count": 0}, strict=False), quiet)
+        self.assertEqual(lib_test.ssdp_wait({"wait": 1.5}, {"count": 0}, strict=False), quiet)
+        self.assertEqual(lib_test.ssdp_wait({"wait": 0.2}, {"count": 0}, strict=False), 0.2)
+        # the strict build delays its replies up to MX: the full window stays
+        self.assertEqual(lib_test.ssdp_wait({"mx": 3}, {"count": 0}, strict=True), 4)
+        self.assertEqual(lib_test.ssdp_wait({"wait": 1.5}, {"count": 0}, strict=True), 1.5)
+        # a step that expects replies keeps its window (enough ends it early)
+        self.assertEqual(lib_test.ssdp_wait({}, {"count": 1}, strict=False), 2)
+        self.assertEqual(lib_test.ssdp_wait({"wait": 1.5}, {}, strict=False), 1.5)
+
+    def test_receive_ssdp_stops_after_enough_and_quiet(self):
+        """Once enough: a message within the quiet time still counts, and the wait ends well before
+        `seconds`."""
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server, \
+                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+            server.bind(("127.0.0.1", 0))
+            client.bind(("127.0.0.1", 0))
+            reply = b"HTTP/1.1 200 OK\r\nST: upnp:rootdevice\r\n\r\n"
+            server.sendto(reply, client.getsockname())
+            timer = threading.Timer(lib_test.SSDP_QUIET / 2, server.sendto, (reply, client.getsockname()))
+            timer.start()
+            started = time.monotonic()
+            messages = lib_test.receive_ssdp(client, 10, enough=lambda found: len(found) >= 1)
+            elapsed = time.monotonic() - started
+            timer.join()
+        self.assertEqual(len(messages), 2)
+        self.assertLess(elapsed, 3 * lib_test.SSDP_QUIET)
+
 
 class CannedTcpServer:
     """Accepts one connection, reads a request, sends the canned bytes (None: closes without answering)."""
@@ -2325,6 +2437,34 @@ class BuildVariantTests(unittest.TestCase):
         self.assertEqual(lib_test.case_builds(dict(case, builds=["igd2"]), {"igd1", "igd2"}), ["igd2"])
         with self.assertRaises(ValueError):
             lib_test.case_builds(dict(case, builds=[]), {"igd1"})
+
+    def test_resolve_build_like(self):
+        corpus = {"builds": {"igd1": {"v": 1}, "igd2": {"v": 2}, "igd2-desc-v1": {"v": 1, "like": "igd1", "opt_in": True}}}
+        case = {"fault": {"igd1": 718, "igd2": 606}, "lease": {"igd1": 0, "igd2": 1, "igd2-desc-v1": 2},
+                "other": {"igd2-desc-v1": 3}}
+        self.assertEqual(lib_test.resolve_build(case, corpus, "igd2-desc-v1"),
+                         {"fault": 718, "lease": 2, "other": {"igd2-desc-v1": 3}})
+        self.assertEqual(lib_test.resolve_build(case, corpus, "igd2")["lease"], 1)
+        # a build with opt_in: runs only the cases that list it; like: alone does not make it opt-in
+        self.assertEqual(lib_test.case_builds({"name": "c"}, corpus["builds"]), ["igd1", "igd2"])
+        self.assertEqual(lib_test.case_builds({"name": "c"}, dict(corpus["builds"], igd3={"like": "igd2"})),
+                         ["igd1", "igd2", "igd3"])
+        self.assertEqual(lib_test.case_builds({"name": "c", "builds": ["igd2-desc-v1"]}, corpus["builds"]),
+                         ["igd2-desc-v1"])
+        # the runs: the builds in corpus order, then each with --strict
+        corpus["builds"]["igd2"].update(configure="--igd2")
+        corpus["builds"]["igd2-desc-v1"].update(configure="--igd2", conf="force_igd_desc_v1=yes", extra=True)
+        self.assertEqual(lib_test.upnp_runs(corpus), [
+            ("igd1", "", "", "--build igd1", ""), ("igd2", "--igd2", "", "--build igd2", ""),
+            ("igd2-desc-v1", "--igd2", "force_igd_desc_v1=yes", "--build igd2-desc-v1", "extra")])
+        self.assertEqual(lib_test.upnp_runs(corpus, strict=True)[3:6], [
+            ("igd1-strict", "--strict", "", "--build igd1 --strict", ""),
+            ("igd2-strict", "--igd2 --strict", "", "--build igd2 --strict", ""),
+            ("igd2-desc-v1-strict", "--igd2 --strict", "force_igd_desc_v1=yes", "--build igd2-desc-v1 --strict",
+             "extra")])
+        # without like, a map needs every build: {igd1, igd2} is no variant of three builds
+        self.assertEqual(lib_test.resolve_variant(case, ("igd1", "igd2", "igd2-desc-v1"), "igd1")["fault"],
+                         {"igd1": 718, "igd2": 606})
 
 
 
