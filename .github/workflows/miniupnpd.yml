@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
 
       - name: install packages
-        run: "sudo apt-get update && sudo apt-get install libiptc-dev libxtables-dev
+        run: "sudo apt-get -qy update && sudo apt-get -qy install libiptc-dev libxtables-dev
           libnfnetlink-dev libnftnl-dev libmnl-dev libssl-dev uuid-dev libcap-dev
           libcap-ng-dev libnetfilter-conntrack-dev"
 
