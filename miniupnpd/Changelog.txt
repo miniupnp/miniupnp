@@ -1,6 +1,6 @@
 $Id: Changelog.txt,v 1.535 2025/04/26 13:07:53 nanard Exp $
 
-2026/12/03:
+2026/12/09:
   natpmp: use a high-numbered external port if the suggested one is zero
 
 2026/12/01:
