@@ -2067,11 +2067,17 @@ AddPinhole(struct upnphttp * h, const char * action, const char * ns)
 		struct addrinfo *ai, *p;
 		struct addrinfo hints;
 		int err;
+		struct in6_addr addr6;
+		if(inet_pton(AF_INET6, rem_host, &addr6) != 1 && !is_hostname(rem_host))
+		{
+			SoapError(h, UPNP_ERR_402_INVALID_ARGS);
+			goto clear_and_exit;
+		}
 		memset(&hints, 0, sizeof(struct addrinfo));
 		hints.ai_family = AF_INET6;
 		/*hints.ai_flags = */
 		/* hints.ai_protocol = proto; */
-		err = getaddrinfo(rem_host, rem_port, &hints, &ai);
+		err = getaddrinfo(rem_host, NULL, &hints, &ai);
 		if(err == 0)
 		{
 			/* take the 1st IPv6 address */
@@ -2093,10 +2099,8 @@ AddPinhole(struct upnphttp * h, const char * action, const char * ns)
 		{
 			syslog(LOG_WARNING, "AddPinhole : getaddrinfo(%s) : %s",
 			       rem_host, gai_strerror(err));
-#if 0
 			SoapError(h, UPNP_ERR_402_INVALID_ARGS);
 			goto clear_and_exit;
-#endif
 		}
 	}
 
