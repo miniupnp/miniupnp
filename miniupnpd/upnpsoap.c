@@ -1122,6 +1122,19 @@ DeletePortMappingRange(struct upnphttp * h, const char * action, const char * ns
 	syslog(LOG_INFO, "%s: deleting external ports: %hu-%hu, protocol: %s",
 	       action, startport, endport, protocol);
 
+#ifdef ENABLE_IPV6
+	/* In secure mode the filter below is the caller's IPv4 address.
+	 * A native IPv6 control point has none (clientaddr stays 0), and every
+	 * backend treats 0 as "no filter", so refuse rather than delete the
+	 * mappings of all LAN clients. */
+	if(GETFLAG(SECUREMODEMASK) && h->ipv6)
+	{
+		SoapError(h, 606, "Action not authorized");
+		ClearNameValueList(&data);
+		return;
+	}
+#endif
+
 	port_list = upnp_get_portmappings_in_range(startport, endport,
 	                                           protocol,
 	                                           GETFLAG(SECUREMODEMASK) ? h->clientaddr.s_addr : 0,
