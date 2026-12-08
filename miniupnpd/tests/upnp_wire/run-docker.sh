@@ -95,7 +95,7 @@ for build in $BUILDS; do
   : > "$RESULTS_FILE"
   e2e_build_daemon "$flags"
   "$DOCKER" run -d --name "$ROUTER" --network "$LAN" --ip "$LAN4.1" --ip6 "${LAN6}1" \
-    --add-host "$REMOTE_HOST_NAME:198.51.100.2" --cap-add NET_ADMIN --cap-add NET_RAW --env PCP_TEST_ENABLE_UPNP=yes --env "PCP_TEST_UPNP_UUID=$UUID" \
+    --add-host "$REMOTE_HOST_NAME:198.51.100.2" --add-host "$REMOTE_HOST_NAME:2001:db8::2" --cap-add NET_ADMIN --cap-add NET_RAW --env PCP_TEST_ENABLE_UPNP=yes --env "PCP_TEST_UPNP_UUID=$UUID" \
     --volume "$RUN_DIR/state:/var/lib/miniupnpd" --volume "$DAEMON_DIR:/opt/miniupnpd:ro" "$IMAGE" >/dev/null
   e2e_wait_upnp "$ROUTER" "$LAN4.1"
   echo "=== $build ==="

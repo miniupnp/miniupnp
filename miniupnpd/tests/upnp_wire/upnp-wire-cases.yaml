@@ -3224,6 +3224,39 @@ sections:
         steps:
           - {kind: soap, service: WANIPv6FirewallControl, action: AddPinhole, args: {<<: *pinhole_args, InternalClient: "", InternalPort: 44008},
              expect: {status: 500, fault: 708}}
+      - name: 6fc1-2.6.3-impl-addpinhole-remote-host-bad
+        ref: "6FC1 §2.6.3"
+        builds: [igd2]
+        families: [ipv6]
+        description: A RemoteHost that is no IPv6 address or name is refused (402).
+        steps:
+          - {kind: soap, service: WANIPv6FirewallControl, action: AddPinhole, args: {<<: *pinhole_args, RemoteHost: "not an address", InternalPort: 44011},
+             capture: {id: out.UniqueID}, expect: {status: 500, fault: 402}}
+        cleanup:
+          - {kind: soap, service: WANIPv6FirewallControl, action: DeletePinhole, args: {UniqueID: $id}}
+      - name: 6fc1-2.6.3-impl-addpinhole-remote-host-ipv4
+        ref: "6FC1 §2.6.3"
+        builds: [igd2]
+        families: [ipv6]
+        description: "An IPv4 RemoteHost is refused (402), as a pinhole is IPv6."
+        steps:
+          - {kind: soap, service: WANIPv6FirewallControl, action: AddPinhole, args: {<<: *pinhole_args, RemoteHost: "198.51.100.1", InternalPort: 44012},
+             capture: {id: out.UniqueID}, expect: {status: 500, fault: 402}}
+        cleanup:
+          - {kind: soap, service: WANIPv6FirewallControl, action: DeletePinhole, args: {UniqueID: $id}}
+      - name: 6fc1-2.6.3-impl-addpinhole-remote-host-name
+        ref: "6FC1 §2.6.3"
+        builds: [igd2]
+        families: [ipv6]
+        requires: [remote-host-name]
+        description: "A domain name RemoteHost is resolved: the same pinhole with its IPv6 address gets the same UniqueID."
+        steps:
+          - {kind: soap, service: WANIPv6FirewallControl, action: AddPinhole, args: {<<: *pinhole_args, RemoteHost: "$remote_host_name", InternalPort: 44013},
+             capture: {id: out.UniqueID}, expect: {status: 200}}
+          - {kind: soap, service: WANIPv6FirewallControl, action: AddPinhole, args: {<<: *pinhole_args, RemoteHost: "2001:db8::2", InternalPort: 44013},
+             expect: {status: 200, out.UniqueID: $id}}
+        cleanup:
+          - {kind: soap, service: WANIPv6FirewallControl, action: DeletePinhole, args: {UniqueID: $id}}
       - name: 6fc1-2.6.3-must-gateway-client
         ref: "6FC1 §2.6.3"
         families: ["ipv6"]
