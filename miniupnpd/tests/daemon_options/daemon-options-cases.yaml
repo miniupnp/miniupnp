@@ -472,6 +472,23 @@ sections:
           external_port: {min: 46000, max: 46100, remember: assigned_port}
     expect: {kind: lifecycle, result: [SUCCESS]}
     description: A PCP MAP that suggests a denied external port gets an allowed one.
+  - name: perm-natpmp-moves-external-port
+    protocol: natpmp
+    families: [ipv4]
+    mutating: true
+    config: [enable_upnp=yes, http_port=5000, 'allow 46000-46100 0.0.0.0/0 46000-46100', 'deny 0-65535 0.0.0.0/0 0-65535']
+    request:
+      use: natpmp-map-lifecycle
+      internal_port_base: 46006
+      port_range: 1
+      steps:
+      - lifetime: 120
+        public_port: 47006
+        assert:
+          external_port: {min: 46000, max: 46100}
+          private_port: {equals: $internal_port}
+    expect: {kind: lifecycle, result: [SUCCESS]}
+    description: A NAT-PMP mapping that suggests a denied external port gets an allowed one.
   - name: perm-pcp-ipv6-outside-refused
     protocol: pcp
     families: [ipv6]
