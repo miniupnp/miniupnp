@@ -943,6 +943,8 @@ static int CreatePCPMap_NAT(pcp_info_t *pcp_msg_info)
 	uint16_t iport_old, eport_first = 0;
 	int any_eport_allowed = 0;
 	unsigned int timestamp = upnp_time() + pcp_msg_info->lifetime;
+	uint32_t allowed_eports[65536 / 32];
+	int n_allowed = -1;
 
 	if (pcp_msg_info->ext_port == 0) {
 		pcp_msg_info->ext_port = pcp_msg_info->int_port;
@@ -951,6 +953,16 @@ static int CreatePCPMap_NAT(pcp_info_t *pcp_msg_info)
 	/* TODO: Support non-TCP/UDP */
 	if (pcp_msg_info->ext_port == 0) {
 		return PCP_ERR_MALFORMED_REQUEST;
+	}
+
+	if (IN6_IS_ADDR_V4MAPPED(pcp_msg_info->mapped_ip)) {
+		n_allowed = get_permitted_ext_ports(allowed_eports, upnppermlist, num_upnpperm,
+		                                    ((struct in_addr*)pcp_msg_info->mapped_ip->s6_addr)[3].s_addr,
+		                                    pcp_msg_info->int_port);
+		/* all eports rejected by permissions */
+		if (n_allowed == 0)
+			return pcp_msg_info->pfailure_present ? PCP_ERR_CANNOT_PROVIDE_EXTERNAL
+			                                      : PCP_ERR_NOT_AUTHORIZED;
 	}
 
 	do {

@@ -334,8 +334,14 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 			} else { /* iport > 0 && lifetime > 0 */
 				unsigned short eport_first = 0;
 				int any_eport_allowed = 0;
+				uint32_t allowed_eports[65536 / 32];
+				int n_allowed;
 				if(eport==0)	/* if no suggested external port, use same a internal port */
 					eport = iport;
+				n_allowed = get_permitted_ext_ports(allowed_eports, upnppermlist, num_upnpperm,
+				                                    senderaddr->sin_addr.s_addr, iport);
+				if(n_allowed == 0)	/* no eport allowed: go straight to the refusal in the loop */
+					eport_first = eport;
 				while(resp[3] == 0) {
 					if(eport_first == 0) { /* first time in loop */
 						eport_first = eport;
