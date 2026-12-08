@@ -92,7 +92,6 @@ sections:
         builds: [igd2]
         description: A mapping for a NewRemoteHost which is a host name of the allowed peer forwards that peer's
           traffic and not the denied peer's (WANIPC2 §2.3.17). The name resolves on the router.
-        known_failure: "not implemented: NewRemoteHost is not resolved, so the rule has no usable address"
         request: {upnp: AddPortMapping, protocol: udp, internal_port: 45029, external_port: 45029, lease_duration: 3600,
                   remote_host: allowed-peer.e2e.test}
         expect:
