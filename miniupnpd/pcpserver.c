@@ -959,10 +959,6 @@ static int CreatePCPMap_NAT(pcp_info_t *pcp_msg_info)
 		n_allowed = get_permitted_ext_ports(allowed_eports, upnppermlist, num_upnpperm,
 		                                    ((struct in_addr*)pcp_msg_info->mapped_ip->s6_addr)[3].s_addr,
 		                                    pcp_msg_info->int_port);
-		/* all eports rejected by permissions */
-		if (n_allowed == 0)
-			return pcp_msg_info->pfailure_present ? PCP_ERR_CANNOT_PROVIDE_EXTERNAL
-			                                      : PCP_ERR_NOT_AUTHORIZED;
 	}
 
 	do {
@@ -983,13 +979,22 @@ static int CreatePCPMap_NAT(pcp_info_t *pcp_msg_info)
 			pcp_msg_info->ext_port++;
 			continue;
 		}
+		/* ask the rules, which log the rule that matched, for the first port
+		 * and when the bitmap is not exact (n_allowed < 0) or all zero */
 		if ((IN6_IS_ADDR_V4MAPPED(pcp_msg_info->mapped_ip) &&
-		     (!check_upnp_rule_against_permissions(upnppermlist,
+		     ((n_allowed > 0 && pcp_msg_info->ext_port != eport_first)
+		      ? !(allowed_eports[pcp_msg_info->ext_port / 32] &
+		          ((uint32_t)1U << (pcp_msg_info->ext_port % 32)))
+		      : !check_upnp_rule_against_permissions(upnppermlist,
 							   num_upnpperm, pcp_msg_info->ext_port,
 							   ((struct in_addr*)pcp_msg_info->mapped_ip->s6_addr)[3],
 							   pcp_msg_info->int_port, pcp_msg_info->desc)))) {
 			if (pcp_msg_info->pfailure_present) {
 				return PCP_ERR_CANNOT_PROVIDE_EXTERNAL;
+			}
+			if (n_allowed == 0) {	/* no eport allowed: end the search */
+				pcp_msg_info->ext_port = eport_first;
+				continue;
 			}
 			pcp_msg_info->ext_port++;
 			if (pcp_msg_info->ext_port == 0) { /* skip port zero */
