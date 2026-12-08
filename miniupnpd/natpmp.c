@@ -362,8 +362,6 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 				}
 				n_allowed = get_permitted_ext_ports(allowed_eports, upnppermlist, num_upnpperm,
 				                                    senderaddr->sin_addr.s_addr, iport);
-				if(n_allowed == 0)	/* no eport allowed: go straight to the refusal in the loop */
-					eport_first = eport;
 				while(resp[3] == 0) {
 					if(eport_first == 0) { /* first time in loop */
 						eport_first = eport;
@@ -379,7 +377,15 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 						}
 						break;
 					}
-					if(!check_upnp_rule_against_permissions(upnppermlist, num_upnpperm, eport, senderaddr->sin_addr, iport, "NAT-PMP")) {
+					/* ask the rules, which log the rule that matched, for the first port
+					 * and when the bitmap is not exact (n_allowed < 0) or all zero */
+					if((n_allowed > 0 && eport != eport_first)
+					   ? !(allowed_eports[eport / 32] & ((uint32_t)1U << (eport % 32)))
+					   : !check_upnp_rule_against_permissions(upnppermlist, num_upnpperm, eport, senderaddr->sin_addr, iport, "NAT-PMP")) {
+						if(n_allowed == 0) {	/* no eport allowed: end the search */
+							eport = eport_first;
+							continue;
+						}
 						eport++;
 						if(eport == 0) eport++; /* skip port zero */
 						continue;
