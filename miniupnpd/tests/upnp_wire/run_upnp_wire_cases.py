@@ -91,7 +91,8 @@ def validate(corpus):
         for step in case["steps"] + case.get("cleanup", []):
             assert step.get("kind") in ("ssdp", "ssdp-listen", "http", "soap", "subscribe", "notify-wait",
                                         "restart", "upnp-lease", "wait"), f"{where}: unknown step kind {step.get('kind')}"
-        assert set(case.get("requires", [])) <= {"restart", "lease-file", "strict", "second-client"}, f"{where}: unknown requires"
+        assert set(case.get("requires", [])) <= {"restart", "lease-file", "strict", "second-client",
+                                                 "remote-host-name"}, f"{where}: unknown requires"
         assert case.get("strict_path", True) is True, f"{where}: strict_path is true or absent"
         assert not ("strict_path" in case and "strict" in case.get("requires", [])), (
             f"{where}: requires: [strict] already runs on the strict build")
@@ -118,6 +119,8 @@ def build_variables(corpus, args):
     variables.update(build.get("variables", {}))
     if args.second_client:
         variables["client2"] = args.second_client
+    if args.remote_host_name:
+        variables["remote_host_name"] = args.remote_host_name
     if args.interface:
         variables["ifindex"] = socket.if_nametoindex(args.interface)
     return variables
@@ -162,6 +165,8 @@ def missing_requirement(args):
             return "requires the driver's daemon restart (--router-call-dir)"
         if "lease-file" in case.get("requires", []) and not args.lease_file:
             return "requires the daemon's lease file (--lease-file)"
+        if "remote-host-name" in case.get("requires", []) and not args.remote_host_name:
+            return "requires a host name the router resolves to 198.51.100.2 (--remote-host-name)"
         return None
     return reason
 
@@ -241,6 +246,7 @@ def main():
                         help="only the cases that restart the daemon (requires: [restart]), or only the others: "
                              "the driver runs the others of both families at once")
     parser.add_argument("--lease-file", help="the daemon's lease_file, shared by the driver")
+    parser.add_argument("--remote-host-name", help="a host name the router resolves to 198.51.100.2")
     parser.add_argument("--results", help="write the outcomes of the run to this file, for --write-status")
     add_status_arguments(parser, os.path.dirname(os.path.abspath(__file__)), SUITE, platform=None)
     return run_driver_suite(parser, load, write_report, self_test, selected_cases, validate, run_selected,
