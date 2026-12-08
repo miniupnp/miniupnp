@@ -18,6 +18,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <regex.h>
 #ifdef AF_LINK
 #include <net/if_dl.h>
 #endif
@@ -282,6 +283,36 @@ proto_itoa(int proto)
 		protocol = "*UNKNOWN*";
 	}
 	return protocol;
+}
+
+int
+is_hostname(const char * name)
+{
+	/* compiled once, kept for the life of the process */
+	static regex_t re;
+	static int compiled = 0;
+	size_t len = strlen(name);
+	int r;
+
+	if (len > 0 && name[len - 1] == '.')
+		len--;
+	if (len > 253)
+		return 0;
+	if (!compiled)
+	{
+		char errbuf[128];
+		r = regcomp(&re, "^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)*"
+		            "[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.?$",
+		            REG_EXTENDED | REG_NOSUB);
+		if (r != 0)
+		{
+			regerror(r, &re, errbuf, sizeof(errbuf));
+			syslog(LOG_ERR, "is_hostname(): regcomp() failed: %s", errbuf);
+			return 0;
+		}
+		compiled = 1;
+	}
+	return regexec(&re, name, 0, NULL, 0) == 0;
 }
 
 #ifdef NO_STRNDUP
