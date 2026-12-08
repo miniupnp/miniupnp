@@ -166,7 +166,7 @@ def missing_requirement(args):
         if "lease-file" in case.get("requires", []) and not args.lease_file:
             return "requires the daemon's lease file (--lease-file)"
         if "remote-host-name" in case.get("requires", []) and not args.remote_host_name:
-            return "requires a host name the router resolves to 198.51.100.2 (--remote-host-name)"
+            return "requires a host name the router resolves to 198.51.100.2 and 2001:db8::2 (--remote-host-name)"
         return None
     return reason
 
@@ -246,7 +246,7 @@ def main():
                         help="only the cases that restart the daemon (requires: [restart]), or only the others: "
                              "the driver runs the others of both families at once")
     parser.add_argument("--lease-file", help="the daemon's lease_file, shared by the driver")
-    parser.add_argument("--remote-host-name", help="a host name the router resolves to 198.51.100.2")
+    parser.add_argument("--remote-host-name", help="a host name the router resolves to 198.51.100.2 and 2001:db8::2")
     parser.add_argument("--results", help="write the outcomes of the run to this file, for --write-status")
     add_status_arguments(parser, os.path.dirname(os.path.abspath(__file__)), SUITE, platform=None)
     return run_driver_suite(parser, load, write_report, self_test, selected_cases, validate, run_selected,
