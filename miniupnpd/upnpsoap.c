@@ -35,6 +35,48 @@
 #include "upnpurns.h"
 #include "upnputils.h"
 
+/* Make *r_host an IPv4 address: the wildcard (NULL, empty or "*") and an
+ * IPv4 address stay as they are, a host name is resolved into buf and
+ * *r_host points to buf (WANIPConnection:2 2.3.17). -1 if *r_host is none
+ * of these, or does not resolve. The lookup blocks, as for NewInternalClient. Without
+ * SUPPORT_REMOTEHOST the backend ignores the remote host, so a name is
+ * not resolved. */
+static int remote_host_address(const char ** r_host, char * buf, size_t len)
+{
+	struct in_addr addr;
+#ifdef SUPPORT_REMOTEHOST
+	struct addrinfo hints;
+	struct addrinfo * ai;
+	int err;
+#endif
+
+	if (*r_host == NULL || (*r_host)[0] == '\0' || strcmp(*r_host, "*") == 0 ||
+	    inet_pton(AF_INET, *r_host, &addr) == 1)
+		return 0;
+	if (!is_hostname(*r_host))
+		return -1;
+#ifdef SUPPORT_REMOTEHOST
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = AF_INET;
+	err = getaddrinfo(*r_host, NULL, &hints, &ai);
+	if (err != 0)
+	{
+		syslog(LOG_WARNING, "getaddrinfo(%s) : %s", *r_host, gai_strerror(err));
+		return -1;
+	}
+	/* take the 1st IPv4 address */
+	inet_ntop(AF_INET, &((struct sockaddr_in *)ai->ai_addr)->sin_addr, buf, len);
+	freeaddrinfo(ai);
+	syslog(LOG_INFO, "resolved '%s' to '%s'", *r_host, buf);
+	*r_host = buf;
+	return 0;
+#else
+	UNUSED(buf);
+	UNUSED(len);
+	return 0;
+#endif
+}
+
 /* utility function */
 static int is_numeric(const char * s)
 {
@@ -482,7 +524,8 @@ AddPortMapping(struct upnphttp * h, const char * action, const char * ns)
 	char * int_ip, * int_port, * ext_port, * protocol, * desc;
 	char * leaseduration_str;
 	unsigned int leaseduration;
-	char * r_host;
+	const char * r_host;
+	char rhost_ip[INET_ADDRSTRLEN];
 	unsigned short iport, eport;
 
 	struct hostent *hp; /* getbyhostname() */
@@ -518,6 +561,12 @@ AddPortMapping(struct upnphttp * h, const char * action, const char * ns)
 	}
 #endif
 #endif
+	if (remote_host_address(&r_host, rhost_ip, sizeof(rhost_ip)) < 0)
+	{
+		ClearNameValueList(&data);
+		SoapError(h, 402, "Invalid Args");
+		return;
+	}
 
 #ifndef UPNP_STRICT
 	/* if <NewInternalClient> arg is empty, use client address
@@ -687,6 +736,7 @@ AddAnyPortMapping(struct upnphttp * h, const char * action, const char * ns)
 	struct NameValueParserData data;
 	const char * int_ip, * int_port, * ext_port, * protocol, * desc;
 	const char * r_host;
+	char rhost_ip[INET_ADDRSTRLEN];
 	unsigned short iport, eport;
 	const char * leaseduration_str;
 	unsigned int leaseduration;
@@ -739,6 +789,12 @@ AddAnyPortMapping(struct upnphttp * h, const char * action, const char * ns)
 	}
 #endif
 #endif
+	if (remote_host_address(&r_host, rhost_ip, sizeof(rhost_ip)) < 0)
+	{
+		ClearNameValueList(&data);
+		SoapError(h, 402, "Invalid Args");
+		return;
+	}
 
 	/* if ip not valid assume hostname and convert */
 	if (inet_pton(AF_INET, int_ip, &result_ip) <= 0)
