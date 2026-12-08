@@ -717,7 +717,7 @@ class PacketCapture:
             raise SystemExit(f"unable to start tcpdump: {error}") from error
         ready, _, _ = select.select([process.stderr], [], [], cls.START_TIMEOUT)
         ready_line = process.stderr.readline() if ready else ""
-        if "listening on" not in ready_line:
+        if "Listening for" not in ready_line:
             process.kill()
             details = ready_line + process.communicate()[1]
             raise SystemExit(f"tcpdump failed to start for case {name}: {details.strip() or 'no output'}")
