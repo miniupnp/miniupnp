@@ -533,12 +533,13 @@ check_upnp_rule_against_permissions(const struct upnpperm * permary,
 	return 1;	/* Default : accept */
 }
 
-void
+int
 get_permitted_ext_ports(uint32_t * allowed,
                         const struct upnpperm * permary, int n_perms,
                         in_addr_t addr, u_short iport)
 {
 	int i, j;
+	int regex_rule = 0;
 
 	/* build allowed external ports array */
 	memset(allowed, 0xff, 65536 / 8);	/* everything allowed by default */
@@ -550,6 +551,8 @@ get_permitted_ext_ports(uint32_t * allowed,
 			continue;
 		if( (iport < permary[i].iport_min) || (permary[i].iport_max < iport))
 			continue;
+		if (permary[i].re != NULL)
+			regex_rule = 1;
 		for (j = (int)permary[i].eport_min ; j <= (int)permary[i].eport_max; )
 		{
 			if ((j % 32) == 0 && ((int)permary[i].eport_max >= (j + 31)))
@@ -573,4 +576,13 @@ get_permitted_ext_ports(uint32_t * allowed,
 			}
 		}
 	}
+	if (regex_rule)
+		return -1;
+	/* bit 0 is port 0, which is never allowed */
+	if (allowed[0] & ~(uint32_t)1U)
+		return 1;
+	for (j = 1; j < 65536 / 32; j++)
+		if (allowed[j])
+			return 1;
+	return 0;
 }

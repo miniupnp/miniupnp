@@ -59,8 +59,11 @@ check_upnp_rule_against_permissions(const struct upnpperm * permary,
 
 /**
  * Build an array of all allowed external ports (for the address and internal port)
+ * returns 1 if at least one external port is allowed, 0 if none is, or -1
+ * when a rule with a description regex applies: the array ignores the regex,
+ * so it is not exact and check_upnp_rule_against_permissions() decides
  */
-void
+int
 get_permitted_ext_ports(uint32_t * allowed,
                         const struct upnpperm * permary, int n_perms,
                         in_addr_t addr, u_short iport);

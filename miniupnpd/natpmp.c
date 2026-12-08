@@ -337,6 +337,9 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 				unsigned short eport_first = 0;
 				unsigned short eport_existing = 0;
 				int any_eport_allowed = 0;
+				uint32_t allowed_eports[65536 / 32];
+				int n_allowed;
+
 				/* RFC 6886 3.3 If a mapping already exists for a given
 				 * internal address and port (whether that mapping was
 				 * created explicitly using NAT-PMP, implicitly as a
@@ -357,6 +360,10 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 					 * a high-numbered port of its choosing. */
 					eport = 49152 + (random() & 16383);
 				}
+				n_allowed = get_permitted_ext_ports(allowed_eports, upnppermlist, num_upnpperm,
+				                                    senderaddr->sin_addr.s_addr, iport);
+				if(n_allowed == 0)	/* no eport allowed: go straight to the refusal in the loop */
+					eport_first = eport;
 				while(resp[3] == 0) {
 					if(eport_first == 0) { /* first time in loop */
 						eport_first = eport;
