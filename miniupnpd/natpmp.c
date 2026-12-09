@@ -1,12 +1,13 @@
 /* $Id: natpmp.c,v 1.60 2025/04/06 22:30:24 nanard Exp $ */
 /* MiniUPnP project
- * (c) 2007-2025 Thomas Bernard
+ * (c) 2007-2026 Thomas Bernard
  * http://miniupnp.free.fr/ or https://miniupnp.tuxfamily.org/
  * This software is subject to the conditions detailed
  * in the LICENCE file provided within the distribution */
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdlib.h>
 #include <syslog.h>
 #include <errno.h>
 #include <time.h>
@@ -333,9 +334,28 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 				resp[3] = 2;	/* Not Authorized/Refused */
 			} else { /* iport > 0 && lifetime > 0 */
 				unsigned short eport_first = 0;
+				unsigned short eport_existing = 0;
 				int any_eport_allowed = 0;
-				if(eport==0)	/* if no suggested external port, use same a internal port */
-					eport = iport;
+				/* RFC 6886 3.3 If a mapping already exists for a given
+				 * internal address and port (whether that mapping was
+				 * created explicitly using NAT-PMP, implicitly as a
+				 * result of an outgoing TCP SYN packet, or manually by
+				 * a human administrator) and that client requests
+				 * another mapping for the same internal port (possibly
+				 * requesting a different external port), then the mapping
+				 * request should succeed, returning the already-assigned
+				 * external port. */
+				if(upnp_get_redirection_infos_by_ituple(iport, senderaddrstr, proto, &eport_existing, NULL, 0, NULL, 0, NULL) == 0) {
+					eport = eport_existing;
+				}
+				if(eport==0) {
+					/* RFC 6886 3.3 : If the client would prefer to have a
+					 * high-numbered "anonymous" external port assigned,
+					 * then it should set the Suggested External Port to zero,
+					 * which indicates to the gateway that it should allocate
+					 * a high-numbered port of its choosing. */
+					eport = 49152 + arc4random_uniform(16384);
+				}
 				while(resp[3] == 0) {
 					if(eport_first == 0) { /* first time in loop */
 						eport_first = eport;
@@ -472,7 +492,7 @@ void SendNATPMPPublicAddressChangeNotification(int * sockets, int n_sockets)
 		}
 #endif
 		/* Port to use in 2006 version of the NAT-PMP specification */
-    	sockname.sin_port = htons(NATPMP_PORT);
+		sockname.sin_port = htons(NATPMP_PORT);
 		n = sendto_or_schedule(sockets[j], notif, 12, 0,
 		           (struct sockaddr *)&sockname, sizeof(struct sockaddr_in));
 		if(n < 0)
@@ -482,7 +502,7 @@ void SendNATPMPPublicAddressChangeNotification(int * sockets, int n_sockets)
 			return;
 		}
 		/* Port to use in 2008 version of the NAT-PMP specification */
-    	sockname.sin_port = htons(NATPMP_NOTIF_PORT);
+		sockname.sin_port = htons(NATPMP_NOTIF_PORT);
 		n = sendto_or_schedule(sockets[j], notif, 12, 0,
 		           (struct sockaddr *)&sockname, sizeof(struct sockaddr_in));
 		if(n < 0)
