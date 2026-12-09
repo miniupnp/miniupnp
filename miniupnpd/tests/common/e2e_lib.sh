@@ -141,6 +141,41 @@ e2e_build_daemon() {
   touch "$DAEMON_DIR" "$DAEMON_DIR.lock"
 }
 
+# The runs of the UPnP suites come from the corpus: UPNP_RUNS is the --list-runs of the suite's runner
+# (upnp_list_runs), a line per run in run order: run, configure options, miniupnpd.conf lines, runner
+# arguments, separated by tabs.
+upnp_list_runs() {
+  UPNP_RUNS=$(python3 "$1" --list-runs) || { echo "$1 --list-runs failed" >&2; exit 2; }
+}
+
+# upnp_run RUN: sets UPNP_RUN_CONFIGURE (the configure options), UPNP_RUN_CONF (miniupnpd.conf lines,
+# comma separated) and UPNP_RUN_ARGS (the runner's --build and --strict) of RUN.
+upnp_run() {
+  upnp_line=$(printf '%s\n' "$UPNP_RUNS" | awk -F '\t' -v run="$1" '$1 == run')
+  [ -n "$upnp_line" ] || { echo "Unknown run: $1" >&2; exit 2; }
+  UPNP_RUN_CONFIGURE=$(printf '%s\n' "$upnp_line" | cut -f2)
+  UPNP_RUN_CONF=$(printf '%s\n' "$upnp_line" | cut -f3)
+  UPNP_RUN_ARGS=$(printf '%s\n' "$upnp_line" | cut -f4)
+}
+
+# upnp_builds: the builds of UPNP_RUNS (the runs without --strict).
+upnp_builds() { printf '%s\n' "$UPNP_RUNS" | cut -f1 | grep -v -- '-strict$' | tr '\n' ' '; }
+
+# upnp_default_builds: the builds a driver runs when it is not asked for others: those without extra:.
+upnp_default_builds() { printf '%s\n' "$UPNP_RUNS" | awk -F '\t' '$5 == "" && $1 !~ /-strict$/ { print $1 }' | tr '\n' ' '; }
+
+# upnp_is_build NAME: NAME is a build of UPNP_RUNS (a driver option --NAME picks its runs).
+upnp_is_build() { case " $(upnp_builds) " in *" $1 "*) return 0 ;; esac; return 1; }
+
+# upnp_runs PHASES BUILDS: the runs of PHASES (base, strict) and BUILDS, in run order.
+upnp_runs() {
+  printf '%s\n' "$UPNP_RUNS" | cut -f1 | while read -r upnp_name; do
+    upnp_phase=base; case "$upnp_name" in *-strict) upnp_phase=strict ;; esac
+    case " $1 " in *" $upnp_phase "*) ;; *) continue ;; esac
+    case " $2 " in *" ${upnp_name%-strict} "*) printf '%s ' "$upnp_name" ;; esac
+  done
+}
+
 # e2e_result STATUS [STATUS_FILE PLATFORM]: the last lines of a run of several parts, each with its own
 # Summary: the result, and with a status report the total, the column PLATFORM of it. Pass the report
 # only when it holds this run alone: a run of a few cases leaves the other results of the column.
@@ -175,8 +210,19 @@ e2e_self_test() {
   fi
 }
 
+# e2e_usage [all]: the usage lines of the script the user called (E2E_SCRIPT, which a wrapper exports
+# before it hands its options on; default $0), or with "all" its whole header comment.
+e2e_usage() {
+  if [ "${1:-}" = all ]; then
+    sed -n '2,/^[^#]/s/^# \{0,1\}//p' "${E2E_SCRIPT:-$0}"
+  else
+    sed -n '2,/^[^#]/s/^#   \([^ ]*run-[a-z-]*\.sh\)/usage: \1/p' "${E2E_SCRIPT:-$0}"
+  fi
+}
+
 # e2e_parse_args "$@": --case NAME (repeatable) selects cases into SELECTED_CASES; --freebsd-version
-# RELEASE sets PCP_TEST_FREEBSD_VERSION for the VM drivers.
+# RELEASE sets PCP_TEST_FREEBSD_VERSION for the VM drivers; --output DIR sets E2E_OUTPUT_DIR (see
+# e2e_output); --help prints the header of the script.
 e2e_parse_args() {
   SELECTED_CASES=
   while [ "$#" -gt 0 ]; do
@@ -195,9 +241,43 @@ e2e_parse_args() {
         export PCP_TEST_FREEBSD_VERSION
         shift 2
         ;;
-      *) echo "unsupported option: $1 (--case NAME and --freebsd-version RELEASE are accepted)" >&2; exit 2 ;;
+      --output)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || { echo "--output requires a directory" >&2; exit 2; }
+        E2E_OUTPUT_DIR=$2
+        shift 2
+        ;;
+      -h|--help) e2e_usage all; exit 0 ;;
+      *)
+        echo "unsupported option: $1" >&2
+        { e2e_usage; echo "(--help for more)"; } >&2
+        exit 2
+        ;;
     esac
   done
+}
+
+# e2e_output LOGS: where the run writes. Without --output and --case: STATUS_FILE and
+# E2E_STATUS_DATA_FILE as the script set them, the logs in LOGS. --output DIR, or a --case run that
+# would write a committed status.md (in LOGS/cases-<time>, so a partial run leaves it alone): the
+# report, its data and the logs (E2E_OUTPUT_DIR) all in that directory. The report and the data start
+# as copies of the script's. E2E_CASES_TO_REPORT=1 (compare_daemon_branches.py, which reads the report
+# of a scratch tree) keeps a --case run on the script's files.
+e2e_output() {
+  if [ -z "${E2E_OUTPUT_DIR:-}" ] && [ -n "${SELECTED_CASES:-}" ] && [ "${E2E_CASES_TO_REPORT:-0}" != 1 ]; then
+    case "$STATUS_FILE" in
+      */miniupnpd/tests/*/status.md) E2E_OUTPUT_DIR=$1/cases-$(date -u +%Y-%m-%dT%H-%M-%SZ) ;;
+    esac
+  fi
+  [ -n "${E2E_OUTPUT_DIR:-}" ] || return 0
+  mkdir -p "$E2E_OUTPUT_DIR"
+  E2E_OUTPUT_DIR=$(CDPATH='' cd -- "$E2E_OUTPUT_DIR" && pwd)
+  [ -e "$E2E_OUTPUT_DIR/status.md" ] || [ ! -f "$STATUS_FILE" ] || cp "$STATUS_FILE" "$E2E_OUTPUT_DIR/status.md"
+  [ -e "$E2E_OUTPUT_DIR/status-data.json" ] || [ ! -f "${E2E_STATUS_DATA_FILE:-}" ] \
+    || cp "$E2E_STATUS_DATA_FILE" "$E2E_OUTPUT_DIR/status-data.json"
+  STATUS_FILE=$E2E_OUTPUT_DIR/status.md
+  E2E_STATUS_DATA_FILE=$E2E_OUTPUT_DIR/status-data.json
+  export E2E_OUTPUT_DIR E2E_STATUS_DATA_FILE
+  echo "Output: $E2E_OUTPUT_DIR (status.md, status-data.json, logs)"
 }
 
 # The suite of the functions below: E2E_RUNNER (default the pcp_e2e runner) in DIR, and
@@ -254,6 +334,7 @@ e2e_router_policy() {
 # lose-rules needs lose_rules, which removes the rules of the daemon and prints their number before and after.
 # restart needs restart_daemon, which restarts the daemon with its state (the lease file) and returns once
 # it answers again.
+# lease-file needs read_lease_files, which prints the daemon's lease files (a router in a VM).
 router_call() {
   case $1 in
     case-start:*)
@@ -269,6 +350,7 @@ EOF
     restart)
       echo "restarting the daemon for the runner" >&2
       restart_daemon >/dev/null && echo restarted ;;
+    lease-file) read_lease_files ;;
     *) echo "unknown router command: $1" ;;
   esac
 }

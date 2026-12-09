@@ -2,7 +2,7 @@
 # Linux (Docker) driver of the daemon_options suite: one fresh router daemon per configuration of
 # daemon-options-cases.yaml, then the runner from the LAN and from the WAN side, per address family.
 #
-#   miniupnpd/tests/daemon_options/run-docker.sh [--case NAME ...]
+#   miniupnpd/tests/daemon_options/run-docker.sh [--case NAME ...] [--output DIR]
 #
 # The topology is the e2e one (common/compose.yaml, no traffic agents): a LAN and a WAN bridge, the
 # router on both (common/docker image and entrypoint, real WAN), the runner as a LAN client or as a
@@ -21,11 +21,15 @@ DOCKER=${DOCKER:-docker}
 KEEP=${DAEMON_OPTIONS_KEEP:-0}
 DATA_DIR=$ROOT/.tmp/tests/daemon_options
 RUN_DIR=$ROOT/.tmp/daemon-options/$(date -u +%Y-%m-%dT%H-%M-%SZ)
+STATUS_FILE=$DIR/status.md
+E2E_STATUS_DATA_FILE=$DATA_DIR/status-data.json
 STATUS=0
 
 . "$ROOT/miniupnpd/tests/common/e2e_lib.sh"
 e2e_timestamp_output "$@"
 e2e_parse_args "$@"
+e2e_output "$DATA_DIR"
+RUN_DIR=${E2E_OUTPUT_DIR:-$RUN_DIR}
 e2e_self_test
 reserve_slot e2e_address_plan "${PCP_TEST_SLOT:-}"
 echo "Fixture slot $SLOT: LAN $LAN4.0/24 ${LAN6}/64, WAN $WAN4.0/24 ${WAN6}/64"
@@ -188,9 +192,10 @@ run_cases() {
     --volume "$ROOT/miniupnpd/tests:$ROOT/miniupnpd/tests:ro" \
     --volume "$ROOT/miniupnpd/options.c:$ROOT/miniupnpd/options.c:ro" \
     --volume "$DIR:$DIR:rw" --volume "$DATA_DIR:$DATA_DIR:rw" \
+    ${E2E_OUTPUT_DIR:+--volume "$E2E_OUTPUT_DIR:$E2E_OUTPUT_DIR:rw"} \
     --entrypoint python3 "$IMAGE" "$DIR/run_daemon_options_cases.py" \
     --router-call-dir "$CALL_DIR" --host "$host" --family "$family" --side "$side" --platform linux \
-    --status-file "$DIR/status.md" --status-data-file "$DATA_DIR/status-data.json" \
+    --status-file "$STATUS_FILE" --status-data-file "$E2E_STATUS_DATA_FILE" \
     --run-info "daemon=${DAEMON_OPTIONS_DAEMON:-$(git -C "$ROOT" branch --show-current 2>/dev/null || echo unknown)}" \
     --run-info "router=Linux nftables (Docker)" "$@"
 }
@@ -220,6 +225,6 @@ done <<EOF
 $runs
 EOF
 "$DOCKER" logs "$ROUTER" > "$RUN_DIR/daemon-$number.log" 2>&1 || true
-echo "Status report: $DIR/status.md; daemon logs: $RUN_DIR"
+echo "Status report: $STATUS_FILE; daemon logs: $RUN_DIR"
 e2e_result "$STATUS"
 exit "$STATUS"
