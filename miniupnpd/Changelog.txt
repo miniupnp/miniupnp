@@ -1,5 +1,8 @@
 $Id: Changelog.txt,v 1.535 2025/04/26 13:07:53 nanard Exp $
 
+2026/12/10:
+  remove use of arc4random_uniform() which is not available with musl
+
 VERSION 2.3.12 : released on 2026/12/10
 
 2026/12/09:

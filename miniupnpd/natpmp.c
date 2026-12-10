@@ -355,7 +355,7 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 					 * then it should set the Suggested External Port to zero,
 					 * which indicates to the gateway that it should allocate
 					 * a high-numbered port of its choosing. */
-					eport = 49152 + arc4random_uniform(16384);
+					eport = 49152 + (random() & 16383);
 				}
 				while(resp[3] == 0) {
 					if(eport_first == 0) { /* first time in loop */
