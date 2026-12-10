@@ -367,18 +367,15 @@ case $OS_NAME in
 				. /etc/rc.conf
 			fi
 			if checkyesno ipfilter_enable; then
-				echo "Using ipf"
-				FW=ipf
+				echo "*WARNING* ipf support has been dropped after version 2.3.x"
 			elif checkyesno pf_enable; then
-				echo "Using pf"
 				FW=pf
 			elif checkyesno firewall_enable; then
-				echo "Using ifpw"
-				FW=ipfw
+				echo "*WARNING* ipfw support has been dropped after version 2.3.x"
 			fi
 		fi
 		if [ -z $FW ] ; then
-			echo "Could not detect usage of ipf, pf, ipfw. Compiling for pf by default"
+			echo "Compiling for pf."
 			FW=pf
 		fi
 		if [ "$FW" = "ipfw" ] ; then
@@ -412,11 +409,11 @@ case $OS_NAME in
 			if checkyesno pf; then
 				FW=pf
 			elif checkyesno ipfilter; then
-				FW=ipf
+				echo "*WARNING* ipf support has been dropped after version 2.3.x"
 			fi
 		fi
 		if [ -z $FW ] ; then
-			echo "Could not detect ipf nor pf, defaulting to pf."
+			echo "Compiling for pf."
 			FW=pf
 		fi
 		echo "#define USE_IFACEWATCHER 1" >> ${CONFIGFILE}
@@ -433,11 +430,11 @@ case $OS_NAME in
 			if checkyesno pf; then
 				FW=pf
 			elif checkyesno ipfilter; then
-				FW=ipf
+				echo "*WARNING* ipf support has been dropped after version 2.3.x"
 			fi
 		fi
 		if [ -z $FW ] ; then
-			echo "Could not detect ipf nor pf, defaulting to pf."
+			echo "Compiling for pf."
 			FW=pf
 		fi
 		echo "#define USE_IFACEWATCHER 1" >> ${CONFIGFILE}
