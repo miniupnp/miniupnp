@@ -2644,7 +2644,7 @@ soapMethods[] =
 void
 ExecuteSoapAction(struct upnphttp * h, const char * action, int n)
 {
-	char * p;
+	const char * p;
 	int i, len, methodlen;
 	char namespace[256];
 

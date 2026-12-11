@@ -1749,7 +1749,7 @@ init(int argc, char * * argv, struct runtime_vars * v)
 					char *ptr;
 					SETFLAG(PERFORMSTUNMASK);
 					ext_stun_host = argv[i] + 5;
-					ptr = strchr(ext_stun_host, ':');
+					ptr = strchr(argv[i] + 5, ':');
 					if (ptr) {
 						ext_stun_port = atoi(ptr+1);
 						*ptr = 0;

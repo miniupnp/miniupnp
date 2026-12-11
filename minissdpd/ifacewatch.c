@@ -130,6 +130,7 @@ ProcessInterfaceWatch(int s, int s_ssdp, int s_ssdp6)
 		/* case RTM_DELLINK: */
 		case RTM_DELADDR:
 			is_del = 1;
+			/* fall through */
 		case RTM_NEWADDR:
 			/* http://linux-hacks.blogspot.fr/2009/01/sample-code-to-learn-netlink.html */
 			ifa = (struct ifaddrmsg *)NLMSG_DATA(nlhdr);
