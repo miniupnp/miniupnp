@@ -317,8 +317,9 @@ update_pinhole(unsigned short uid, unsigned int timestamp)
 		return -1;
 
 	// readd rule with new timestamp
-	snprintf(comment, NFT_DESCR_SIZE,
-		         PINEHOLE_LABEL_FORMAT, uid, timestamp, desc);
+	if (snprintf(comment, NFT_DESCR_SIZE,
+	             PINEHOLE_LABEL_FORMAT, uid, timestamp, desc) >= NFT_DESCR_SIZE)
+		syslog(LOG_WARNING, "update_pinhole: description of pinhole %d truncated", uid);
 
 	d_printf(("update add_pinhole(%s, %s, %s, %d, %d, %d, %s)\n",
 	          ifname, raddr, inet_ntop(AF_INET6, &ihost_addr, iaddr, INET6_ADDRSTRLEN), rport, iport, proto, comment));
