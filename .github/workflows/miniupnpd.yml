@@ -9,11 +9,13 @@ on:
     paths:
       - 'miniupnpd/**'
       - '.github/workflows/miniupnpd.yml'
+      - '.github/scripts/**'
   pull_request:
     branches: [master]
     paths:
       - 'miniupnpd/**'
       - '.github/workflows/miniupnpd.yml'
+      - '.github/scripts/**'
 
 permissions:
   contents: read
@@ -25,11 +27,14 @@ concurrency:
 
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
-  # This workflow contains a single job called "build"
   build:
+    name: ubuntu-glibc
     # The type of runner that the job will run on
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
@@ -48,7 +53,7 @@ jobs:
           mkdir -p miniupnpd/build-ipt
           cd miniupnpd/build-ipt
           ../configure --ipv6 --igd2 --strict --portinuse --firewall=iptables
-          make all check
+          make all check 2>&1 | tee build.log
 
       - name: install miniupnpd(iptables)
         run: cd miniupnpd/build-ipt && make DESTDIR=/tmp/miniupnpd_iptables install
@@ -58,7 +63,46 @@ jobs:
           mkdir -p miniupnpd/build-nft
           cd miniupnpd/build-nft
           ../configure --ipv6 --igd2 --strict --portinuse --firewall=nftables
-          make all check
+          make all check 2>&1 | tee build.log
 
       - name: install miniupnpd(nftables)
         run: cd miniupnpd/build-nft && make DESTDIR=/tmp/miniupnpd_nftables install
+
+      - name: summary
+        if: always()
+        run: .github/scripts/build-size-and-warnings-summary.sh miniupnpd
+
+  alpine-musl:
+    # jirutka/setup-alpine#39: its sudo -E fails on the 26.04 image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: jirutka/setup-alpine@v1
+        with:
+          packages: build-base linux-headers bsd-compat-headers pkgconf curl libmnl-dev libnftnl-dev libnfnetlink-dev iptables-dev libcap-ng-dev util-linux-dev openssl-dev libbsd-dev libnetfilter_conntrack-dev libcap-dev
+
+      - name: build miniupnpd(iptables)
+        shell: alpine.sh {0}
+        run: |
+          mkdir -p miniupnpd/build-ipt
+          cd miniupnpd/build-ipt
+          ../configure --ipv6 --igd2 --strict --portinuse --firewall=iptables
+          make all check 2>&1 | tee build.log
+
+      - name: build miniupnpd(nftables)
+        shell: alpine.sh {0}
+        run: |
+          mkdir -p miniupnpd/build-nft
+          cd miniupnpd/build-nft
+          ../configure --ipv6 --igd2 --strict --portinuse --firewall=nftables
+          make all check 2>&1 | tee build.log
+
+      - name: summary
+        if: always()
+        shell: alpine.sh {0}
+        run: .github/scripts/build-size-and-warnings-summary.sh miniupnpd
