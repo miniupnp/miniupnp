@@ -33,6 +33,7 @@ get_lan_for_peer(const struct sockaddr * peer);
  * get the time for upnp
  * Similar to a monotonic gettimeofday(tv, NULL)
  */
+struct timeval;
 int upnp_gettimeofday(struct timeval * tv);
 
 /**
