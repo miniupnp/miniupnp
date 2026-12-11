@@ -11,12 +11,15 @@
 # make install (miniupnpd will be put in /usr/sbin)
 #
 # install target is made for linux... sorry BSD users...
+ASANFLAGS = -fsanitize=address,undefined,leak
 #CFLAGS = -g -O0
 CFLAGS ?= -Os
 CFLAGS += -Wall
 CFLAGS += -W -Wstrict-prototypes
 CFLAGS += -fno-strict-aliasing -fno-common
 CFLAGS += -D_GNU_SOURCE
+#CFLAGS += $(ASANFLAGS) -fno-omit-frame-pointer
+#LDFLAGS += $(ASANFLAGS)
 #CFLAGS += -ansi
 CC ?= gcc
 RM = rm -f
