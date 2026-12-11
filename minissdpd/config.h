@@ -7,7 +7,7 @@
 #ifndef CONFIG_H_INCLUDED
 #define CONFIG_H_INCLUDED
 
-#define MINISSDPD_VERSION "1.6.0"
+#define MINISSDPD_VERSION "1.6.1"
 
 /* use BSD daemon() ? */
 #define USE_DAEMON
