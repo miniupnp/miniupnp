@@ -3,6 +3,12 @@ $Id: Changelog.txt,v 1.54 2022/10/22 18:54:16 nanard Exp $
 2026/11/19:
 	check file descriptors are bellow FD_SETSIZE
 
+2026/06/11:
+	fix pointers after realloc()
+
+2024/06/09:
+	CACHE-CONTROL must be minimum 1800s
+
 VERSION 1.6.0:
 
 2021/01/15:
