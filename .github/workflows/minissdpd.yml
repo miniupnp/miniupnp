@@ -9,11 +9,13 @@ on:
     paths:
       - 'minissdpd/**'
       - '.github/workflows/minissdpd.yml'
+      - '.github/scripts/**'
   pull_request:
     branches: [master]
     paths:
       - 'minissdpd/**'
       - '.github/workflows/minissdpd.yml'
+      - '.github/scripts/**'
 
 permissions:
   contents: read
@@ -26,9 +28,13 @@ concurrency:
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
   build-minissdpd:
+    name: ubuntu-glibc
     # The type of runner that the job will run on
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
@@ -41,7 +47,34 @@ jobs:
         run: sudo apt-get install libnfnetlink-dev
 
       - name: build minissdpd
-        run: make -C minissdpd all check
+        run: make -C minissdpd all check 2>&1 | tee minissdpd/build.log
 
       - name: install minissdpd
         run: make -C minissdpd DESTDIR=/tmp/minissdpd_install install
+
+      - name: summary
+        if: always()
+        run: .github/scripts/build-size-and-warnings-summary.sh minissdpd
+
+  alpine-musl:
+    # jirutka/setup-alpine#39: its sudo -E fails on the 26.04 image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: jirutka/setup-alpine@v1
+        with:
+          packages: build-base linux-headers bsd-compat-headers libnfnetlink-dev
+
+      - name: build minissdpd
+        shell: alpine.sh {0}
+        run: make -C minissdpd all check 2>&1 | tee minissdpd/build.log
+
+      - name: summary
+        if: always()
+        shell: alpine.sh {0}
+        run: .github/scripts/build-size-and-warnings-summary.sh minissdpd
