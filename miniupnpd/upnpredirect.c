@@ -595,8 +595,8 @@ upnp_get_redirection_infos_by_ituple(unsigned short iport,
 	if(index > 0) {
 		/* clean the mess */
 		*eport = 0;
-		desc[0] = '\0';
-		rhost[0] = '\0';
+		if(desc) desc[0] = '\0';
+		if(rhost) rhost[0] = '\0';
 	}
 	return -1;
 }

@@ -12990,6 +12990,36 @@ sections:
         description: echoed unsupported-opcode payload
     description: "RFC 6886 \xA73.5: echo the entire unsupported-opcode request, preserving bytes after the response header."
     # RFC 6886 §3.5
+  - name: unsupported-opcode-echo-bytes-4-to-7
+    protocol: natpmp
+    families: [ipv4]
+    request:
+      natpmp: 3
+      private_port: 4660
+      public_port: 22136
+      lifetime: 287454020
+    expect:
+      kind: response
+      version: 0
+      opcode: 131
+      result: [UNSUPP_OPCODE]
+      length: request
+      fields:
+      - offset: 4
+        type: u16
+        equals: 4660
+        description: echoed request bytes 4..5
+      - offset: 6
+        type: u16
+        equals: 22136
+        description: echoed request bytes 6..7
+      - offset: 8
+        type: u32
+        equals: 287454020
+        description: echoed request bytes 8..11
+    description: "RFC 6886 \xA73.5: echo the entire unsupported-opcode request; bytes 4..7 are the request's, not an\
+      \ epoch."
+    # RFC 6886 §3.5
   - name: refused-mapping-response-fields
     protocol: natpmp
     families: [ipv4]

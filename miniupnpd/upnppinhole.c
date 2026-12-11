@@ -684,74 +684,34 @@ upnp_add_inboundpinhole(const char * raddr,
 #endif
 }
 
-#if 0
-int
-upnp_add_inboundpinhole_internal(const char * raddr, unsigned short rport,
-                       const char * iaddr, unsigned short iport,
-                       const char * proto, int * uid)
-{
-	int c = 9999;
-	char cmd[256], cmd_raw[256], cuid[42];
-#if 0
-	static const char cmdval_full_udptcp[] = "ip6tables -I %s %d -p %s -i %s -s %s --sport %hu -d %s --dport %hu -j ACCEPT";
-	static const char cmdval_udptcp[] = "ip6tables -I %s %d -p %s -i %s --sport %hu -d %s --dport %hu -j ACCEPT";
-	static const char cmdval_full_udplite[] = "ip6tables -I %s %d -p %s -i %s -s %s -d %s -j ACCEPT";
-	static const char cmdval_udplite[] = "ip6tables -I %s %d -p %s -i %s -d %s -j ACCEPT";
-	// raw table command
-	static const char cmdval_full_udptcp_raw[] = "ip6tables -t raw -I PREROUTING %d -p %s -i %s -s %s --sport %hu -d %s --dport %hu -j TRACE";
-	static const char cmdval_udptcp_raw[] = "ip6tables -t raw -I PREROUTING %d -p %s -i %s --sport %hu -d %s --dport %hu -j TRACE";
-	static const char cmdval_full_udplite_raw[] = "ip6tables -t raw -I PREROUTING %d -p %s -i %s -s %s -d %s -j TRACE";
-	static const char cmdval_udplite_raw[] = "ip6tables -t raw -I PREROUTING %d -p %s -i %s -d %s -j TRACE";
-#endif
-	/*printf("%s\n", raddr);*/
-	if(raddr!=NULL)
-	{
-#ifdef IPPROTO_UDPLITE
-		if(atoi(proto) == IPPROTO_UDPLITE)
-		{
-	/*		snprintf(cmd, sizeof(cmd), cmdval_full_udplite, miniupnpd_forward_chain, line_number, proto, ext_if_name, raddr, iaddr);
-			snprintf(cmd_raw, sizeof(cmd_raw), cmdval_full_udplite_raw, line_number, proto, ext_if_name, raddr, iaddr);*/
-		}
-		else
-#endif
-		{
-	/*		snprintf(cmd, sizeof(cmd), cmdval_full_udptcp, miniupnpd_forward_chain, line_number, proto, ext_if_name, raddr, rport, iaddr, iport);
-			snprintf(cmd_raw, sizeof(cmd_raw), cmdval_full_udptcp_raw, line_number, proto, ext_if_name, raddr, rport, iaddr, iport);*/
-		}
-	}
-	else
-	{
-#ifdef IPPROTO_UDPLITE
-		if(atoi(proto) == IPPROTO_UDPLITE)
-		{
-			/*snprintf(cmd, sizeof(cmd), cmdval_udplite, miniupnpd_forward_chain, line_number, proto, ext_if_name, iaddr);
-			snprintf(cmd_raw, sizeof(cmd_raw), cmdval_udplite_raw, line_number, proto, ext_if_name, iaddr);*/
-		}
-		else
-#endif
-		{
-			/*snprintf(cmd, sizeof(cmd), cmdval_udptcp, miniupnpd_forward_chain, line_number, proto, ext_if_name, rport, iaddr, iport);
-			snprintf(cmd_raw, sizeof(cmd_raw), cmdval_udptcp_raw, line_number, proto, ext_if_name, rport, iaddr, iport);
-*/
-		}
-	}
-#ifdef DEBUG
-	syslog(LOG_INFO, "Adding following ip6tables rule:");
-	syslog(LOG_INFO, "  -> %s", cmd);
-	syslog(LOG_INFO, "  -> %s", cmd_raw);
-#endif
-	/* TODO Add a better checking error.*/
-	if(system(cmd) < 0 || system(cmd_raw) < 0)
-	{
-		return 0;
-	}
-	srand(time(NULL));
-	snprintf(cuid, sizeof(cuid), "%.4d", rand()%c);
-	*uid = atoi(cuid);
-	printf("\t_add_ uid: %s\n", cuid);
-	return 1;
-}
-#endif
+/* reference ip6table commands :
+ * UDP/TCP with remote address :
+ *   ip6tables -I %s %d -p %s -i %s -s %s --sport %hu -d %s --dport %hu -j ACCEPT
+ *   args : miniupnpd_forward_chain, line_number, proto, ext_if_name, raddr, rport, iaddr, iport
+ * UDP/TCP without remote address :
+ *   ip6tables -I %s %d -p %s -i %s --sport %hu -d %s --dport %hu -j ACCEPT
+ *   args : miniupnpd_forward_chain, line_number, proto, ext_if_name, rport, iaddr, iport
+ * UDPLITE with remote address :
+ *   ip6tables -I %s %d -p %s -i %s -s %s -d %s -j ACCEPT
+ *   args : miniupnpd_forward_chain, line_number, proto, ext_if_name, raddr, iaddr
+ * UDPLITE without remote address :
+ *   ip6tables -I %s %d -p %s -i %s -d %s -j ACCEPT
+ *   args : miniupnpd_forward_chain, line_number, proto, ext_if_name, iaddr
+ *
+ * raw table commands
+ * UDP/TCP with remote address :
+ *   ip6tables -t raw -I PREROUTING %d -p %s -i %s -s %s --sport %hu -d %s --dport %hu -j TRACE
+ *   args : line_number, proto, ext_if_name, raddr, rport, iaddr, iport
+ * UDP/TCP without remote address :
+ *   ip6tables -t raw -I PREROUTING %d -p %s -i %s --sport %hu -d %s --dport %hu -j TRACE
+ *   args : line_number, proto, ext_if_name, rport, iaddr, iport
+ * UDPLITE with remote address :
+ *   ip6tables -t raw -I PREROUTING %d -p %s -i %s -s %s -d %s -j TRACE
+ *   args : line_number, proto, ext_if_name, raddr, iaddr
+ * UDPLITE without remote address :
+ *   ip6tables -t raw -I PREROUTING %d -p %s -i %s -d %s -j TRACE
+ *   args : line_number, proto, ext_if_name, iaddr
+ */
 
 /* upnp_get_pinhole_info()
  * return values :
