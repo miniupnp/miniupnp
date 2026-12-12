@@ -5,7 +5,7 @@
 # its directory), or - for none. A missing FILE is a failed build: its errors
 # from LOG go below the table and become error annotations on the source lines.
 title=$1
-opts="--ipv6 --igd2 --strict --portinuse"
+opts="--all-features"
 case $1 in
 miniupnpd) set -- "iptables $opts" miniupnpd/build-ipt/miniupnpd miniupnpd/build-ipt/build.log \
 	"nftables $opts" miniupnpd/build-nft/miniupnpd miniupnpd/build-nft/build.log ;;
