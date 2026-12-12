@@ -138,7 +138,7 @@ lease_file_remove(unsigned short eport, int proto)
 	}
 
 	str_size = snprintf(str, sizeof(str), "%s:%u:", proto_itoa(proto), eport);
-	if (str_size >= sizeof(str)) {
+	if (str_size >= (int)sizeof(str)) {
 		str_size = sizeof(str) - 1;
 		syslog(LOG_WARNING, "%s:%u: truncated to %s", proto_itoa(proto), eport, str);
 	}
