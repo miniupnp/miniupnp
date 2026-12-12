@@ -18,7 +18,10 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#ifdef IGD_V2
+/* used in is_hostname() */
 #include <regex.h>
+#endif
 #ifdef AF_LINK
 #include <net/if_dl.h>
 #endif
@@ -285,6 +288,7 @@ proto_itoa(int proto)
 	return protocol;
 }
 
+#ifdef IGD_V2
 int
 is_hostname(const char * name)
 {
@@ -314,6 +318,7 @@ is_hostname(const char * name)
 	}
 	return regexec(&re, name, 0, NULL, 0) == 0;
 }
+#endif
 
 #ifdef NO_STRNDUP
 char * strndup_impl(const char * str, size_t len)

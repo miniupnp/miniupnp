@@ -44,15 +44,39 @@
 static int remote_host_address(const char ** r_host, char * buf, size_t len)
 {
 	struct in_addr addr;
-#ifdef SUPPORT_REMOTEHOST
+#if defined(SUPPORT_REMOTEHOST) && defined(IGD_V2)
 	struct addrinfo hints;
 	struct addrinfo * ai;
 	int err;
 #endif
 
-	if (*r_host == NULL || (*r_host)[0] == '\0' || strcmp(*r_host, "*") == 0 ||
+	/* in both WANIPConnection:1 and WANIPConnection:2 Service
+	 * RemoteHost wildcard it the empty string.
+	 * We add support of "*" as wildcard if strict mode is disabled */
+	if (*r_host == NULL || (*r_host)[0] == '\0' ||
+#ifndef UPNP_STRICT
+	    strcmp(*r_host, "*") == 0 ||
+#endif /* UPNP_STRICT */
 	    inet_pton(AF_INET, *r_host, &addr) == 1)
 		return 0;
+#ifndef IGD_V2
+	/* no hostname is allowed in IGD v1 / WANIPConnection:1 */
+	UNUSED(buf);
+	UNUSED(len);
+	return -1;
+#else
+	/* IDG_V2
+	 * in WANIPConnection:2 Service 2.3.17 RemoteHost :
+	 * This variable represents the source of inbound IP packets.
+	 * This variable can contain a host name or a standard IPv4 address
+	 * representation. This state variable MUST be formatted as:
+	 * - a domain name of a network host like it is defined in [RFC 1035],
+	 * - or as a set of four decimal digit groups separated by "." as
+	 *   defined in [RFC 3986],
+	 * - or an empty string.
+	 * This will be a wildcard in most cases (an empty string).
+	 * In version 2.0, NAT vendors are REQUIRED to support non-wildcarded IP
+	 * addresses in addition to wildcards.  */
 	if (!is_hostname(*r_host))
 		return -1;
 #ifdef SUPPORT_REMOTEHOST
@@ -74,6 +98,7 @@ static int remote_host_address(const char ** r_host, char * buf, size_t len)
 	UNUSED(buf);
 	UNUSED(len);
 	return 0;
+#endif
 #endif
 }
 
