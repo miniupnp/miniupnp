@@ -613,7 +613,7 @@ if [ "$OS_FAMILY" = "Linux" ] ; then
 	if [ -n "$DEBUG" ] ; then
 		echo >> ${CONFIG_MK}
 		echo "ASANFLAGS = -fsanitize=address -fsanitize=undefined -fsanitize=leak" >> ${CONFIG_MK}
-		echo "CFLAGS = -g -ggdb -O0 \$(ASANFLAGS) -fno-omit-frame-pointer" >> ${CONFIG_MK}
+		echo "CFLAGS += -g -ggdb -O0 \$(ASANFLAGS) -fno-omit-frame-pointer" >> ${CONFIG_MK}
 		echo "LDFLAGS += \$(ASANFLAGS)" >> ${CONFIG_MK}
 	fi
 fi
