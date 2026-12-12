@@ -5,10 +5,22 @@
 # its directory), or - for none. A missing FILE is a failed build: its errors
 # from LOG go below the table and become error annotations on the source lines.
 title=$1
-opts="--ipv6 --igd2 --strict --portinuse"
+# Label a miniupnpd build folder "FIREWALL OPTIONS" from the options configure
+# wrote into its config.h. Without config.h, configure failed: use the folder name.
+label() {
+	o=$(sed -n 's/^ \* using command line options \(.*\) \*\/$/\1/p' "$1/config.h" 2>/dev/null)
+	fw=$(echo "$o" | sed -n 's/.*--firewall=\([^ ]*\).*/\1/p')
+	o=$(echo "$o" | sed 's/ *--firewall=[^ ]*//; s/^ *//')
+	echo "${fw:-${1##*/}}${o:+ $o}"
+}
 case $1 in
-miniupnpd) set -- "iptables $opts" miniupnpd/build-ipt/miniupnpd miniupnpd/build-ipt/build.log \
-	"nftables $opts" miniupnpd/build-nft/miniupnpd miniupnpd/build-nft/build.log ;;
+miniupnpd)
+	set --
+	for d in miniupnpd/build-*/; do
+		d=${d%/}
+		[ -d "$d" ] || continue
+		set -- "$@" "$(label "$d")" "$d/miniupnpd" "$d/build.log"
+	done ;;
 miniupnpc) set -- make miniupnpc/build/upnpc-static miniupnpc/make.log make miniupnpc/build/libminiupnpc.so - \
 	cmake miniupnpc/cmake-build/upnpc-static miniupnpc/cmake.log cmake miniupnpc/cmake-build/libminiupnpc.so - ;;
 minissdpd) set -- make minissdpd/minissdpd minissdpd/build.log ;;
