@@ -2366,7 +2366,6 @@ sections:
           - {"kind": "soap", "action": "DeletePortMapping", "args": {"NewRemoteHost": "", "NewExternalPort": 43229, "NewProtocol": "UDP"}}
       - name: wanipc1-2.4.16-impl-remote-host-bad
         strict_path: true
-        # spec gap: status was 200, expected 500
         ref: "WANIPC1 §2.4.16"
         families: ["ipv4"]
         description: "A malformed NewRemoteHost is refused."
@@ -2375,9 +2374,21 @@ sections:
           - {"kind": "soap", "action": "GetExternalIPAddress", "expect": {"status": 200}}
         cleanup:
           - {"kind": "soap", "action": "DeletePortMapping", "args": {"NewRemoteHost": "", "NewExternalPort": 43234, "NewProtocol": "UDP"}}
+      - name: wanipc1-2.4.16-impl-remote-host-missing
+        # UDA-1.1 §3.2.5 would answer 402; the daemon takes a missing NewRemoteHost as the wildcard
+        ref: {igd1: "WANIPC1 §2.4.16", igd2: "WANIPC2 §2.5.16"}
+        families: [ipv4]
+        description: AddPortMapping without NewRemoteHost is a mapping for any remote host.
+        steps:
+          - kind: soap
+            action: AddPortMapping
+            args: {NewExternalPort: 43128, NewProtocol: UDP, NewInternalPort: 43128, NewInternalClient: $client, NewEnabled: 1,
+                   NewPortMappingDescription: upnp-wire, NewLeaseDuration: 3600}
+            expect: {status: 200}
+        cleanup:
+          - {kind: soap, action: DeletePortMapping, args: {NewRemoteHost: "", NewExternalPort: 43128, NewProtocol: UDP}}
       - name: wanipc1-2.4.16-impl-remote-host-long
         strict_path: true
-        # spec gap: status was 200, expected 500
         ref: "WANIPC1 §2.4.16"
         families: ["ipv4"]
         description: "A malformed NewRemoteHost is refused."
@@ -2576,6 +2587,68 @@ sections:
           - {"kind": "soap", "action": "AddAnyPortMapping", "args": {"NewRemoteHost": "", "NewProtocol": "UDP", "NewInternalClient": "$client", "NewEnabled": 1, "NewPortMappingDescription": "upnp-wire", "NewLeaseDuration": 700000, "NewExternalPort": 43119, "NewInternalPort": 43119}, "expect": {"status": 500, "fault": {"one_of": [402, 601]}}}
         cleanup:
           - {"kind": "soap", "action": "DeletePortMapping", "args": {"NewRemoteHost": "", "NewExternalPort": 43119, "NewProtocol": "UDP"}}
+      - name: wanipc2-2.5.17-impl-remote-host-bad
+        ref: "WANIPC2 §2.5.17"
+        families: ["ipv4"]
+        builds: ["igd2"]
+        description: "A malformed NewRemoteHost is refused."
+        steps:
+          - {"kind": "soap", "action": "AddAnyPortMapping", "args": {"NewRemoteHost": "not an address", "NewProtocol": "UDP", "NewInternalClient": "$client", "NewEnabled": 1, "NewPortMappingDescription": "upnp-wire", "NewLeaseDuration": 3600, "NewExternalPort": 43125, "NewInternalPort": 43125}, "expect": {"status": 500, "fault": {"one_of": [402, 726]}}}
+          - {"kind": "soap", "action": "GetExternalIPAddress", "expect": {"status": 200}}
+        cleanup:
+          - {"kind": "soap", "action": "DeletePortMapping", "args": {"NewRemoteHost": "", "NewExternalPort": 43125, "NewProtocol": "UDP"}}
+      - name: wanipc2-2.5.17-impl-remote-host-missing
+        # UDA-1.1 §3.2.5 would answer 402; the daemon takes a missing NewRemoteHost as the wildcard
+        ref: "WANIPC2 §2.5.17"
+        families: [ipv4]
+        builds: [igd2]
+        description: AddAnyPortMapping without NewRemoteHost is a mapping for any remote host.
+        steps:
+          - kind: soap
+            action: AddAnyPortMapping
+            args: {NewExternalPort: 43129, NewProtocol: UDP, NewInternalPort: 43129, NewInternalClient: $client, NewEnabled: 1,
+                   NewPortMappingDescription: upnp-wire, NewLeaseDuration: 3600}
+            expect: {status: 200, out.NewReservedPort: "43129"}
+        cleanup:
+          - {kind: soap, action: DeletePortMapping, args: {NewRemoteHost: "", NewExternalPort: 43129, NewProtocol: UDP}}
+      - name: wanipc2-2.5.16-may-addportmapping-remote-host-name
+        ref: "WANIPC2 §2.5.16"
+        families: [ipv4]
+        builds: [igd2]
+        requires: [remote-host-name, lease-file]
+        description: A NewRemoteHost domain name is accepted and stored as its IPv4 address (WANIPC2 §2.3.17).
+        steps:
+          - {kind: soap, action: AddPortMapping, args: {<<: *add_args, NewRemoteHost: "$remote_host_name", NewExternalPort: 43126, NewInternalPort: 43126}, expect: {status: 200}}
+          - {kind: upnp-lease, match: "^UDP:43126:", wait_seconds: 3,
+             expect: {count: 1, line: {matches: "^UDP:43126:198\\.51\\.100\\.2:"}}}
+        cleanup:
+          - {kind: soap, action: DeletePortMapping, args: {NewRemoteHost: "", NewExternalPort: 43126, NewProtocol: UDP}}
+      - name: wanipc2-2.5.17-may-addanyportmapping-remote-host
+        ref: "WANIPC2 §2.5.17"
+        families: [ipv4]
+        builds: [igd2]
+        requires: [lease-file]
+        description: A specific NewRemoteHost address is accepted and stored (WANIPC2 §2.3.17).
+        steps:
+          - {kind: soap, action: AddAnyPortMapping, args: {<<: *add_args, NewRemoteHost: 198.51.100.2, NewExternalPort: 43130, NewInternalPort: 43130},
+             expect: {status: 200, out.NewReservedPort: "43130"}}
+          - {kind: upnp-lease, match: "^UDP:43130:", wait_seconds: 3,
+             expect: {count: 1, line: {matches: "^UDP:43130:198\\.51\\.100\\.2:"}}}
+        cleanup:
+          - {kind: soap, action: DeletePortMapping, args: {NewRemoteHost: "", NewExternalPort: 43130, NewProtocol: UDP}}
+      - name: wanipc2-2.5.17-may-addanyportmapping-remote-host-name
+        ref: "WANIPC2 §2.5.17"
+        families: [ipv4]
+        builds: [igd2]
+        requires: [remote-host-name, lease-file]
+        description: A NewRemoteHost domain name is accepted and stored as its IPv4 address (WANIPC2 §2.3.17).
+        steps:
+          - {kind: soap, action: AddAnyPortMapping, args: {<<: *add_args, NewRemoteHost: "$remote_host_name", NewExternalPort: 43127, NewInternalPort: 43127},
+             expect: {status: 200, out.NewReservedPort: "43127"}}
+          - {kind: upnp-lease, match: "^UDP:43127:", wait_seconds: 3,
+             expect: {count: 1, line: {matches: "^UDP:43127:198\\.51\\.100\\.2:"}}}
+        cleanup:
+          - {kind: soap, action: DeletePortMapping, args: {NewRemoteHost: "", NewExternalPort: 43127, NewProtocol: UDP}}
       - name: wanipc2-2.5.18-must-606-keeps-mapping
         ref: "WANIPC2 §2.5.18"
         families: ["ipv4"]
@@ -3151,6 +3224,39 @@ sections:
         steps:
           - {kind: soap, service: WANIPv6FirewallControl, action: AddPinhole, args: {<<: *pinhole_args, InternalClient: "", InternalPort: 44008},
              expect: {status: 500, fault: 708}}
+      - name: 6fc1-2.6.3-impl-addpinhole-remote-host-bad
+        ref: "6FC1 §2.6.3"
+        builds: [igd2]
+        families: [ipv6]
+        description: A RemoteHost that is no IPv6 address or name is refused (402).
+        steps:
+          - {kind: soap, service: WANIPv6FirewallControl, action: AddPinhole, args: {<<: *pinhole_args, RemoteHost: "not an address", InternalPort: 44011},
+             capture: {id: out.UniqueID}, expect: {status: 500, fault: 402}}
+        cleanup:
+          - {kind: soap, service: WANIPv6FirewallControl, action: DeletePinhole, args: {UniqueID: $id}}
+      - name: 6fc1-2.6.3-impl-addpinhole-remote-host-ipv4
+        ref: "6FC1 §2.6.3"
+        builds: [igd2]
+        families: [ipv6]
+        description: "An IPv4 RemoteHost is refused (402), as a pinhole is IPv6."
+        steps:
+          - {kind: soap, service: WANIPv6FirewallControl, action: AddPinhole, args: {<<: *pinhole_args, RemoteHost: "198.51.100.1", InternalPort: 44012},
+             capture: {id: out.UniqueID}, expect: {status: 500, fault: 402}}
+        cleanup:
+          - {kind: soap, service: WANIPv6FirewallControl, action: DeletePinhole, args: {UniqueID: $id}}
+      - name: 6fc1-2.6.3-impl-addpinhole-remote-host-name
+        ref: "6FC1 §2.6.3"
+        builds: [igd2]
+        families: [ipv6]
+        requires: [remote-host-name]
+        description: "A domain name RemoteHost is resolved: the same pinhole with its IPv6 address gets the same UniqueID."
+        steps:
+          - {kind: soap, service: WANIPv6FirewallControl, action: AddPinhole, args: {<<: *pinhole_args, RemoteHost: "$remote_host_name", InternalPort: 44013},
+             capture: {id: out.UniqueID}, expect: {status: 200}}
+          - {kind: soap, service: WANIPv6FirewallControl, action: AddPinhole, args: {<<: *pinhole_args, RemoteHost: "2001:db8::2", InternalPort: 44013},
+             expect: {status: 200, out.UniqueID: $id}}
+        cleanup:
+          - {kind: soap, service: WANIPv6FirewallControl, action: DeletePinhole, args: {UniqueID: $id}}
       - name: 6fc1-2.6.3-must-gateway-client
         ref: "6FC1 §2.6.3"
         families: ["ipv6"]

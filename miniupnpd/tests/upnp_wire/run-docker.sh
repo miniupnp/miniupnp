@@ -51,6 +51,10 @@ LAN=upnp-wire-lan-$SLOT
 ROUTER=upnp-wire-router-$SLOT
 RUNNER=upnp-wire-runner-$SLOT
 UUID=$(sed -n 's/^uuid: //p' "$DIR/upnp-wire-cases.yaml")
+# in the router's /etc/hosts, so a RemoteHost name resolves without DNS; the root dot keeps the
+# resolver from adding a local search domain
+# 198.51.100.2: TEST-NET-2 (RFC 5737), the address the remote-host-name cases expect
+REMOTE_HOST_NAME=remote.upnp-wire.test.
 
 cleanup() {
   result=$?
@@ -82,7 +86,7 @@ for build in $BUILDS; do
   flags='' strict=''
   case "$build" in igd2*) flags=--igd2 ;; esac
   case "$build" in *-strict) flags="$flags --strict"; strict=--strict ;; esac
-  E2E_RUNNER_ARGS="--build ${build%-strict} $strict"
+  E2E_RUNNER_ARGS="--build ${build%-strict} $strict --remote-host-name $REMOTE_HOST_NAME"
   E2E_PLATFORM=linux-$build
   RUN_DIR=$RUN_ROOT/$build
   RESULTS_FILE=$RUN_DIR/results.tsv
@@ -91,7 +95,7 @@ for build in $BUILDS; do
   : > "$RESULTS_FILE"
   e2e_build_daemon "$flags"
   "$DOCKER" run -d --name "$ROUTER" --network "$LAN" --ip "$LAN4.1" --ip6 "${LAN6}1" \
-    --cap-add NET_ADMIN --cap-add NET_RAW --env PCP_TEST_ENABLE_UPNP=yes --env "PCP_TEST_UPNP_UUID=$UUID" \
+    --add-host "$REMOTE_HOST_NAME:198.51.100.2" --add-host "$REMOTE_HOST_NAME:2001:db8::2" --cap-add NET_ADMIN --cap-add NET_RAW --env PCP_TEST_ENABLE_UPNP=yes --env "PCP_TEST_UPNP_UUID=$UUID" \
     --volume "$RUN_DIR/state:/var/lib/miniupnpd" --volume "$DAEMON_DIR:/opt/miniupnpd:ro" "$IMAGE" >/dev/null
   e2e_wait_upnp "$ROUTER" "$LAN4.1"
   echo "=== $build ==="
