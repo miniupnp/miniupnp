@@ -76,7 +76,7 @@ def read_status_results(path, platform, corpus_digest):
 
 def read_build_results(path, corpus_digest):
     """The results of every platform in a status-data.json, for a driver whose one run fills several
-    columns (a column per daemon build: linux-igd1, linux-igd2): keyed ('PLATFORM FAMILY', protocol, case)."""
+    columns (a column per daemon build: linux-igd2, linux-igd1, linux-igd1-light): keyed ('PLATFORM FAMILY', protocol, case)."""
     platforms = json.loads(Path(path).read_text())['platforms']
     outcomes = {}
     for platform in platforms:

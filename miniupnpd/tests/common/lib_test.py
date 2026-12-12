@@ -803,12 +803,14 @@ class LeaseSource:
 
     files: their paths when the fixture shares them (--state-file, once for lease_file, once for lease_file6);
     command: prints them when the daemon runs elsewhere, a VM (--state-command);
+    call_dir: or the driver prints them (router_call lease-file), for a runner in a container beside a VM;
     snapshot_dir: where the create and verify phases keep the lease-file snapshots (--snapshot-dir)."""
 
-    def __init__(self, files=None, command=None, snapshot_dir=None):
+    def __init__(self, files=None, command=None, snapshot_dir=None, call_dir=None):
         self.files = [files] if isinstance(files, str) else list(files or [])
         self.command = command
         self.snapshot_dir = snapshot_dir
+        self.call_dir = call_dir
 
     @classmethod
     def from_args(cls, args):
@@ -834,7 +836,9 @@ class LeaseSource:
         return lease_records(self.read_raw())
 
     def raw_lines(self):
-        """The lines as written, from --state-command or the files."""
+        """The lines as written, from --state-command, the driver or the files."""
+        if self.call_dir:
+            return router_call(self.call_dir, "lease-file").splitlines()
         if self.command:
             result = subprocess.run(shlex.split(self.command), capture_output=True, text=True, check=False)
             if result.returncode != 0:
@@ -938,6 +942,23 @@ def lease_ports(case):
 
 STATUS_ORDER = ("PASS", "XFAIL", "FAIL", "SKIP")
 PLATFORM_ORDER = ("linux", "freebsd", "debian-iptables")
+# the runs of a platform in the UPnP suites (linux-igd2 ...), in the order the drivers run them: the
+# --igd2 build as igd2, the default build as igd1-light (only its cases) and igd1, igd2-desc-v1 (the
+# --igd2 build with force_igd_desc_v1=yes), then the same with --strict
+RUN_ORDER = ("igd2", "igd1-light", "igd1", "igd2-desc-v1", "igd2-strict", "igd1-light-strict", "igd1-strict",
+             "igd2-desc-v1-strict")
+
+
+def platform_sort_key(name):
+    """The order of the status columns: the platforms of PLATFORM_ORDER, then the others by name; a
+    platform alone first, then its runs in RUN_ORDER."""
+    for index, platform in enumerate(PLATFORM_ORDER):
+        if name == platform or name.startswith(platform + "-"):
+            base, run = platform, name[len(platform) + 1:]
+            break
+    else:
+        index, (base, _, run) = len(PLATFORM_ORDER), name.partition("-")
+    return index, base, bool(run), RUN_ORDER.index(run) if run in RUN_ORDER else len(RUN_ORDER), run
 
 
 def markdown_cell(value):
@@ -1003,8 +1024,7 @@ def merge_status(data, platform, family, run, results, known, keep_if_skipped=()
 def render_status(title, data, data_path, sections, extra_lines=()):
     """The combined Markdown report of the data. sections: [{title, description, cases}], each case
     with protocol, name, families and description."""
-    platforms = sorted(data["platforms"], key=lambda name: (
-        PLATFORM_ORDER.index(name) if name in PLATFORM_ORDER else len(PLATFORM_ORDER), name))
+    platforms = sorted(data["platforms"], key=platform_sort_key)
     shown = os.path.relpath(data_path, repo_root()) if os.path.abspath(data_path).startswith(repo_root()) else data_path
     lines = [
         f"# {title} Test Status",
@@ -2079,14 +2099,21 @@ def run_cases(cases, run, skip=None, around=None, failures=(AssertionError, OSEr
     return outcomes
 
 
-def run_driver_suite(parser, load, write_report, self_test, select, validate, run, flag=None, empty_case_ok=False):
+def run_driver_suite(parser, load, write_report, self_test, select, validate, run, flag=None, empty_case_ok=False,
+                     runs=None):
     """The main of a runner a driver runs case by case or family by family: parse, read the corpus, then
     the self-test, the report of a driver run, the list of cases or the cases. load(args) is the corpus;
     select(corpus, args) the cases; run(corpus, args, cases) their outcomes; flag(corpus) gives the third
     column of --list-cases. A CorpusError from them is a usage error. empty_case_ok: a runner the driver
-    starts per family runs nothing for a --case of the other family."""
+    starts per family runs nothing for a --case of the other family, or for an opt_in build without a case
+    in that family. runs(corpus): the runs --list-runs
+    prints (upnp_runs), one per line, its fields separated by tabs."""
     args = parser.parse_args()
     corpus = load(args)
+    if runs and args.list_runs:
+        for fields in runs(corpus):
+            print("\t".join(fields))
+        return 0
     if args.self_test:
         self_test(corpus)
         return 0
@@ -2099,7 +2126,9 @@ def run_driver_suite(parser, load, write_report, self_test, select, validate, ru
             print_case_rows(cases, flag(corpus) if flag else None)
             return 0
         validate(corpus)
-        if not cases and not (empty_case_ok and args.case):
+        # an opt_in build may have no case in a family or restart phase the driver runs on its own
+        opt_in = ((corpus.get("builds") or {}).get(getattr(args, "build", None)) or {}).get("opt_in")
+        if not cases and not (empty_case_ok and (args.case or opt_in)):
             raise CorpusError("no matching cases")
         outcomes = run(corpus, args, cases)
     except CorpusError as error:
@@ -3634,7 +3663,7 @@ def run_upnp_lease_step(step, variables, lease):
     pattern = resolve_value(step.get("match", ""), variables)
     deadline = time.monotonic() + step.get("wait_seconds", 0)
     while True:
-        lines = [line for line in (lease.raw_lines() if lease.file or lease.command else []) if line.strip()]
+        lines = [line for line in (lease.raw_lines() if lease.file or lease.command or lease.call_dir else []) if line.strip()]
         matched = [line for line in lines if re.search(pattern, line)]
         values = {"count": len(matched), "lines": matched, "all": len(lines)}
         if matched:
@@ -3671,12 +3700,17 @@ def run_upnp_step(step, variables, lease=NO_LEASE):
     check_upnp_values(values, step.get("expect", {}), variables)
 
 
-# Build variants of a UPnP corpus (igd1, igd2): a case lists its builds as it lists its families
+# Build variants of a UPnP corpus (igd1, igd2, igd1-light, igd2-desc-v1): a case lists its builds as it lists its
+# families. A build with opt_in: true runs only the cases that list it. A build with like: B
+# (igd1-light, igd2-desc-v1: like: igd1) takes B's value in a {igd1, igd2} map.
 
 
 def case_builds(case, builds):
-    """The builds a case runs on (default: every build of the corpus)."""
-    listed = case.get("builds", sorted(builds))
+    """The builds a case runs on (default: every build of the corpus without opt_in:). builds: the corpus's
+    {build: spec} map, or a set of build names."""
+    default = sorted(name for name in builds
+                     if not ((builds.get(name) or {}) if isinstance(builds, dict) else {}).get("opt_in"))
+    listed = case.get("builds", default)
     if not isinstance(listed, list) or not listed:
         raise ValueError(f"{case.get('name', '<unnamed>')}: invalid builds list")
     return listed
@@ -3698,28 +3732,51 @@ def select_build_cases(corpus, args, resolve):
     """resolve(case) of the cases of --build, --family and --case, in corpus order."""
     if args.build not in corpus["builds"]:
         raise CorpusError(f"unknown build {args.build}")
-    builds = set(corpus["builds"])
+    builds = corpus["builds"]
     return select_family_cases(corpus, args, resolve, lambda case: args.build in case_builds(case, builds))
+
+
+def upnp_runs(corpus, strict=False):
+    """The runs of a UPnP corpus, one per build in corpus order, then with strict each again built with
+    --strict (the -strict runs of upnp_wire): [(run, configure options, miniupnpd.conf lines separated by
+    commas, runner arguments, "extra" or "")]. A build's configure: and conf: give its options and lines;
+    an extra: build runs only when a driver is asked for it."""
+    runs = []
+    for suffix in ("", "-strict") if strict else ("",):
+        for build, spec in corpus["builds"].items():
+            configure = " ".join(filter(None, (spec.get("configure", ""), "--strict" if suffix else "")))
+            arguments = f"--build {build}" + (" --strict" if suffix else "")
+            runs.append((build + suffix, configure, spec.get("conf", ""), arguments, "extra" if spec.get("extra") else ""))
+    return runs
 
 
 def print_build_runs(corpus, count):
     """The self-test line of a corpus with builds: its cases, and the family runs of each build."""
-    builds = set(corpus["builds"])
+    builds = corpus["builds"]
     runs = {build: sum(len(case_families(case)) for case in flatten_cases(corpus) if build in case_builds(case, builds))
             for build in sorted(builds)}
     print(f"PASS corpus ({count} cases; family runs: " + ", ".join(f"{b} {n}" for b, n in runs.items()) + ")")
 
 
-def resolve_variant(value, choices, chosen):
+def resolve_variant(value, choices, chosen, like=None):
     """A value with every {choice: value} dict (its keys exactly `choices`) replaced by the chosen value,
-    as resolve_family does for {ipv4, ipv6}."""
+    as resolve_family does for {ipv4, ipv6}. like {choice: other}: such a dict may leave out these
+    choices, which then take the value of the other."""
+    like = like or {}
     if isinstance(value, dict):
-        if value and set(value) == set(choices):
-            return resolve_variant(value[chosen], choices, chosen)
-        return {key: resolve_variant(item, choices, chosen) for key, item in value.items()}
+        if value and set(choices) - set(like) <= set(value) <= set(choices):
+            return resolve_variant(value[chosen if chosen in value else like[chosen]], choices, chosen, like)
+        return {key: resolve_variant(item, choices, chosen, like) for key, item in value.items()}
     if isinstance(value, list):
-        return [resolve_variant(item, choices, chosen) for item in value]
+        return [resolve_variant(item, choices, chosen, like) for item in value]
     return value
+
+
+def resolve_build(value, corpus, build):
+    """resolve_variant over the builds of a UPnP corpus, with their like: fallbacks."""
+    builds = corpus["builds"]
+    like = {name: spec["like"] for name, spec in builds.items() if "like" in (spec or {})}
+    return resolve_variant(value, tuple(builds), build, like)
 
 
 # WAN exposure: what a WAN peer reaches of the daemon's UPnP side (SSDP, HTTP, SOAP)

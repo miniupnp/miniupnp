@@ -1,10 +1,12 @@
 #!/bin/sh
 # The UPnP end-to-end suite on Linux (Docker): the pcp_e2e topology (a LAN with the runner, a router
-# running miniupnpd in UPnP mode with a real WAN, three WAN peers with traffic agents), once per build
-# (igd1: the default build, igd2: --igd2). Each case runs in its own runner container; the results go
-# into status.md (columns linux-igd1, linux-igd2), the raw data and the logs into .tmp/tests/upnp_e2e/.
+# running miniupnpd in UPnP mode with a real WAN, three WAN peers with traffic agents), once per build of
+# the corpus: igd2 (the --igd2 build) and igd1-light (the default build, only the cases where IGDv1
+# differs from IGDv2); igd1 (the default build, every case) and igd2-desc-v1 (--igd2 with
+# force_igd_desc_v1=yes) on request. The cases of a family run in one runner container; the results go into status.md (a part per
+# run, e.g. linux-igd2), the raw data and the logs into .tmp/tests/upnp_e2e/.
 #
-#   run-docker.sh [--case NAME]...        UPNP_E2E_BUILDS="igd1 igd2" (default) selects the builds
+#   run-docker.sh [--case NAME]...   UPNP_E2E_BUILDS="igd2 igd1" selects the runs (default igd2 igd1-light)
 #
 # The fixture is common/compose.yaml. UPNP_E2E_SLOT=N picks a slot of e2e_address_plan; by default the
 # first free one, so it runs beside the other suites.
@@ -15,7 +17,6 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../../.." && pwd)
 DIR=$ROOT/miniupnpd/tests/upnp_e2e
 DOCKER=${DOCKER:-docker}
 KEEP=${UPNP_E2E_KEEP:-0}
-BUILDS=${UPNP_E2E_BUILDS:-igd1 igd2}
 DATA_DIR=$ROOT/.tmp/tests/upnp_e2e
 STATUS_FILE=${UPNP_E2E_STATUS_FILE:-$DIR/status.md}
 E2E_STATUS_DATA_FILE=${UPNP_E2E_STATUS_DATA_FILE:-$DATA_DIR/status-data.json}
@@ -24,6 +25,8 @@ STATUS=0
 EXECUTED=0
 
 . "$ROOT/miniupnpd/tests/common/e2e_lib.sh"
+upnp_list_runs "$DIR/run_upnp_e2e_cases.py"
+BUILDS=${UPNP_E2E_BUILDS:-$(upnp_default_builds)}
 e2e_timestamp_output "$@"
 e2e_parse_args "$@"
 e2e_self_test
@@ -75,15 +78,16 @@ restart_daemon() {
 }
 
 run_build() {
-  E2E_RUNNER_ARGS="--build $build"
+  upnp_run "$build"
+  E2E_RUNNER_ARGS=$UPNP_RUN_ARGS
   E2E_PLATFORM=linux-$build
   RUN_DIR=$RUN_ROOT/$build
   RESULTS_FILE=$RUN_DIR/results.tsv
   mkdir -p "$RUN_DIR"
   : > "$RESULTS_FILE"
-  flags=
-  [ "$build" = igd2 ] && flags=--igd2
-  e2e_build_daemon "$flags"
+  e2e_build_daemon "$UPNP_RUN_CONFIGURE"
+  PCP_TEST_EXTRA_CONF=$UPNP_RUN_CONF
+  export PCP_TEST_EXTRA_CONF
   e2e_compose up --detach --quiet-pull >/dev/null
   e2e_wait_agent "$ALLOW"
   e2e_wait_upnp "$ROUTER" "$LAN4.1"
