@@ -2,6 +2,7 @@ $Id: Changelog.txt,v 1.535 2025/04/26 13:07:53 nanard Exp $
 
 2026/12/12:
   stop the PCP and NAT-PMP port search from checking every port
+  add log_level and --log-level and MINIUPNPD_LOG_LEVEL
 
 2026/12/10:
   remove use of arc4random_uniform() which is not available with musl
