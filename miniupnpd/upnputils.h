@@ -67,6 +67,17 @@ int proto_atoi(const char * protocol);
  */
 const char * proto_itoa(int proto);
 
+/*!
+ * check a host name (RFC 1123 2.1): one or more labels of letters, digits
+ * and hyphens, no hyphen first or last in a label, a last label that starts
+ * with a letter, at most 253
+ * characters without the root dot. The last label rule keeps "1234" and
+ * "1.2.3", which getaddrinfo() reads as IPv4 addresses, out.
+ * \param[in] name the name to check
+ * \return 1 if name is a host name, 0 if not
+ */
+int is_hostname(const char * name);
+
 /**
  * define portability macros
  */
