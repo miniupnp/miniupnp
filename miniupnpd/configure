@@ -36,6 +36,8 @@ TESTS=1
 for argv; do
 case "$argv" in
 	--enable-udplite) ENABLE_UDPLITE=1 ;;
+	--all-features) IPV6=1 IGD2=1 STRICT=1 LEASEFILE=1 VENDORCFG=1 PCP_PEER=1
+		PORTINUSE=1 REGEX=1 HTTPS=1 ENABLE_UDPLITE=1 GETIFADDRS=1 ;;
 	--disable-tests) TESTS=0 ;;
 	--ipv6) IPV6=1 ;;
 	--igd2) IGD2=1 ;;
@@ -93,6 +95,9 @@ case "$argv" in
 		echo " --https-key=/path     Path to the HTTPS private key (default to ${HTTPS_KEYFILE})"
 		echo " --uda-version=x.x     Set advertised UPnP version (default to ${UPNP_VERSION_MAJOR}.${UPNP_VERSION_MINOR})"
 		echo " --enable-udplite      Enable UDPLITE (RFC 3828) support"
+		echo " --all-features        Enable --ipv6 --igd2 --strict --leasefile --vendorcfg"
+		echo "                       --pcp-peer --portinuse --regex --https --enable-udplite"
+		echo "                       --getifaddrs, for build coverage"
 		echo " --disable-pppconn     Disable WANPPPConnection"
 		echo " --firewall=<name>     Force firewall type (nftables, iptables, pf, ipf, ipfw)"
 		echo " --libpfctl            Use libpfctl"
