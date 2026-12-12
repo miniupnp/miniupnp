@@ -543,6 +543,7 @@ get_permitted_ext_ports(uint32_t * allowed,
 
 	/* build allowed external ports array */
 	memset(allowed, 0xff, 65536 / 8);	/* everything allowed by default */
+	allowed[0] &= ~(uint32_t)1;	/* except port 0 */
 
 	for (i = n_perms - 1; i >= 0; i--)
 	{
@@ -567,9 +568,9 @@ get_permitted_ext_ports(uint32_t * allowed,
 				{
 					/* one bit at once */
 					if (permary[i].type == UPNPPERM_ALLOW)
-						allowed[j / 32] |= (1 << (j % 32));
+						allowed[j / 32] |= (1U << (j % 32));
 					else
-						allowed[j / 32] &= ~(1 << (j % 32));
+						allowed[j / 32] &= ~(1U << (j % 32));
 					j++;
 				}
 				while ((j % 32) != 0 && (j <= (int)permary[i].eport_max));
@@ -577,12 +578,21 @@ get_permitted_ext_ports(uint32_t * allowed,
 		}
 	}
 	if (regex_rule)
-		return -1;
-	/* bit 0 is port 0, which is never allowed */
-	if (allowed[0] & ~(uint32_t)1U)
-		return 1;
-	for (j = 1; j < 65536 / 32; j++)
-		if (allowed[j])
-			return 1;
-	return 0;
+		return -1;	/* a regex applies */
+	/* count the number of allowed ports (maximum 65535) */
+	i = 0;
+	for (j = 0; j < 65536 / 32; j++) {
+		uint32_t n = allowed[j];
+		if (n == 0) continue;
+#if defined(__GNUC__) || defined(__clang__)
+		i += (int)__builtin_popcount(n);
+#else
+		n = ((n & 0xaaaaaaaa) >> 1) + (n & 0x55555555);
+		n = ((n & 0xcccccccc) >> 2) + (n & 0x33333333);
+		n = ((n & 0xf0f0f0f0) >> 4) + (n & 0x0f0f0f0f);
+		n = ((n & 0xff00ff00) >> 8) + (n & 0x00ff00ff);
+		i += ((n & 0xffff0000) >> 16) + (n & 0x0000ffff);
+#endif
+	}
+	return i;
 }

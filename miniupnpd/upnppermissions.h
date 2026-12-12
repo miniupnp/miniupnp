@@ -18,38 +18,55 @@
 #include <regex.h>
 #endif
 
-/* UPnP permission rule samples:
- * allow 1024-65535 192.168.3.0/24 1024-65535
- * deny 0-65535 192.168.1.125/32 0-65535 */
+/*! \file upnppermissions.h
+ * \brief permissions for allowed or forbidden port mappings
+ *
+ * UPnP permission rule samples:
+ * - allow 1024-65535 192.168.3.0/24 1024-65535
+ * - deny 0-65535 192.168.1.125/32 0-65535 */
+
+/*! \brief permission item */
 struct upnpperm {
 	enum {UPNPPERM_ALLOW=1, UPNPPERM_DENY=2 } type;
-				/* is it an allow or deny permission rule ? */
-	u_short eport_min, eport_max;	/* external port range */
-	struct in_addr address, mask;	/* ip/mask */
-	u_short iport_min, iport_max;	/* internal port range */
-	char * re;
+				/*!< is it an allow or deny permission rule ? */
+	u_short eport_min, eport_max;	/*!< external port range */
+	struct in_addr address, mask;	/*!< ip/mask */
+	u_short iport_min, iport_max;	/*!< internal port range */
+	char * re;	/*!< optional regex */
 #ifdef ENABLE_REGEX
-	regex_t regex;	/* matching regex */
+	regex_t regex;	/*! matching regex */
 #endif
 };
 
-/* read_permission_line()
- * returns: 0 line read okay
- *          -1 error reading line
+/*! \brief parse a permission line
  *
- * line sample :
- *  allow 1024-65535 192.168.3.0/24 1024-65535
- *  allow 22 192.168.4.33/32 22
- *  deny 0-65535 0.0.0.0/0 0-65535 */
+ * line samples :
+ * - allow 1024-65535 192.168.3.0/24 1024-65535
+ * - allow 22 192.168.4.33/32 22
+ * - deny 0-65535 0.0.0.0/0 0-65535
+ *
+ * \param[out] perm
+ * \param[in] p
+ * \return 0 : line read okay, -1 : error reading line */
 int
 read_permission_line(struct upnpperm * perm,
                      const char * p);
 
+/*! \brief free memory
+ *
+ * for instance, free all memory reserved for the regex
+ * \param[in,out] perm */
 void
 free_permission_line(struct upnpperm * perm);
 
-/* check_upnp_rule_against_permissions()
- * returns: 0 if the upnp rule should be rejected,
+/*! \brief check a port mapping against the permissions
+ * \param[in] permary array of permissions
+ * \param[in] n_perms array size
+ * \param[in] eport port mapping external port
+ * \param[in] address port mapping internal address
+ * \param[in] iport port mapping internal port
+ * \param[in] desc port mapping description
+ * \return 0 if the upnp rule should be rejected,
  *          1 if it could be accepted */
 int
 check_upnp_rule_against_permissions(const struct upnpperm * permary,
@@ -57,11 +74,16 @@ check_upnp_rule_against_permissions(const struct upnpperm * permary,
                                     u_short eport, struct in_addr address,
                                     u_short iport, const char * desc);
 
-/**
- * Build an array of all allowed external ports (for the address and internal port)
- * returns 1 if at least one external port is allowed, 0 if none is, or -1
+/*! \brief Build an array of all allowed external ports (for the address and internal port)
+ *
  * when a rule with a description regex applies: the array ignores the regex,
  * so it is not exact and check_upnp_rule_against_permissions() decides
+ * \param[out] allowed an array of 2048 32 bits unsigned ints = 65536 bits
+ * \param[in] permary the array of permissions
+ * \param[in] n_perms array size
+ * \param[in] addr internal address
+ * \param[in] iport internal port
+ * \return -1 if a regex should apply or the number of allowed external ports
  */
 int
 get_permitted_ext_ports(uint32_t * allowed,
