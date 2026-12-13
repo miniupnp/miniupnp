@@ -2,7 +2,7 @@
 /* vim: tabstop=4 shiftwidth=4 noexpandtab
  * MiniUPnP project
  * http://miniupnp.free.fr/ or https://miniupnp.tuxfamily.org/
- * (c) 2020-2025 Thomas Bernard
+ * (c) 2020-2026 Thomas Bernard
  * (c) 2018 Pali Rohár
  * This software is subject to the conditions detailed
  * in the LICENCE file provided within the distribution */
@@ -31,6 +31,7 @@
 #include "config.h"
 #include "upnputils.h"
 #include "upnpstun.h"
+#include "minirandom.h"
 
 #if defined(USE_NETFILTER)
 #include "netfilter/iptcrdr.h"
@@ -46,7 +47,7 @@ static void generate_transaction_id(unsigned char transaction_id[12])
 	size_t i;
 
 	for (i = 0; i < 12; i++)
-		transaction_id[i] = random() & 255;
+		transaction_id[i] = random_uniform(256);
 }
 
 /*! \brief Create and fill STUN Binding Request

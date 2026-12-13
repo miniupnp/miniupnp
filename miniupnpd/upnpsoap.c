@@ -34,6 +34,7 @@
 #include "getconnstatus.h"
 #include "upnpurns.h"
 #include "upnputils.h"
+#include "minirandom.h"
 
 /* Make *r_host an IPv4 address: the wildcard (NULL, empty or "*") and an
  * IPv4 address stay as they are, a host name is resolved into buf and
@@ -796,7 +797,7 @@ AddAnyPortMapping(struct upnphttp * h, const char * action, const char * ns)
 
 	eport = (0 == strcmp(ext_port, "*")) ? 0 : (unsigned short)atoi(ext_port);
 	if (eport == 0) {
-		eport = 1024 + ((random() & 0x7ffffffL) % (65536-1024));
+		eport = 1024 + random_uniform(65536-1024);
 	}
 	iport = (unsigned short)atoi(int_port);
 	if(iport == 0 || (!is_numeric(ext_port) && 0 != strcmp(ext_port, "*"))) {

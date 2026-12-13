@@ -16,8 +16,12 @@ while [ -z "$PORT" ]; do
 done
 echo "port=$PORT pid=$SERVERPID"
 RET=0
+BASEURL="http://127.0.0.1:${PORT}"
+if grep -q -e "^#define RANDOMIZE_URLS" config.h ; then
+  BASEURL="${BASEURL}/random"
+fi
 
-if curl --fail-with-body -vs "http://127.0.0.1:${PORT}/rootDesc.xml" ; then
+if curl --fail-with-body -vs "${BASEURL}/rootDesc.xml" ; then
   echo
   echo "GET ok"
 else
@@ -29,7 +33,7 @@ fi
 if dd bs=1024 count=1024 if=/dev/random | curl -vs --fail-with-body \
  --data-binary @- \
  -H 'SoapAction: "Action#Test"' \
- "http://127.0.0.1:${PORT}/soap" ; then
+ "${BASEURL}/soap" ; then
   echo
   echo "POST ok"
 else
@@ -42,7 +46,7 @@ fi
 http_code=`curl -s -o /dev/null -w "%{http_code}" \
  -d xxx \
  -H "SoapAction: \"$(dd bs=1024 count=60 if=/dev/random | base64 | tr -d '\n')\"" \
- "http://127.0.0.1:${PORT}/soap" `
+ "${BASEURL}/soap" `
 
 echo "http_code=$http_code"
 if [ "$http_code" = "400" ] ; then

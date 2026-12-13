@@ -28,6 +28,7 @@
 #include "upnputils.h"
 #include "portinuse.h"
 #include "asyncsendto.h"
+#include "minirandom.h"
 
 #ifdef ENABLE_NATPMP
 
@@ -358,7 +359,7 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 					 * then it should set the Suggested External Port to zero,
 					 * which indicates to the gateway that it should allocate
 					 * a high-numbered port of its choosing. */
-					eport = 49152 + (random() & 16383);
+					eport = 49152 + random_uniform(16384);
 				}
 				n_allowed = get_permitted_ext_ports(allowed_eports, upnppermlist, num_upnpperm,
 				                                    senderaddr->sin_addr.s_addr, iport);

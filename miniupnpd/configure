@@ -19,7 +19,7 @@ UPNP_VERSION_MINOR=1
 # PKG_CONFIG, NO_BACKGROUND_NO_PIDFILE, DYNAMIC_OS_VERSION
 # OS_NAME, OS_VERSION, OS_MACHINE, V6SOCKETS_ARE_V6ONLY
 # USE_LIBPFCTL, HTTPS, HTTPS_CERTFILE, HTTPS_KEYFILE
-# ENABLE_UDPLITE
+# ENABLE_UDPLITE, CC
 
 if [ -z "$DYNAMIC_OS_VERSION" ] ; then
   DYNAMIC_OS_VERSION=1
@@ -180,6 +180,29 @@ pkg_detect ()
 		pkg_config_write LDFLAGS --libs-only-L --libs-only-other ${libs}
 		pkg_config_write LDLIBS --libs-only-l ${libs}
 	} >> "${CONFIG_MK}"
+}
+
+if [ -z "$CC" ] ; then
+	CC=gcc
+fi
+
+# sets a variable to 0 or 1 depending on function availability.
+# example :
+# check_have_function "my_function(arg)" HAVE_MY_FUNCTION
+check_have_function ()
+{
+	tmpsrc=`mktemp tmp.src.XXXXXXXXXX.c`
+	cat > $tmpsrc <<EOF
+#include <stdlib.h>
+#include <unistd.h>
+int main(void) { $1; return 0; }
+EOF
+	if $CC $tmpsrc -o ${tmpsrc}.bin 2> /dev/null ; then
+		eval "$2=1"
+	else
+		eval "$2=0"
+	fi
+	rm -f $tmpsrc ${tmpsrc}.bin
 }
 
 MINIUPNPD_DATE=`date +"%Y%m%d"`
@@ -740,6 +763,16 @@ if [ "$MAKEFILE" = "Makefile.bsd" ] || [ "$OS_NAME" = "Darwin" ] ; then
 fi
 if [ "$MAKEFILE" ] ; then
 	cp "${BASEDIR}/${MAKEFILE}" Makefile && echo "${BASEDIR}/${MAKEFILE} -> Makefile"
+fi
+
+check_have_function "arc4random_uniform(1)" HAVE_ARC4RANDOM_UNIFORM
+if [ "$HAVE_ARC4RANDOM_UNIFORM" = "0" ] ; then
+	check_have_function "getentropy(NULL, 2)" HAVE_GETENTROPY
+else
+	echo "#define HAVE_ARC4RANDOM_UNIFORM" >> ${CONFIGFILE}
+fi
+if [ "$HAVE_GETENTROPY" = "1" ] ; then
+	echo "#define HAVE_GETENTROPY" >> ${CONFIGFILE}
 fi
 
 # discover systemd

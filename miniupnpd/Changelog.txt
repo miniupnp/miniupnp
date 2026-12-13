@@ -1,5 +1,8 @@
 $Id: Changelog.txt,v 1.535 2025/04/26 13:07:53 nanard Exp $
 
+2026/12/18:
+  use arc4random_uniform() if available
+
 VERSION 2.3.14 : released on 2026/12/17
 
 2026/12/17:

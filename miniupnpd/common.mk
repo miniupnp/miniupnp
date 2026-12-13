@@ -18,7 +18,7 @@ testasyncsendto:	testasyncsendto.o asyncsendto.o upnputils.o \
 	getroute.o
 
 testminissdp:	testminissdp.o minissdp.o upnputils.o upnpglobalvars.o \
-	asyncsendto.o getroute.o
+	asyncsendto.o getroute.o minirandom.o
 
 testifacewatcher:	testifacewatcher.o ifacewatcher.o
 

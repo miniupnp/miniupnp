@@ -157,14 +157,14 @@ newSubscriber(const char * eventurl, const char * callback, int callbacklen)
 			/* make a dummy uuid */
 			strncpy(tmp->uuid, uuidvalue_igd, sizeof(tmp->uuid));
 			tmp->uuid[sizeof(tmp->uuid)-1] = '\0';
-			snprintf(tmp->uuid+sizeof(tmp->uuid)-5, 5, "%04lx", random() & 0xffff);
+			snprintf(tmp->uuid+sizeof(tmp->uuid)-5, 5, "%04lx", random_uniform(65536));
 		}
 	}
 #else
 	/* make a dummy uuid */
 	strncpy(tmp->uuid, uuidvalue_igd, sizeof(tmp->uuid));
 	tmp->uuid[sizeof(tmp->uuid)-1] = '\0';
-	snprintf(tmp->uuid+sizeof(tmp->uuid)-5, 5, "%04lx", random() & 0xffff);
+	snprintf(tmp->uuid+sizeof(tmp->uuid)-5, 5, "%04lx", random_uniform(65536));
 #endif
 	return tmp;
 }

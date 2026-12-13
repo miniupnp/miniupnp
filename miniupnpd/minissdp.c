@@ -39,6 +39,7 @@
 #include "asyncsendto.h"
 #include "codelength.h"
 #include "macros.h"
+#include "minirandom.h"
 
 #ifndef MIN
 #define MIN(x,y) (((x)<(y))?(x):(y))
@@ -1290,7 +1291,7 @@ ProcessSSDPData(int s, const char *bufr, int n,
 #endif
 					syslog(LOG_INFO, "Single search found");
 #ifdef DELAY_MSEARCH_RESPONSE
-					delay = random() / (1 + RAND_MAX / (1000 * mx_value));
+					delay = random_uniform(1000 * mx_value);
 #ifdef DEBUG
 					syslog(LOG_DEBUG, "mx=%dsec delay=%ums", mx_value, delay);
 #endif
@@ -1371,7 +1372,7 @@ ProcessSSDPData(int s, const char *bufr, int n,
 			if(l==st_len)
 			{
 #ifdef DELAY_MSEARCH_RESPONSE
-				delay = random() / (1 + RAND_MAX / (1000 * mx_value));
+				delay = random_uniform(1000 * mx_value);
 #endif
 				if(0 == memcmp(st, uuidvalue_igd, l))
 				{

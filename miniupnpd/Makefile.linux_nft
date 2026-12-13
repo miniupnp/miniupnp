@@ -128,7 +128,7 @@ testportinuse:	testportinuse.o portinuse.o getifaddr.o \
 	nftnlrdr.o nftnlrdr_misc.o
 
 teststun: teststun.o upnpstun.o \
-	upnputils.o getroute.o \
+	upnputils.o getroute.o minirandom.o \
 	nftnlrdr.o nftnlrdr_misc.o
 
 config.mk config.h:	$(SRCDIR)/configure $(SRCDIR)/VERSION

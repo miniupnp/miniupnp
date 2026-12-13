@@ -15,6 +15,7 @@
 #include "upnphttp.h"
 #include "upnputils.h"
 #include "miniupnpdtypes.h"
+#include "upnpglobalvars.h"
 #ifdef DYNAMIC_OS_VERSION
 #include "getosversion.h"
 #endif
@@ -23,6 +24,9 @@ char * os_version = NULL;
 int runtime_flags = 0;
 time_t startup_time;
 struct lan_addr_list lan_addrs;
+#ifdef RANDOMIZE_URLS
+char random_url[RANDOM_URL_MAX_LEN] = "random";
+#endif /* RANDOMIZE_URLS */
 
 char *
 genRootDesc(int * len, int force_igd1)
