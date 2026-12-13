@@ -38,7 +38,6 @@ CFLAGS += -Wall
 CFLAGS += -Wextra -Wstrict-prototypes -Wdeclaration-after-statement
 #CFLAGS += -Wno-missing-field-initializers
 LDFLAGS += -Wl,-z,now -Wl,-z,relro -pie
-CC ?= gcc
 RM = rm -f
 INSTALL = install
 STRIP ?= strip
