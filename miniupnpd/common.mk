@@ -29,6 +29,14 @@ testminirandom:	testminirandom.o minirandom.o
 
 miniupnpdctl:	miniupnpdctl.o
 
+clean:
+	$(RM) $(ALLOBJS)
+	$(RM) -r $(DEPDIR)
+	$(RM) $(EXECUTABLES)
+	$(RM) validateupnppermissions validategetifaddr validatessdppktgen
+	$(RM) validateversion validateupnphttp
+	$(RM) -r dox/
+
 dox:	$(SRCDIR)/miniupnpd.doxyconf
 	(cat $< ; echo "INPUT=$(SRCDIR)" ) | $(DOXYGEN) -
 
