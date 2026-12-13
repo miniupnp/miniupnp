@@ -756,6 +756,9 @@ static int CreatePCPPeer_NAT(pcp_info_t *pcp_msg_info)
 			struct sockaddr_in6* ret_ext6 = (struct sockaddr_in6*)&ret_extip;
 			uint16_t ret_eport = ntohs(ret_ext6->sin6_port);
 			eport = ret_eport;
+#ifdef ENABLE_IPV6
+			ext_if = ext_if_name6;
+#endif
 		} else {
 			return PCP_ERR_CANNOT_PROVIDE_EXTERNAL;
 		}
@@ -765,11 +768,6 @@ static int CreatePCPPeer_NAT(pcp_info_t *pcp_msg_info)
 		eport = pcp_msg_info->int_port;
 	}
 
-#ifdef ENABLE_IPV6
-	if (ret_extip.ss_family == AF_INET6) {
-		ext_if = ext_if_name6;
-	}
-#endif
 #ifdef PCP_FLOWP
 	if (pcp_msg_info->flowp_present && pcp_msg_info->dscp_up) {
 		if (add_peer_dscp_rule2(ext_if, peerip_s,
