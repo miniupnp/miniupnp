@@ -1,7 +1,7 @@
 # (c) 2020-2026 Thomas BERNARD
 
 check:	validateupnppermissions validategetifaddr validategetifstats validatessdppktgen \
-	validateupnphttp \
+	validateupnphttp validateminirandom \
 	validateversion
 
 validateversion:	miniupnpd $(SRCDIR)/VERSION
@@ -14,5 +14,9 @@ validate%:	$(SRCDIR)/test%.sh test%
 	touch $@
 
 validatessdppktgen:	testssdppktgen
+	./$<
+	touch $@
+
+validateminirandom:	testminirandom
 	./$<
 	touch $@

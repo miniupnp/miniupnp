@@ -25,6 +25,8 @@ testifacewatcher:	testifacewatcher.o ifacewatcher.o
 testupnphttp:	testupnphttp.o upnphttp.o upnputils.o getroute.o \
 	getosversion.o
 
+testminirandom:	testminirandom.o minirandom.o
+
 miniupnpdctl:	miniupnpdctl.o
 
 dox:	$(SRCDIR)/miniupnpd.doxyconf
