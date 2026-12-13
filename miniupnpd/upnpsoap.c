@@ -2049,8 +2049,14 @@ AddPinhole(struct upnphttp * h, const char * action, const char * ns)
 	 * - InternalClient value equals to the control point's IP address.
 	 * It is REQUIRED that InternalClient cannot be one of IPv6
 	 * addresses used by the gateway. */
-	if(!int_ip || int_ip[0] == '\0' || 0 == strcmp(int_ip, "*"))
+	if(!int_ip || int_ip[0] == '\0'
+#ifndef UPNP_STRICT
+	   || 0 == strcmp(int_ip, "*")
+#endif
+	  )
 	{
+		/* The source IP address cannot be wild-carded (InternalClient
+		 * equals to an empty string). */
 		SoapError(h, UPNP_ERR_708_WILDCARD_NOT_PERMITTED_IN_SRC_IP);
 		goto clear_and_exit;
 	}
@@ -2062,12 +2068,25 @@ AddPinhole(struct upnphttp * h, const char * action, const char * ns)
 			rem_host++;
 	}
 	/* rem_host should be converted to literal ipv6 : */
-	if(rem_host && (rem_host[0] != '\0') && (rem_host[0] != '*'))
+	if(rem_host && (rem_host[0] != '\0')
+#ifndef UPNP_STRICT
+	   && (rem_host[0] != '*')
+#endif
+	  )
 	{
 		struct addrinfo *ai, *p;
 		struct addrinfo hints;
 		int err;
 		struct in6_addr addr6;
+		/* WANIPv6FirewallControl v1 Service
+		 * 2.6.3.1 AddPinHole Arguments
+		 * both RemoteHost and InternalClient types are A_ARG_TYPE_IPv6Address
+		 * 2.4.5 A_ARG_TYPE_IPv6Address
+		 * This variable is of type string and represents the source or
+		 * the destination of inbound IPv6 packets. This variable can be
+		 * defined as either literal presentation of IPv6 address as defined
+		 * in [RFC 4291], as domain name defined in [RFC 3986] or as
+		 * a wildcard (an empty string). */
 		if(inet_pton(AF_INET6, rem_host, &addr6) != 1 && !is_hostname(rem_host))
 		{
 			SoapError(h, UPNP_ERR_402_INVALID_ARGS);
