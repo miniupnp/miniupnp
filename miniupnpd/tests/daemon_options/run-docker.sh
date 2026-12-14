@@ -143,6 +143,7 @@ router_call() {
     wan-reserved)
       "$DOCKER" exec "$ROUTER" sh -c "ip address add 198.51.100.1/24 dev wan0 && ip address del $WAN4.1/24 dev wan0 && kill -USR1 1" &&
         sleep 1 && echo changed ;;
+    sigusr1) "$DOCKER" exec "$ROUTER" sh -c "kill -USR1 1" && sleep 1 && echo signalled ;;
     *) echo "unknown router command: $1" ;;
   esac
 }

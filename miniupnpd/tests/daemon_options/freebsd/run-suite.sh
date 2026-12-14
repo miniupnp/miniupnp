@@ -163,6 +163,7 @@ router_call() {
 			pfctl -a miniupnpd -F all >/dev/null 2>&1
 			echo flushed ;;
 		wan-reserved) echo changed ;;	# the WAN of this fixture is reserved already
+		sigusr1) pkill -USR1 -x miniupnpd && sleep 1 && echo signalled ;;
 		wan-probe:*) bsd_exec wan python3 -c "
 import urllib.request
 try:

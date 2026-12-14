@@ -1136,6 +1136,27 @@ sections:
     expect:
       kind: steps
 
+  - name: epoch-back-to-0-after-sigusr1
+    description: After SIGUSR1 (a public address change) the epoch starts at 0 again (RFC 6887 8.5).
+    protocol: daemon
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - system_uptime=yes
+    request:
+      kind: option_steps
+      steps:
+      - sleep: 5
+      - router:
+          command: sigusr1
+          contains:
+          - signalled
+      - natpmp_address:
+          epoch_below: 5
+    expect:
+      kind: steps
+
   - name: clean-ruleset-removes-idle
     protocol: daemon
     families:

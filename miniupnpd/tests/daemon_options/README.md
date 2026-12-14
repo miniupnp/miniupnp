@@ -81,9 +81,9 @@ engine: `run_case`), plus:
 - request kind `option_steps`: a list of steps (`natpmp_address`, `natpmp_map`, `pcp_map`,
   `upnp_add`, `upnp_get`, `http_get`, `soap`, `router`, `sleep`, `ssdp`), with `expect: {kind: steps}`.
   A `router` step asks the driver for `ruleset`, `log`, `cat:PATH`, `restart`, `firewall-flush`,
-  `wan-probe:PORT` or `wan-reserved`; on FreeBSD also `ruleset:ANCHOR`, the rules of one pf anchor. `firewall-flush` removes the rules behind the daemon's back, as
+  `wan-probe:PORT`, `wan-reserved` or `sigusr1`; on FreeBSD also `ruleset:ANCHOR`, the rules of one pf anchor. `firewall-flush` removes the rules behind the daemon's back, as
   a reload does. `wan-reserved` gives the WAN a reserved address and sends the daemon SIGUSR1 (the
-  FreeBSD fixture's WAN is reserved already). `wan-probe:PORT` fetches `http://WAN:PORT/` from the
+  FreeBSD fixture's WAN is reserved already). `sigusr1` sends the daemon SIGUSR1 alone. `wan-probe:PORT` fetches `http://WAN:PORT/` from the
   WAN host.
   With `expect: {kind: daemon_exits}` the daemon must refuse to start; a `router` log step checks why.
 - `@WAN4@`, `@LAN4@`, `@LAN6@` in a config line are the addresses of the slot; `key=@OFF@` leaves the
