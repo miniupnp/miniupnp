@@ -37,6 +37,7 @@
 #include "upnpglobalvars.h"
 #include "upnpdescgen.h"
 #include "upnputils.h"
+#include "minirandom.h"
 
 #ifdef ENABLE_EVENTS
 /*enum subscriber_service_enum {
@@ -157,14 +158,14 @@ newSubscriber(const char * eventurl, const char * callback, int callbacklen)
 			/* make a dummy uuid */
 			strncpy(tmp->uuid, uuidvalue_igd, sizeof(tmp->uuid));
 			tmp->uuid[sizeof(tmp->uuid)-1] = '\0';
-			snprintf(tmp->uuid+sizeof(tmp->uuid)-5, 5, "%04lx", random_uniform(65536));
+			snprintf(tmp->uuid+sizeof(tmp->uuid)-5, 5, "%04x", random_uniform(65536));
 		}
 	}
 #else
 	/* make a dummy uuid */
 	strncpy(tmp->uuid, uuidvalue_igd, sizeof(tmp->uuid));
 	tmp->uuid[sizeof(tmp->uuid)-1] = '\0';
-	snprintf(tmp->uuid+sizeof(tmp->uuid)-5, 5, "%04lx", random_uniform(65536));
+	snprintf(tmp->uuid+sizeof(tmp->uuid)-5, 5, "%04x", random_uniform(65536));
 #endif
 	return tmp;
 }
