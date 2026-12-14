@@ -304,11 +304,11 @@ lease_file6_remove(const char * int_client, unsigned short int_port, int proto, 
 	fdt = fdopen(tmp, "a");
 
 	buf[sizeof(buf)-1] = 0;
-	while( fgets(buf, sizeof(buf)-1, fd) != NULL) {
+	while( fgets(buf, sizeof(buf), fd) != NULL) {
 		buf_size = strlen(buf);
 
 		if (uid > 0) {
-			strncpy(buf2, buf, buf_size);
+			memcpy(buf2, buf, buf_size + 1);
 			// Internal Host
 			p = strchr(buf2, ';');
 			*(p++) = '\0';
@@ -345,7 +345,6 @@ lease_file6_remove(const char * int_client, unsigned short int_port, int proto, 
 	}
 
 	return 0;
-
 }
 
 int lease_file6_expire(void)
