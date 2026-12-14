@@ -760,6 +760,7 @@ if [ "$MAKEFILE" = "Makefile.bsd" ] || [ "$OS_NAME" = "Darwin" ] ; then
 	echo "ARCH = ${OS_MACHINE}" >> bsdmake.inc
 	echo "FWNAME = $FW" >> bsdmake.inc
 	echo "SRCDIR = ${BASEDIR}" >> bsdmake.inc
+	echo "CC = ${CC}" >> bsdmake.inc
 	echo "CPPFLAGS += -I." >> bsdmake.inc
 	if [ "$USE_LIBPFCTL" = "1" ] ; then
 		echo "CPPFLAGS += -I/usr/local/include/" >> bsdmake.inc

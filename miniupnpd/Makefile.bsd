@@ -23,7 +23,6 @@ CFLAGS += -Wstrict-prototypes
 #CFLAGS += -Wdeclaration-after-statement
 #CFLAGS += -Wno-missing-field-initializers
 CFLAGS += -fno-common
-CC ?= gcc
 RM = rm -f
 MV = mv
 INSTALL = install
