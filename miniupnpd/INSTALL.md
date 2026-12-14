@@ -10,23 +10,34 @@ GitHub: https://github.com/miniupnp/miniupnp
 
 ## Introduction
 
-If you find some outdated information in this documentation, please fix
-or report the issue on https://github.com/miniupnp/miniupnp or the web
-forum https://miniupnp.tuxfamily.org/
+If you find outdated information in this documentation, fix it or report it:
+
+- on GitHub: https://github.com/miniupnp/miniupnp
+- on the web forum: https://miniupnp.tuxfamily.org
+
+### Firewall backends
+
+miniupnpd adds and removes port mappings in the system firewall. Each firewall
+has its own interface and tools, so miniupnpd has separate code for each one
+(`netfilter_nft/`, `netfilter/`, `pf/`, `ipf/`, `ipfw/`). A build includes only
+one backend. `./configure` selects it from the operating system. To select
+another one, use `--firewall=<name>`.
+
+| Backend | Systems | Section |
+|---------|---------|---------|
+| Linux/[nftables](https://netfilter.org/projects/nftables/) | Most Linux distributions | [Linux/netfilter nftables](#linuxnetfilter-nftables) |
+| Linux/[iptables](https://netfilter.org/projects/iptables/) (legacy) | [FreshTomato](https://github.com/FreshTomato-Project/freshtomato-arm/blob/arm-master/release/src-rt-6.x.4708/router/Makefile), [AstLinux](https://github.com/astlinux-project/astlinux/blob/master/package/miniupnpd/miniupnpd.mk) | [Linux/netfilter](#linuxnetfilter) |
+| [pf](https://www.openbsd.org/faq/pf/) | OpenBSD, pfSense, macOS, Solaris | [\*BSD/pf](#bsdpf), [macOS/pf](#macospf) |
+| [ipf](https://docs.freebsd.org/en/books/handbook/firewalls/#firewalls-ipf) (legacy) | | [\*BSD,\*Solaris/ipf](#bsdsolarisipf) |
+| [ipfw](https://docs.freebsd.org/en/books/handbook/firewalls/#firewalls-ipfw) (legacy) | | [macOS/ipfw](#macosipfw) |
 
 ### Build in another directory
 
-Note : building from another directory than the source directory is now
-supported. Instead of just
+You can build in the source directory with `./configure`, or in another
+directory. To build in another directory, run `configure` from there:
 
 ```sh
-./configure
-```
-
-It is possible to run configure from the directory of your choice :
-
-```sh
-mdir build
+mkdir build
 cd build
 ../configure
 ```
