@@ -1,12 +1,12 @@
 # PCP/NAT-PMP Test Status
 
-One column per platform; a run updates only its own platform's column (raw results: `.tmp/tests/pcp_wire/status-data.json`).
+One column per platform; a run updates only its own platform's column (raw results: `/tmp/pcp-results/status-data.json`).
 
 ## Platforms
 
-- **linux**: **248 PASS**, **67 XFAIL**, **26 FAIL**, **29 SKIP** (updated 2026-11-07T11:37:55+00:00; ipv4: target `pcp-router:5351`, protocol `both`, profile `baseline`, lifecycle `on`; ipv6: target `pcp-router:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
-- **freebsd**: **203 PASS**, **62 XFAIL**, **24 FAIL**, **58 SKIP** (updated 2026-11-03T13:37:11+00:00; ipv4: target `127.0.0.1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`; ipv6: target `127.0.0.1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
-- **openbsd**: **218 PASS**, **62 XFAIL**, **18 FAIL**, **69 SKIP** (updated 2026-11-13T09:49:50+01:00; ipv4: target `172.28.8.1:5351`, protocol `both`, profile `baseline`, lifecycle `on`; ipv6: target `2001:db8:1:8::1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
+- **linux**: **257 PASS**, **68 XFAIL**, **20 FAIL**, **27 SKIP** (updated 2026-12-14T17:04:30+00:00; ipv4: target `pcp-router:5351`, protocol `both`, profile `baseline`, lifecycle `on`; ipv6: target `pcp-router:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
+- **freebsd**: **227 PASS**, **61 XFAIL**, **41 FAIL**, **41 SKIP** (updated 2026-12-14T17:05:58+00:00; ipv4: target `192.168.1.1:5351`, protocol `both`, profile `min-lifetime-only`, lifecycle `on`; ipv6: target `fd42:1::1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
+- **openbsd**: **217 PASS**, **61 XFAIL**, **18 FAIL**, **69 SKIP** (updated 2026-11-13T09:49:50+01:00; ipv4: target `172.28.8.1:5351`, protocol `both`, profile `baseline`, lifecycle `on`; ipv6: target `2001:db8:1:8::1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
 
 ## Results by section
 
@@ -66,6 +66,7 @@ Unsolicited MAP responses a gateway sends on its own after it repairs its mappin
 
 | Case | Protocol | Family | linux | freebsd | openbsd | Result / note |
 |---|---|---|---|---|---|---|
+| announce-epoch-reset-after-wan-change | pcp | ipv4 | XFAIL | SKIP | — | linux: no ANNOUNCE to 224.0.0.1 on lan-0; expected: miniupnpd opens its interface watcher only with UPnP on (miniupnpd.c, 'if (sudp >= 0)'); with only PCP/NAT-PMP it misses the WAN address change and sends no ANNOUNCE.; freebsd: requires wan-renumber fixture (--fixture that supports wan-renumber) |
 | mapping-update-after-wan-change | pcp | ipv4 | XFAIL | SKIP | SKIP | linux: no Mapping Update (unsolicited MAP response) after the external address change; expected: miniupnpd does not implement PCP Mapping Update (RFC 6887 §14.2); after a WAN address change it only multicasts an ANNOUNCE.; freebsd: requires wan-renumber fixture (not provided by any fixture yet); openbsd: requires wan-renumber fixture (--fixture that supports wan-renumber) |
 | mapping-update-three-transmissions | pcp | ipv4 | XFAIL | SKIP | SKIP | linux: no Mapping Update (unsolicited MAP response) after the external address change; expected: miniupnpd does not implement PCP Mapping Update (RFC 6887 §14.2); after a WAN address change it only multicasts an ANNOUNCE.; freebsd: requires wan-renumber fixture (not provided by any fixture yet); openbsd: requires wan-renumber fixture (--fixture that supports wan-renumber) |
 | mapping-update-echoes-third-party | pcp | ipv4 | XFAIL | SKIP | SKIP | linux: creating the mapping returned UNSUPP_OPTION; expected: miniupnpd does not implement PCP Mapping Update (RFC 6887 §14.2); after a WAN address change it only multicasts an ANNOUNCE.; freebsd: requires wan-renumber fixture (not provided by any fixture yet); openbsd: requires wan-renumber fixture (--fixture that supports wan-renumber) |
@@ -96,12 +97,12 @@ Option parsing, duplicate handling, unknown options, and optional or mandatory e
 | truncated-third-party-option | pcp | ipv6 | PASS | PASS | PASS | Declare a THIRD_PARTY payload that is absent from the packet. |
 | description-extension-ignored | pcp | ipv4 | PASS | PASS | PASS | Send an RFC 7220 DESCRIPTION option with UTF-8 client text. |
 | description-extension-ignored | pcp | ipv6 | PASS | PASS | PASS | Send an RFC 7220 DESCRIPTION option with UTF-8 client text. |
-| description-echo-renew-clear | pcp | ipv4 | FAIL | SKIP | FAIL | linux: step 2 (lease_file): lease file: expected 1 line(s) of kind=PCP-M, internal_port=52801, nonce=d1d2d3d4d5d6d7d8d9dadbdc, label=Camera, found 0; freebsd: requires the daemon's PCP lease file (--state-file or --state-command); openbsd: step 2 (lease_file): --state-command failed: cat: /var/tmp/miniupnpd.leases6: No such file or directory |
+| description-echo-renew-clear | pcp | ipv4 | FAIL | FAIL | FAIL | linux: step 2 (lease_file): lease file: expected 1 line(s) of kind=PCP-M, internal_port=52801, nonce=d1d2d3d4d5d6d7d8d9dadbdc, label=Camera, found 0; freebsd: step 2 (lease_file): lease file: expected 1 line(s) of kind=PCP-M, internal_port=52801, nonce=d1d2d3d4d5d6d7d8d9dadbdc, label=Camera, found 0; openbsd: step 2 (lease_file): --state-command failed: cat: /var/tmp/miniupnpd.leases6: No such file or directory |
 | description-truncated | pcp | ipv4 | FAIL | FAIL | FAIL | linux: step 1 (pcp_map): response matched none of the expected replies: expected 192-byte pcp response, got 272; freebsd: step 1 (pcp_map): response matched none of the expected replies: expected 192-byte pcp response, got 272; openbsd: step 1 (pcp_map): response matched none of the expected replies: expected 192-byte pcp response, got 272 |
 | description-invalid-utf8-ignored | pcp | ipv4 | FAIL | FAIL | FAIL | linux: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 72; freebsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 72; openbsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 72 |
 | description-duplicate | pcp | ipv4 | FAIL | FAIL | FAIL | linux: unexpected result code 0; freebsd: unexpected result code 0; openbsd: unexpected result code 0 |
 | description-too-long | pcp | ipv4 | FAIL | FAIL | FAIL | linux: unexpected result code 0; freebsd: unexpected result code 0; openbsd: unexpected result code 0 |
-| description-peer-echo | pcp | ipv4 | FAIL | SKIP | SKIP | linux: step 2 (lease_file): lease file: expected 1 line(s) of kind=PCP-P, internal_port=52806, nonce=d6d2d3d4d5d6d7d8d9dadbdc, label=Camera, found 0; freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
+| description-peer-echo | pcp | ipv4 | FAIL | FAIL | SKIP | linux: step 2 (lease_file): lease file: expected 1 line(s) of kind=PCP-P, internal_port=52806, nonce=d6d2d3d4d5d6d7d8d9dadbdc, label=Camera, found 0; freebsd: step 1 (pcp_peer): response matched none of the expected replies: unexpected pcp result code 4; openbsd: requires pcp-peer, unsupported on this platform |
 | port-set-extension-ignored | pcp | ipv4 | XFAIL | XFAIL | XFAIL | linux: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 72; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented.; freebsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 72; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented.; openbsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 72; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented. |
 | port-set-extension-ignored | pcp | ipv6 | XFAIL | XFAIL | XFAIL | linux: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 72; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented.; freebsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 72; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented.; openbsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 72; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented. |
 | third-party-id-extension-unsupported | pcp | ipv4 | PASS | PASS | PASS | Send the RFC 7843 THIRD_PARTY_ID option. |
@@ -118,17 +119,16 @@ Mutating MAP and PEER create, renew, and delete flows; enabled with --mutating.
 | map-v1-lifecycle | pcp | ipv4 | PASS | PASS | PASS | Create, renew with changed lifetimes, and delete a PCP v1 MAP. |
 | map-v2-lifecycle | pcp | ipv4 | PASS | PASS | PASS | Create, renew with changed lifetimes, and delete a PCP v2 MAP while checking its nonce. |
 | map-v2-nonce-pattern-echo | pcp | ipv4 | PASS | PASS | PASS | Create and remove four mappings while checking zero, all-one, alternating-byte, and boundary-bit nonce echoes. Zero and all-one values are wire test patterns, not client randomness guidance. |
-| map-v2-nonce-mismatch-refresh | pcp | ipv4 | FAIL | XFAIL | FAIL | linux: unexpected lifecycle result code 0; freebsd: unexpected lifecycle result code 0; expected: The current backend accepts a MAP refresh with a mismatched nonce; RFC 6887 requires NOT_AUTHORIZED in the Simple Threat Model.; openbsd: unexpected lifecycle result code 0 |
+| map-v2-nonce-mismatch-refresh | pcp | ipv4 | FAIL | FAIL | FAIL | linux: unexpected lifecycle result code 0; freebsd: unexpected lifecycle result code 0; openbsd: unexpected lifecycle result code 0 |
 | map-v2-nonce-identical-retry | pcp | ipv4 | PASS | PASS | PASS | Retry a create request with the same key and nonce, and require the existing external port to be reused. |
-| peer-v2-lifecycle | pcp | ipv4 | FAIL | SKIP | SKIP | linux: lease file /pcp-wire-daemon-state/miniupnpd.leases /pcp-wire-daemon-state/miniupnpd.leases6: PCP-P line for internal port 42001 is missing; freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| map-ipv6-renew-zero-suggestion-udp | pcp | ipv6 | PASS | — | FAIL | openbsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 8 |
-| map-ipv6-renew-zero-suggestion-tcp | pcp | ipv6 | PASS | — | FAIL | openbsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 8 |
-| map-ipv6-renew-wrong-nonce | pcp | ipv6 | PASS | — | FAIL | openbsd: step 4 (pcp_map): response matched none of the expected replies: unexpected pcp result code 8 |
-| map-renewal-extends-expiry | pcp | ipv4 | FAIL | — | — | linux: step 1 (pcp_map): response matched none of the expected replies: granted_lifetime was 120, expected 6 |
-| map-suggested-external-ipv4-all-zeros | pcp | ipv4 | PASS | — | PASS | RFC 6887 §5, §11.1: ::ffff:0.0.0.0 in the suggested external address means no preference for an IPv4 address, so the MAP succeeds. |
-| map-suggested-external-ipv4-all-zeros-prefer-failure | pcp | ipv4 | PASS | — | PASS | RFC 6887 §13.2: with PREFER_FAILURE, an all-zeros suggested address is not a mismatch; only the free suggested port binds the server. |
-| map-udplite-refused | pcp | ipv4 | PASS | — | — | RFC 6887 §11.1: a build without --enable-udplite refuses a MAP for UDP-Lite (protocol 136) with UNSUPP_PROTOCOL. |
-| map-udplite-refused | pcp | ipv6 | PASS | — | — | RFC 6887 §11.1: a build without --enable-udplite refuses a MAP for UDP-Lite (protocol 136) with UNSUPP_PROTOCOL. |
+| peer-v2-lifecycle | pcp | ipv4 | FAIL | FAIL | SKIP | linux: lease file /pcp-wire-daemon-state/miniupnpd.leases /pcp-wire-daemon-state/miniupnpd.leases6: PCP-P line for internal port 42001 is missing; freebsd: unexpected lifecycle result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| map-ipv6-renew-zero-suggestion-udp | pcp | ipv6 | PASS | FAIL | FAIL | freebsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 8; openbsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 8 |
+| map-ipv6-renew-zero-suggestion-tcp | pcp | ipv6 | PASS | FAIL | FAIL | freebsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 8; openbsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 8 |
+| map-ipv6-renew-wrong-nonce | pcp | ipv6 | PASS | FAIL | FAIL | freebsd: step 4 (pcp_map): response matched none of the expected replies: unexpected pcp result code 8; openbsd: step 4 (pcp_map): response matched none of the expected replies: unexpected pcp result code 8 |
+| map-suggested-external-ipv4-all-zeros | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §5, §11.1: ::ffff:0.0.0.0 in the suggested external address means no preference for an IPv4 address, so the MAP succeeds. |
+| map-suggested-external-ipv4-all-zeros-prefer-failure | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §13.2: with PREFER_FAILURE, an all-zeros suggested address is not a mismatch; only the free suggested port binds the server. |
+| map-udplite-refused | pcp | ipv4 | PASS | PASS | — | RFC 6887 §11.1: a build without --enable-udplite refuses a MAP for UDP-Lite (protocol 136) with UNSUPP_PROTOCOL. |
+| map-udplite-refused | pcp | ipv6 | PASS | PASS | — | RFC 6887 §11.1: a build without --enable-udplite refuses a MAP for UDP-Lite (protocol 136) with UNSUPP_PROTOCOL. |
 | map-udplite-lifecycle | pcp | ipv4 | PASS | — | — | RFC 3828, RFC 6887 §11.1: a MAP for UDP-Lite (protocol 136) is created, renewed with the same external port and deleted. |
 | map-udplite-lifecycle | pcp | ipv6 | PASS | — | — | RFC 3828, RFC 6887 §11.1: a MAP for UDP-Lite (protocol 136) is created, renewed with the same external port and deleted. |
 
@@ -164,22 +164,22 @@ Additional packet framing, option validation, nonce ownership, renewal, deletion
 | map-body-truncated-52 | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §§8.2, 11.1, 12.1: reject an incomplete opcode body; preserve the opcode in the padded error response. |
 | map-body-truncated-56 | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §§8.2, 11.1, 12.1: reject an incomplete opcode body; preserve the opcode in the padded error response. |
 | map-body-truncated-56 | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §§8.2, 11.1, 12.1: reject an incomplete opcode body; preserve the opcode in the padded error response. |
-| peer-body-truncated-24 | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-24 | pcp | ipv6 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-36 | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-36 | pcp | ipv6 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-40 | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-40 | pcp | ipv6 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-60 | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-60 | pcp | ipv6 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-64 | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-64 | pcp | ipv6 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-68 | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-68 | pcp | ipv6 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-72 | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-72 | pcp | ipv6 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-76 | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-body-truncated-76 | pcp | ipv6 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-24 | pcp | ipv4 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-24 | pcp | ipv6 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-36 | pcp | ipv4 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-36 | pcp | ipv6 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-40 | pcp | ipv4 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-40 | pcp | ipv6 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-60 | pcp | ipv4 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-60 | pcp | ipv6 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-64 | pcp | ipv4 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-64 | pcp | ipv6 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-68 | pcp | ipv4 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-68 | pcp | ipv6 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-72 | pcp | ipv4 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-72 | pcp | ipv6 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-76 | pcp | ipv4 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-body-truncated-76 | pcp | ipv6 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
 | announce-client-address-mismatch | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §8.2: reject a replicated client address that differs from the packet source. |
 | announce-client-address-mismatch | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §8.2: reject a replicated client address that differs from the packet source. |
 | map-client-address-mismatch | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §8.2: reject a replicated client address that differs from the packet source. |
@@ -208,13 +208,13 @@ Additional packet framing, option validation, nonce ownership, renewal, deletion
 | optional-option-length-overrun | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §7.3: malformed overall option structure is an error even when its option code is optional. |
 | filter-invalid-ipv4-prefix-129 | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §13.3: reject an out-of-range FILTER prefix length. |
 | filter-invalid-ipv4-prefix-95 | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §13.3: reject an out-of-range FILTER prefix length. |
-| filter-invalid-ipv4-prefix-24 | pcp | ipv4 | PASS | — | PASS | RFC 6887 §13.3: reject an IPv4 FILTER sent with a bare IPv4 mask length (/24) instead of 96 + 24. |
+| filter-invalid-ipv4-prefix-24 | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §13.3: reject an IPv4 FILTER sent with a bare IPv4 mask length (/24) instead of 96 + 24. |
 | filter-invalid-ipv6-prefix-129 | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §13.3: reject an out-of-range FILTER prefix length. |
 | filter-on-map-deletion | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §13.3: FILTER in a MAP deletion must return MALFORMED_OPTION. |
 | filter-on-map-deletion | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §13.3: FILTER in a MAP deletion must return MALFORMED_OPTION. |
 | prefer-failure-on-map-deletion | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §11.3: a mandatory option that does not make sense for deletion returns MALFORMED_OPTION. |
 | prefer-failure-on-map-deletion | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §11.3: a mandatory option that does not make sense for deletion returns MALFORMED_OPTION. |
-| prefer-failure-zero-port-explicit-address | pcp | ipv4 | PASS | FAIL | PASS | freebsd: step 1 (pcp_map): response matched none of the expected replies: unexpected pcp result code 0 |
+| prefer-failure-zero-port-explicit-address | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §13.2: PREFER_FAILURE with zero suggested port is malformed even with a nonzero suggested address. |
 | map-udp-renew-changed-suggestion | pcp | ipv4 | FAIL | FAIL | FAIL | linux: step 2 (pcp_map): response matched none of the expected replies: port was 50217, expected 50117; freebsd: step 2 (pcp_map): response matched none of the expected replies: port was 50217, expected 50117; openbsd: step 2 (pcp_map): response matched none of the expected replies: port was 50217, expected 50117 |
 | map-udp-renew-zero-suggestion | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §11.3: renewal with the same mapping key and nonce must return the existing external port, regardless of a changed or zero suggestion. |
 | map-udp-delete-nonexistent | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §15.1: deleting a nonexistent mapping succeeds, making deletion retransmissions safe. |
@@ -225,28 +225,28 @@ Additional packet framing, option validation, nonce ownership, renewal, deletion
 | map-tcp-delete-identical-retry | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §15.1: repeated deletion returns SUCCESS with lifetime zero. |
 | map-nonce-mismatch-changed-port | pcp | ipv4 | FAIL | FAIL | FAIL | linux: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 0; freebsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 0; openbsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 0 |
 | map-wrong-nonce-delete-preserves-original | pcp | ipv4 | PASS | FAIL | FAIL | freebsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 0; openbsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 0 |
-| map-delete-port-zero-keeps-other-nonce | pcp | ipv4 | FAIL | — | FAIL | linux: step 4 (pcp_map): response matched none of the expected replies: unexpected pcp result code 2; openbsd: step 4 (pcp_map): response matched none of the expected replies: unexpected pcp result code 2 |
+| map-delete-port-zero-keeps-other-nonce | pcp | ipv4 | FAIL | FAIL | FAIL | linux: step 4 (pcp_map): response matched none of the expected replies: unexpected pcp result code 2; freebsd: step 4 (pcp_map): response matched none of the expected replies: unexpected pcp result code 2; openbsd: step 4 (pcp_map): response matched none of the expected replies: unexpected pcp result code 2 |
 | map-error-no-state-unknown-mandatory | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §7.3: a rejected create must leave no nonce ownership behind; a fresh nonce must subsequently create the same tuple. |
 | map-error-no-state-bad-prefer-failure | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §7.3: a rejected create must leave no nonce ownership behind; a fresh nonce must subsequently create the same tuple. |
 | optional-unknown-option-padding-1 | pcp | ipv4 | XFAIL | XFAIL | XFAIL | linux: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 68; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented.; freebsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 68; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented.; openbsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 68; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented. |
 | optional-unknown-option-padding-2 | pcp | ipv4 | XFAIL | XFAIL | XFAIL | linux: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 68; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented.; freebsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 68; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented.; openbsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 68; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented. |
 | optional-unknown-option-padding-3 | pcp | ipv4 | XFAIL | XFAIL | XFAIL | linux: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 68; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented.; freebsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 68; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented.; openbsd: step 1 (pcp_map): response matched none of the expected replies: expected 60-byte pcp response, got 68; expected: miniupnpd echoes unprocessed optional options in replies; response option omission is not implemented. |
-| map-reserved-body-ignored-and-cleared | pcp | ipv4 | PASS | FAIL | PASS | freebsd: step 1 (pcp_map): response matched none of the expected replies: protocol_and_reserved was 301989887, expected 285212672 |
-| peer-reserved-body-ignored-and-cleared | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| peer-prefer-failure-forbidden | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
+| map-reserved-body-ignored-and-cleared | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §11.1: ignore MAP reserved bytes on reception, but clear them in responses. |
+| peer-reserved-body-ignored-and-cleared | pcp | ipv4 | PASS | FAIL | SKIP | freebsd: step 1 (pcp_peer): response matched none of the expected replies: unexpected pcp result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-prefer-failure-forbidden | pcp | ipv4 | PASS | FAIL | SKIP | freebsd: unexpected result code 4; openbsd: requires pcp-peer, unsupported on this platform |
 | announce-epoch-and-reserved-response | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §§7.2, 8.5: repeated ANNOUNCE replies have nondecreasing epochs and zero common reserved fields; this does not check reboot reset or clock rate. |
 | announce-epoch-and-reserved-response | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §§7.2, 8.5: repeated ANNOUNCE replies have nondecreasing epochs and zero common reserved fields; this does not check reboot reset or clock rate. |
-| announce-ignores-lifetime-300 | pcp | ipv4 | PASS | FAIL | PASS | freebsd: ANNOUNCE lifetime was 300, expected 0 |
-| announce-ignores-lifetime-300 | pcp | ipv6 | PASS | FAIL | PASS | freebsd: ANNOUNCE lifetime was 300, expected 0 |
-| announce-ignores-lifetime-4294967295 | pcp | ipv4 | PASS | FAIL | PASS | freebsd: ANNOUNCE lifetime was 600, expected 0 |
-| announce-ignores-lifetime-4294967295 | pcp | ipv6 | PASS | FAIL | PASS | freebsd: ANNOUNCE lifetime was 600, expected 0 |
-| announce-mandatory-unknown-option | pcp | ipv4 | PASS | FAIL | PASS | freebsd: unexpected result code 0 |
-| announce-mandatory-unknown-option | pcp | ipv6 | PASS | FAIL | PASS | freebsd: unexpected result code 0 |
+| announce-ignores-lifetime-300 | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §14.1: ignore requested ANNOUNCE lifetime and transmit a zero response lifetime. |
+| announce-ignores-lifetime-300 | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §14.1: ignore requested ANNOUNCE lifetime and transmit a zero response lifetime. |
+| announce-ignores-lifetime-4294967295 | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §14.1: ignore requested ANNOUNCE lifetime and transmit a zero response lifetime. |
+| announce-ignores-lifetime-4294967295 | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §14.1: ignore requested ANNOUNCE lifetime and transmit a zero response lifetime. |
+| announce-mandatory-unknown-option | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §§7.3, 14.1: apply mandatory/optional option processing to ANNOUNCE; omit ignored options on success. |
+| announce-mandatory-unknown-option | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §§7.3, 14.1: apply mandatory/optional option processing to ANNOUNCE; omit ignored options on success. |
 | announce-optional-unknown-option | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §§7.3, 14.1: apply mandatory/optional option processing to ANNOUNCE; omit ignored options on success. |
 | announce-optional-unknown-option | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §§7.3, 14.1: apply mandatory/optional option processing to ANNOUNCE; omit ignored options on success. |
 | map-reserved-pcp-udp-port-5350 | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §11.3: external UDP ports 5350 and 5351 cannot be mapped to clients; with PREFER_FAILURE return CANNOT_PROVIDE_EXTERNAL. |
 | map-reserved-pcp-udp-port-5351 | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §11.3: external UDP ports 5350 and 5351 cannot be mapped to clients; with PREFER_FAILURE return CANNOT_PROVIDE_EXTERNAL. |
-| peer-wrong-nonce-refresh | pcp | ipv4 | FAIL | SKIP | SKIP | linux: step 2 (pcp_peer): response matched none of the expected replies: unexpected pcp result code 0; freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
+| peer-wrong-nonce-refresh | pcp | ipv4 | FAIL | FAIL | SKIP | linux: step 2 (pcp_peer): response matched none of the expected replies: unexpected pcp result code 0; freebsd: step 1 (pcp_peer): response matched none of the expected replies: unexpected pcp result code 4; openbsd: requires pcp-peer, unsupported on this platform |
 | map-tcp-create-renew-delete | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §§11, 15.1: exercise a TCP MAP lifecycle separately from the existing UDP lifecycle. |
 | map-error-echo-opcode-and-options | pcp | ipv4 | PASS | PASS | PASS | RFC 6887 §§7.3, 8.2: error responses preserve the complete opcode body and options. |
 | map-error-echo-opcode-and-options | pcp | ipv6 | PASS | PASS | PASS | RFC 6887 §§7.3, 8.2: error responses preserve the complete opcode body and options. |
@@ -413,23 +413,24 @@ Public address, mapping request validation, malformed traffic, and mutating UDP/
 | response-opcode-129-ignored | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.5: silently ignore packets with the response bit set, including mapping opcodes. |
 | response-opcode-130-ignored | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.5: silently ignore packets with the response bit set, including mapping opcodes. |
 | response-opcode-255-ignored | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.5: silently ignore packets with the response bit set, including mapping opcodes. |
-| unsupported-opcode-echo-body | natpmp | ipv4 | FAIL | FAIL | FAIL | linux: expected 12-byte response, got 8; freebsd: expected 12-byte response, got 8; openbsd: expected 12-byte response, got 8 |
-| refused-mapping-response-fields | natpmp | ipv4 | FAIL | FAIL | FAIL | linux: unassigned external port was 49000, expected 0; freebsd: unassigned external port was 49000, expected 0; openbsd: unassigned external port was 49000, expected 0 |
+| unsupported-opcode-echo-body | natpmp | ipv4 | PASS | PASS | FAIL | openbsd: expected 12-byte response, got 8 |
+| unsupported-opcode-echo-bytes-4-to-7 | natpmp | ipv4 | PASS | PASS | — | RFC 6886 §3.5: echo the entire unsupported-opcode request; bytes 4..7 are the request's, not an epoch. |
+| refused-mapping-response-fields | natpmp | ipv4 | PASS | PASS | FAIL | openbsd: unassigned external port was 49000, expected 0 |
 | reserved-mapping-bits-ignored | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: ignore nonzero reserved request bits and grant an otherwise valid mapping. |
 | udp-delete-idempotent-and-ignore-public-port | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.4: ignore the suggested public port when deleting; repeated deletion returns success, private port, external port zero and lifetime zero. |
-| udp-retry-changed-suggestion | natpmp | ipv4 | FAIL | FAIL | FAIL | linux: step 2 (natpmp): response matched none of the expected replies: external_port was 49111, expected 49011; freebsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49111, expected 49011; openbsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49111, expected 49011 |
+| udp-retry-changed-suggestion | natpmp | ipv4 | PASS | PASS | FAIL | openbsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49111, expected 49011 |
 | udp-identical-retry | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: retransmitting an identical mapping request preserves the public port. |
 | udp-short-lease-not-increased | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: a one-second request should not be granted a longer lifetime (SHOULD NOT). |
 | tcp-delete-idempotent-and-ignore-public-port | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.4: ignore the suggested public port when deleting; repeated deletion returns success, private port, external port zero and lifetime zero. |
-| tcp-retry-changed-suggestion | natpmp | ipv4 | FAIL | FAIL | FAIL | linux: step 2 (natpmp): response matched none of the expected replies: external_port was 49112, expected 49012; freebsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49112, expected 49012; openbsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49112, expected 49012 |
+| tcp-retry-changed-suggestion | natpmp | ipv4 | PASS | PASS | FAIL | openbsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49112, expected 49012 |
 | tcp-identical-retry | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: retransmitting an identical mapping request preserves the public port. |
 | tcp-short-lease-not-increased | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: a one-second request should not be granted a longer lifetime (SHOULD NOT). |
 | same-protocol-conflict-retry | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: a public-port conflict gets another port; retransmission keeps that alternate port and does not displace the first mapping. |
 | same-client-tcp-udp-companion-port | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: the same client can map TCP and UDP to the same public port; deleting UDP must preserve the TCP mapping. |
 | public-address-epoch-monotonic | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §§3.2, 3.6: repeated public-address replies use a nondecreasing epoch. This checks continuity, not clock rate or reset behavior. |
-| udp-delete-all-preserves-tcp | natpmp | ipv4 | SKIP | SKIP | SKIP | linux: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL), natpmp/tcp-retry-changed-suggestion (FAIL); freebsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL), natpmp/tcp-retry-changed-suggestion (FAIL); openbsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL), natpmp/tcp-retry-changed-suggestion (FAIL) |
-| udp-mapping-expires | natpmp | ipv4 | SKIP | SKIP | SKIP | linux: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL); freebsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL); openbsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL) |
-| udp-delete-mapping-with-other-public-port | natpmp | ipv4 | PASS | — | PASS | RFC 6886 §3.4: a deletion finds the mapping by its private port; with a public port other than the private port the mapping is removed and its public port can be used again. |
+| udp-delete-all-preserves-tcp | natpmp | ipv4 | PASS | PASS | SKIP | openbsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL), natpmp/tcp-retry-changed-suggestion (FAIL) |
+| udp-mapping-expires | natpmp | ipv4 | PASS | PASS | SKIP | openbsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL) |
+| udp-delete-mapping-with-other-public-port | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.4: a deletion finds the mapping by its private port; with a public port other than the private port the mapping is removed and its public port can be used again. |
 
 ### Lease files across a daemon restart and expiry
 
@@ -437,9 +438,9 @@ The daemon records its PCP and NAT-PMP mappings in lease_file (IPv4) and lease_f
 
 | Case | Protocol | Family | linux | freebsd | openbsd | Result / note |
 |---|---|---|---|---|---|---|
-| lease-restart-ipv4 | pcp | ipv4 | FAIL | SKIP | SKIP | linux: step 5 (lease_file): lease file: expected 4 line(s) of kind=PCP-F, family=IPv4, internal_port=43333, found 0; freebsd: requires pcp-peer, unsupported on this platform; openbsd: requires pcp-peer, unsupported on this platform |
-| lease-restart-ipv6 | pcp | ipv6 | FAIL | SKIP | SKIP | linux: step 4 (lease_file): lease file: expected 4 line(s) of kind=PCP-F, family=IPv6, internal_port=43335, found 0; freebsd: requires lease-restart driver (--phase); openbsd: requires lease-restart driver (--phase) |
-| lease-min-lifetime-without-option | pcp | ipv4 | PASS | — | — | min_lifetime=2 without pcp_min_lifetime_override does not go under the 120 s minimum. |
+| lease-restart-ipv4 | pcp | ipv4 | FAIL | FAIL | SKIP | linux: step 5 (lease_file): lease file: expected 4 line(s) of kind=PCP-F, family=IPv4, internal_port=43333, found 0; freebsd: step 3 (pcp_peer): response matched none of the expected replies: unexpected pcp result code 4; openbsd: requires pcp-peer, unsupported on this platform |
+| lease-restart-ipv6 | pcp | ipv6 | FAIL | FAIL | SKIP | linux: step 4 (lease_file): lease file: expected 4 line(s) of kind=PCP-F, family=IPv6, internal_port=43335, found 0; freebsd: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 8; openbsd: requires lease-restart driver (--phase) |
+| lease-min-lifetime-without-option | pcp | ipv4 | PASS | PASS | — | min_lifetime=2 without pcp_min_lifetime_override does not go under the 120 s minimum. |
 
 ### Two LAN clients
 
@@ -447,15 +448,15 @@ Mappings of one LAN client are owned by it; a second client on another LAN addre
 
 | Case | Protocol | Family | linux | freebsd | openbsd | Result / note |
 |---|---|---|---|---|---|---|
-| pcp-two-clients-same-suggested-port | pcp | ipv4 | PASS | — | SKIP | openbsd: requires second-client address (--second-client) |
-| pcp-two-clients-delete-is-isolated | pcp | ipv4 | PASS | — | SKIP | openbsd: requires second-client address (--second-client) |
-| natpmp-two-clients-same-public-port | natpmp | ipv4 | PASS | — | SKIP | openbsd: requires second-client address (--second-client) |
-| natpmp-two-clients-delete-all-isolated | natpmp | ipv4 | PASS | — | SKIP | openbsd: requires second-client address (--second-client) |
-| natpmp-two-clients-companion-port-reserved | natpmp | ipv4 | FAIL | — | SKIP | linux: step 2 (natpmp): response matched none of the expected replies: port unexpectedly equals 47313; openbsd: requires second-client address (--second-client) |
-| natpmp-same-client-maps-companion-port | natpmp | ipv4 | PASS | — | PASS | A client which maps TCP gets the same public port on UDP; the companion port is reserved for it, not against it. |
-| pcp-two-clients-companion-port-reserved | pcp | ipv4 | FAIL | — | SKIP | linux: step 2 (pcp_map): response matched none of the expected replies: port unexpectedly equals 47303; openbsd: requires second-client address (--second-client) |
-| pcp-same-client-maps-companion-port | pcp | ipv4 | PASS | — | PASS | A client which maps TCP gets the same external port on UDP, even with PREFER_FAILURE. |
-| natpmp-holder-blocks-pcp-other-client | pcp | ipv4 | FAIL | — | SKIP | linux: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 0; openbsd: requires second-client address (--second-client) |
+| pcp-two-clients-same-suggested-port | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires second-client address (--second-client); openbsd: requires second-client address (--second-client) |
+| pcp-two-clients-delete-is-isolated | pcp | ipv4 | PASS | SKIP | SKIP | freebsd: requires second-client address (--second-client); openbsd: requires second-client address (--second-client) |
+| natpmp-two-clients-same-public-port | natpmp | ipv4 | PASS | SKIP | SKIP | freebsd: requires second-client address (--second-client); openbsd: requires second-client address (--second-client) |
+| natpmp-two-clients-delete-all-isolated | natpmp | ipv4 | PASS | SKIP | SKIP | freebsd: requires second-client address (--second-client); openbsd: requires second-client address (--second-client) |
+| natpmp-two-clients-companion-port-reserved | natpmp | ipv4 | FAIL | SKIP | SKIP | linux: step 2 (natpmp): response matched none of the expected replies: port unexpectedly equals 47313; freebsd: requires second-client address (--second-client); openbsd: requires second-client address (--second-client) |
+| natpmp-same-client-maps-companion-port | natpmp | ipv4 | PASS | PASS | PASS | A client which maps TCP gets the same public port on UDP; the companion port is reserved for it, not against it. |
+| pcp-two-clients-companion-port-reserved | pcp | ipv4 | FAIL | SKIP | SKIP | linux: step 2 (pcp_map): response matched none of the expected replies: port unexpectedly equals 47303; freebsd: requires second-client address (--second-client); openbsd: requires second-client address (--second-client) |
+| pcp-same-client-maps-companion-port | pcp | ipv4 | PASS | PASS | PASS | A client which maps TCP gets the same external port on UDP, even with PREFER_FAILURE. |
+| natpmp-holder-blocks-pcp-other-client | pcp | ipv4 | FAIL | SKIP | SKIP | linux: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 0; freebsd: requires second-client address (--second-client); openbsd: requires second-client address (--second-client) |
 
 ### RFC 6887 PCP: Many mappings
 
@@ -463,4 +464,4 @@ Many PEER mappings from one client, created, updated and deleted with a bounded 
 
 | Case | Protocol | Family | linux | freebsd | openbsd | Result / note |
 |---|---|---|---|---|---|---|
-| peer-bulk-10000-update | pcp | ipv4 | SKIP | — | SKIP | linux: requires --scale (a long run, not part of the default runs); openbsd: requires pcp-peer, unsupported on this platform |
+| peer-bulk-10000-update | pcp | ipv4 | SKIP | SKIP | SKIP | linux: requires --scale (a long run, not part of the default runs); freebsd: requires --scale (a long run, not part of the default runs); openbsd: requires pcp-peer, unsupported on this platform |

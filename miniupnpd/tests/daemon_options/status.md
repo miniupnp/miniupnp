@@ -4,9 +4,9 @@ One column per platform; a run updates only its own platform's column (raw resul
 
 ## Platforms
 
-- **linux**: **88 PASS**, **1 XFAIL**, **3 FAIL**, **0 SKIP** (updated 2026-11-12T08:51:05+00:00; ipv4: daemon `dev/daemon-options-tests`, router `Linux nftables (Docker)`; ipv6: daemon `dev/daemon-options-tests`, router `Linux nftables (Docker)`)
-- **freebsd**: **82 PASS**, **1 XFAIL**, **8 FAIL**, **0 SKIP** (updated 2026-11-12T09:44:33+00:00; ipv4: daemon `dev/daemon-options-tests`, router `FreeBSD pf`; ipv6: daemon `dev/daemon-options-tests`, router `FreeBSD pf`)
-- **openbsd**: **82 PASS**, **1 XFAIL**, **8 FAIL**, **0 SKIP** (updated 2026-11-13T08:53:58+00:00; ipv4: daemon `test/openbsd-pf`, router `OpenBSD pf`; ipv6: daemon `test/openbsd-pf`, router `OpenBSD pf`)
+- **linux**: **93 PASS**, **1 XFAIL**, **3 FAIL**, **0 SKIP** (updated 2026-12-14T16:29:37+00:00; ipv4: daemon `fix/pcp-natpmp-epoch-restart`, router `Linux nftables (Docker)`; ipv6: daemon `fix/pcp-natpmp-epoch-restart`, router `Linux nftables (Docker)`)
+- **freebsd**: **85 PASS**, **1 XFAIL**, **8 FAIL**, **0 SKIP** (updated 2026-12-14T17:02:45+00:00; ipv4: daemon `fix/pcp-natpmp-epoch-restart`, router `FreeBSD pf`; ipv6: daemon `dev/daemon-options-tests`, router `FreeBSD pf`)
+- **openbsd**: **85 PASS**, **1 XFAIL**, **8 FAIL**, **0 SKIP** (updated 2026-12-14T17:04:14+00:00; ipv4: daemon `fix/pcp-natpmp-epoch-restart`, router `OpenBSD pf`; ipv6: daemon `test/openbsd-pf`, router `OpenBSD pf`)
 
 ## Results by section
 
@@ -85,6 +85,7 @@ allow and deny lines decide which mappings a client gets, for all three protocol
 | perm-upnp-inside | upnp | ipv4 | PASS | PASS | PASS | [enable_upnp=yes; http_port=5000; allow 46000-46100 0.0.0.0/0 46000-46100; deny 0-65535 0.0.0.0/0 0-65535; from lan] A UPnP mapping inside the allowed ports succeeds. |
 | perm-upnp-outside | upnp | ipv4 | PASS | PASS | PASS | [enable_upnp=yes; http_port=5000; allow 46000-46100 0.0.0.0/0 46000-46100; deny 0-65535 0.0.0.0/0 0-65535; from lan] A UPnP mapping outside the allowed ports is refused. |
 | perm-pcp-moves-external-port | pcp | ipv4 | PASS | PASS | PASS | [enable_upnp=yes; http_port=5000; allow 46000-46100 0.0.0.0/0 46000-46100; deny 0-65535 0.0.0.0/0 0-65535; from lan] A PCP MAP that suggests a denied external port gets an allowed one. |
+| perm-natpmp-moves-external-port | natpmp | ipv4 | PASS | — | — | [enable_upnp=yes; http_port=5000; allow 46000-46100 0.0.0.0/0 46000-46100; deny 0-65535 0.0.0.0/0 0-65535; from lan] A NAT-PMP mapping that suggests a denied external port gets an allowed one. |
 | perm-pcp-ipv6-outside-refused | pcp | ipv6 | FAIL | FAIL | FAIL | linux: unexpected result code 0; freebsd: unexpected result code 0; openbsd: unexpected result code 0 |
 | perm-address-pcp-refused | pcp | ipv4 | PASS | PASS | PASS | [enable_upnp=yes; http_port=5000; allow 46000-46100 10.0.0.0/8 46000-46100; deny 0-65535 0.0.0.0/0 0-65535; from lan] A rule for another subnet does not allow this client (PCP). |
 | perm-address-natpmp-refused | natpmp | ipv4 | PASS | PASS | PASS | [enable_upnp=yes; http_port=5000; allow 46000-46100 10.0.0.0/8 46000-46100; deny 0-65535 0.0.0.0/0 0-65535; from lan] A rule for another subnet does not allow this client (NAT-PMP). |
@@ -102,6 +103,15 @@ Configurations the daemon must refuse: it exits instead of listening.
 | min-above-max-lifetime-exits | daemon | ipv4 | PASS | PASS | PASS | [min_lifetime=600; max_lifetime=300; from lan] min_lifetime at or above max_lifetime is refused at start. |
 | ext-ip-with-stun-exits | daemon | ipv4 | PASS | PASS | PASS | [ext_ip=203.0.113.9; ext_perform_stun=yes; ext_stun_host=@WAN4@.5; from lan] ext_ip and ext_perform_stun are refused together. |
 | stun-without-host-exits | daemon | ipv4 | PASS | PASS | PASS | [ext_perform_stun=yes; from lan] ext_perform_stun needs ext_stun_host. |
+
+### Log level
+
+log_level= sets the level of the log, and the daemon names the level at start, whatever it is. The fixtures wait for a LOG_NOTICE line, so no case sets a level below it.
+
+| Case | Protocol | Family | linux | freebsd | openbsd | Result / note |
+|---|---|---|---|---|---|---|
+| log-level-bad-value-exits | daemon | ipv4 | PASS | — | — | [log_level=loud; from lan] A log_level the daemon does not know is refused at start. |
+| log-level-debug | daemon | ipv4 | PASS | — | — | [log_level=debug; from lan] log_level=debug writes the LOG_DEBUG lines, here the permission rule of the port a PCP MAP asks for, and the daemon names its level at start. |
 
 ### External address
 
@@ -154,8 +164,10 @@ notify_interval, system_uptime, and the clean_ruleset pair.
 | clean-ruleset-keeps-natpmp-mapping | daemon | ipv4 | PASS | PASS | PASS | [enable_upnp=yes; http_port=5000; clean_ruleset_interval=3; clean_ruleset_threshold=0; from lan] clean_ruleset removes unused UPnP rules; a NAT-PMP mapping has a lifetime and stays until it expires. |
 | ssdp-off-with-upnp-off | daemon | ipv4 | PASS | PASS | PASS | [enable_upnp=no; from lan] With UPnP off there are no NOTIFYs. |
 | system-uptime-off | daemon | ipv4 | PASS | PASS | PASS | [system_uptime=no; from lan] The NAT-PMP epoch counts from the start of the daemon. |
-| system-uptime-on | daemon | ipv4 | PASS | — | — | [system_uptime=yes; from lan] system_uptime=yes makes the epoch the uptime of the system. |
-| clean-ruleset-removes-idle | daemon | ipv4 | FAIL | PASS | PASS | linux: step 8: mapping 46321 is not absent: {'_element': 'GetSpecificPortMappingEntryResponse', 'NewInternalPort': '46321', 'NewInternalClient': '172.28.77.2', 'NewEnabled': '1', 'NewPortMappingDescription': 'pcp-e2e upnp', 'NewLeaseDuration': '3591'} |
+| epoch-starts-at-0-with-system-uptime | daemon | ipv4 | PASS | PASS | PASS | [system_uptime=yes; from lan] With system_uptime=yes the NAT-PMP epoch still starts at 0 when the daemon starts (RFC 6886 3.6). |
+| epoch-back-to-0-after-restart | daemon | ipv4 | PASS | PASS | PASS | [system_uptime=yes; lease_file=@OFF@; from lan] With system_uptime=yes and no lease_file, a restart loses the mappings and the NAT-PMP epoch starts at 0 again (RFC 6886 3.6). |
+| epoch-back-to-0-after-sigusr1 | daemon | ipv4 | PASS | PASS | PASS | [system_uptime=yes; from lan] After SIGUSR1 (a public address change) the epoch starts at 0 again (RFC 6887 8.5). |
+| clean-ruleset-removes-idle | daemon | ipv4 | FAIL | PASS | PASS | linux: step 8: mapping 46321 is not absent: {'_element': 'GetSpecificPortMappingEntryResponse', 'NewInternalPort': '46321', 'NewInternalClient': '172.28.1.2', 'NewEnabled': '1', 'NewPortMappingDescription': 'pcp-e2e upnp', 'NewLeaseDuration': '3591'} |
 | clean-ruleset-threshold-keeps | daemon | ipv4 | PASS | PASS | PASS | [enable_upnp=yes; http_port=5000; clean_ruleset_interval=2; clean_ruleset_threshold=10; from lan] Below clean_ruleset_threshold rules, nothing is removed. |
 | clean-ruleset-off-keeps | daemon | ipv4 | PASS | PASS | PASS | [enable_upnp=yes; http_port=5000; clean_ruleset_interval=0; from lan] clean_ruleset_interval=0 removes nothing. |
 
