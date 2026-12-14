@@ -803,12 +803,14 @@ class LeaseSource:
 
     files: their paths when the fixture shares them (--state-file, once for lease_file, once for lease_file6);
     command: prints them when the daemon runs elsewhere, a VM (--state-command);
+    call_dir: or the driver prints them (router_call lease-file), for a runner in a container beside a VM;
     snapshot_dir: where the create and verify phases keep the lease-file snapshots (--snapshot-dir)."""
 
-    def __init__(self, files=None, command=None, snapshot_dir=None):
+    def __init__(self, files=None, command=None, snapshot_dir=None, call_dir=None):
         self.files = [files] if isinstance(files, str) else list(files or [])
         self.command = command
         self.snapshot_dir = snapshot_dir
+        self.call_dir = call_dir
 
     @classmethod
     def from_args(cls, args):
@@ -834,7 +836,9 @@ class LeaseSource:
         return lease_records(self.read_raw())
 
     def raw_lines(self):
-        """The lines as written, from --state-command or the files."""
+        """The lines as written, from --state-command, the driver or the files."""
+        if self.call_dir:
+            return router_call(self.call_dir, "lease-file").splitlines()
         if self.command:
             result = subprocess.run(shlex.split(self.command), capture_output=True, text=True, check=False)
             if result.returncode != 0:
@@ -934,10 +938,27 @@ def lease_ports(case):
 # The status report every PCP test writes. The sections and the cases differ from test to test, the
 # structure does not: one column per platform (a run updates only its own), the raw results in a JSON
 # file beside the report, the sections with a table of cases (case, protocol, family, one status per
-# platform, result / note).
+# platform, result / note). A suite with several runs per platform (the UPnP builds: linux-igd2 ...)
+# has a part per run, the sections in it, and a column per platform.
 
 STATUS_ORDER = ("PASS", "XFAIL", "FAIL", "SKIP")
 PLATFORM_ORDER = ("linux", "freebsd", "debian-iptables")
+
+
+def split_platform(name):
+    """The platform and the run of a status column: linux-igd2 is ("linux", "igd2"), linux ("linux", "")."""
+    for platform in PLATFORM_ORDER:
+        if name == platform or name.startswith(platform + "-"):
+            return platform, name[len(platform) + 1:]
+    platform, _, run = name.partition("-")
+    return platform, run
+
+
+def platform_sort_key(name):
+    """The order of the status columns: the platforms of PLATFORM_ORDER, then the others by name; a
+    platform alone first, then its runs by name."""
+    platform, run = split_platform(name)
+    return PLATFORM_ORDER.index(platform) if platform in PLATFORM_ORDER else len(PLATFORM_ORDER), platform, run
 
 
 def markdown_cell(value):
@@ -974,6 +995,50 @@ def load_status_data(path):
     return {"version": 1, "platforms": {}}
 
 
+def read_status_report(path):
+    """The data behind a report of render_status, read back from the report: the start of a worktree
+    without status data (the data lives in .tmp, the report is committed). Exact for what the report
+    shows; a PASS loses its detail, which the report does not show."""
+    data = {"version": 1, "platforms": {}}
+    try:
+        with open(path, encoding="utf-8") as report:
+            text = report.read()
+    except OSError:
+        return data
+    for name, updated, runs in re.findall(r"^- \*\*([^*]+)\*\*: .*? \(updated ([^;)]+)(?:; (.*))?\)$", text, re.M):
+        data["platforms"][name] = {"updated": updated, "results": {}, "runs": {
+            family: dict(re.findall(r"(\w+) `([^`]*)`", run))
+            for family, run in re.findall(r"(\w+): (.*?)(?=; \w+: \w+ `|$)", runs)}}
+    columns = run = None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            run = None if line[3:] in ("Platforms", "Results by section") else line[3:]
+            continue
+        if not line.startswith("| ") or line.startswith("|---"):
+            continue
+        cells = [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", line)[1:-1]]
+        if cells[:3] == ["Case", "Protocol", "Family"]:
+            columns = cells[3:-1]   # in the part of a run, the platforms of the run
+            labels = "|".join(re.escape(label) for label in columns)
+            continue
+        if columns is None:
+            continue
+        name, protocol, family, note = cells[0], cells[1], cells[2], cells[-1]
+        for label, status in zip(columns, cells[3:-1]):
+            if status not in STATUS_ORDER:
+                continue
+            detail = ""
+            if status != "PASS":
+                if len(columns) == 1:
+                    detail = note
+                else:
+                    found = re.search(rf"(?:^|; ){re.escape(label)}: (.*?)(?=; (?:{labels}): |$)", note)
+                    detail = found[1] if found else ""
+            platform = f"{label}-{run}" if run else label
+            data["platforms"][platform]["results"].setdefault(family, {})[f"{protocol}/{name}"] = [status, detail]
+    return data
+
+
 def merge_status(data, platform, family, run, results, known, keep_if_skipped=(), platform_cases=None):
     """Put the results of one run in the data of its platform.
 
@@ -1000,36 +1065,52 @@ def merge_status(data, platform, family, run, results, known, keep_if_skipped=()
                 del results_of_family[key]
 
 
-def render_status(title, data, data_path, sections, extra_lines=()):
+def render_status(title, data, data_path, sections, extra_lines=(), runs=None):
     """The combined Markdown report of the data. sections: [{title, description, cases}], each case
-    with protocol, name, families and description."""
-    platforms = sorted(data["platforms"], key=lambda name: (
-        PLATFORM_ORDER.index(name) if name in PLATFORM_ORDER else len(PLATFORM_ORDER), name))
+    with protocol, name, families and description. runs: the runs of a suite with several per platform,
+    in order: a part per run (## run), its sections in it, a column per platform of the run."""
+    if runs is None:
+        groups = [("", sorted(data["platforms"], key=platform_sort_key))]
+    else:
+        names = {}
+        for name in data["platforms"]:
+            names.setdefault(split_platform(name)[1], []).append(name)
+        order = list(runs) + sorted(set(names) - set(runs))
+        groups = [(run, sorted(names[run], key=platform_sort_key)) for run in order if run in names]
     shown = os.path.relpath(data_path, repo_root()) if os.path.abspath(data_path).startswith(repo_root()) else data_path
     lines = [
         f"# {title} Test Status",
         "",
-        "One column per platform; a run updates only its own platform's column "
-        "(raw results: `" + shown + "`).",
+        ("One part per run, one column per platform in it" if runs is not None else "One column per platform")
+        + "; a run updates only its own platform's column (raw results: `" + shown + "`).",
         "",
         "## Platforms",
         "",
     ]
-    for name in platforms:
+    for name in (name for _run, names in groups for name in names):
         counts = dict.fromkeys(STATUS_ORDER, 0)
         for family_results in data["platforms"][name]["results"].values():
             for status, _detail in family_results.values():
                 counts[status] += 1
-        runs = data["platforms"][name].get("runs", {})
+        runs_of = data["platforms"][name].get("runs", {})
         lines.append(
             f"- **{name}**: **{counts['PASS']} PASS**, **{counts['XFAIL']} XFAIL**, "
             f"**{counts['FAIL']} FAIL**, **{counts['SKIP']} SKIP** "
             f"(updated {data['platforms'][name]['updated']}; "
             + "; ".join(f"{family}: " + ", ".join(f"{key} `{value}`" for key, value in run.items())
-                        for family, run in sorted(runs.items()))
+                        for family, run in sorted(runs_of.items()))
             + ")")
     lines.extend(extra_lines)
-    lines.extend(("", "## Results by section", ""))
+    for run, names in groups:
+        lines.extend(("", f"## {run}" if run else "## Results by section", ""))
+        labels = {name: split_platform(name)[0] if run else name for name in names}
+        lines.extend(status_tables(data, sections, names, labels))
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def status_tables(data, sections, platforms, labels):
+    """The section tables of render_status: the columns of `platforms`, headed by their labels."""
+    lines = []
 
     def cell(name, family, key):
         return data["platforms"][name]["results"].get(family, {}).get(key)
@@ -1046,10 +1127,11 @@ def render_status(title, data, data_path, sections, extra_lines=()):
             continue
         lines.extend((f"### {markdown_cell(section['title'])}", "",
                       markdown_cell(section["description"]), "",
-                      "| Case | Protocol | Family | " + " | ".join(platforms) + " | Result / note |",
+                      "| Case | Protocol | Family | " + " | ".join(labels[name] for name in platforms)
+                      + " | Result / note |",
                       "|---|---|---|" + "---|" * len(platforms) + "---|"))
         for case, family, cells in rows:
-            notes = [f"{name}: {result[1]}" if len(platforms) > 1 else result[1]
+            notes = [f"{labels[name]}: {result[1]}" if len(platforms) > 1 else result[1]
                      for name, result in cells.items() if result and result[1] and result[0] != "PASS"]
             lines.append("| " + " | ".join((
                 markdown_cell(case["name"]), markdown_cell(case["protocol"]), family,
@@ -1057,13 +1139,22 @@ def render_status(title, data, data_path, sections, extra_lines=()):
                 markdown_cell("; ".join(notes) or case.get("description", "")),
             )) + " |")
         lines.append("")
-    return "\n".join(lines)
+    return lines
 
 
 def write_status(path, title, suite, platform, family, run, results, sections, data_path=None, extra_lines=(),
-                 keep_if_skipped=(), platform_cases=None):
+                 keep_if_skipped=(), platform_cases=None, runs=None):
     """Merge one run into the data of the suite (data_path, default status_data_path(suite)) and
-    rewrite the report at `path` and the data."""
+    rewrite the report at `path` and the data. runs: render_status's."""
+    known = {case_key(case) for section in sections for case in section["cases"]}
+    rewrite_status(path, title, suite, sections, data_path, extra_lines,
+                   lambda data: merge_status(data, platform, family, run, results, known, keep_if_skipped,
+                                             platform_cases), runs=runs)
+
+
+def rewrite_status(path, title, suite, sections, data_path=None, extra_lines=(), update=None, runs=None):
+    """Rewrite the report at `path` and the data (data_path, default status_data_path(suite)) after
+    update(data) changed the data; without update, only render the data again. runs: render_status's."""
     data_path = data_path or status_data_path(suite)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(data_path)), exist_ok=True)
@@ -1071,10 +1162,11 @@ def write_status(path, title, suite, platform, family, run, results, sections, d
     # as a container's root may have made the lock file and the next run be the user on the host
     with os.fdopen(os.open(data_path + ".lock", os.O_RDONLY | os.O_CREAT, 0o644)) as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        data = load_status_data(data_path)
-        known = {case_key(case) for section in sections for case in section["cases"]}
-        merge_status(data, platform, family, run, results, known, keep_if_skipped, platform_cases)
-        report = render_status(title, data, data_path, sections, extra_lines)
+        # a worktree without the data (it is not committed) starts from the committed report
+        data = load_status_data(data_path) if os.path.exists(data_path) else read_status_report(path)
+        if update:
+            update(data)
+        report = render_status(title, data, data_path, sections, extra_lines, runs)
         with open(data_path, "w", encoding="utf-8") as data_file:
             json.dump(data, data_file, indent=1)
             data_file.write("\n")
@@ -1099,7 +1191,7 @@ def is_filtered_skip(status, detail):
 
 
 def write_status_report(path, title, suite, platform, family, run, sections, outcomes, data_path=None,
-                        extra_lines=(), keep_if_skipped=(), platform_cases=None):
+                        extra_lines=(), keep_if_skipped=(), platform_cases=None, runs=None):
     """Merge the outcomes of one run of one address family into the per-platform results and rewrite the
     combined report (the format all the PCP tests share, write_status). outcomes: {(protocol, name):
     (status, detail)}; a case left out, or skipped only because the selection left it out, keeps its
@@ -1107,12 +1199,18 @@ def write_status_report(path, title, suite, platform, family, run, sections, out
     results = {f"{protocol}/{name}": outcome for (protocol, name), outcome in outcomes.items()
                if not is_filtered_skip(*outcome)}
     write_status(path, title, suite, platform, family, run, results, sections, data_path=data_path,
-                 extra_lines=extra_lines, keep_if_skipped=keep_if_skipped, platform_cases=platform_cases)
+                 extra_lines=extra_lines, keep_if_skipped=keep_if_skipped, platform_cases=platform_cases, runs=runs)
 
 
 def write_suite_report(args, title, suite, family, sections, outcomes, run=None, **options):
     """The report of one run: what every runner says about it. run: what the report says about the run
-    (default its --run-info); options: write_status_report's."""
+    (default its --run-info); options: write_status_report's. With --render-status, merge nothing: only
+    render the report again from the data."""
+    if args.render_status:
+        rewrite_status(args.status_file, title, suite, sections, args.status_data_file,
+                       options.get("extra_lines", ()), runs=options.get("runs"))
+        print(f"Status report written to {args.status_file}")
+        return
     write_status_report(args.status_file, title, suite, args.platform, family,
                         key_value_pairs(args.run_info) if run is None else run, sections, outcomes,
                         data_path=args.status_data_file, **options)
@@ -1130,10 +1228,13 @@ def write_results_tsv(path, family, cases, outcomes):
                 handle.write("\t".join((family, case["section"], case["name"], outcome[0], note, "")) + "\n")
 
 
-def write_driver_status(results_path, args, title, suite, sections, platform_cases=None):
+def write_driver_status(results_path, args, title, suite, sections, platform_cases=None, runs=None):
     """Merge a results file (write_results_tsv) into the report, one address family at a time. Every
     section is given, also the ones this run did not run, or their results would be forgotten.
-    platform_cases: merge_status's."""
+    platform_cases: merge_status's; runs: render_status's."""
+    if args.render_status:
+        write_suite_report(args, title, suite, None, sections, {}, runs=runs)
+        return
     protocols = {case["name"]: case["protocol"] for section in sections for case in section["cases"]}
     outcomes = {}
     with open(results_path, encoding="utf-8") as handle:
@@ -1146,15 +1247,16 @@ def write_driver_status(results_path, args, title, suite, sections, platform_cas
     for family in sorted(outcomes):
         run = dict(key_value_pairs(args.run_info), cases=str(len(outcomes[family])))
         write_suite_report(args, title, suite, family, sections, outcomes[family], run=run,
-                           platform_cases=platform_cases)
+                           platform_cases=platform_cases, runs=runs)
 
 
 def check_report_columns(write_report, case, protocol, platforms=("linux", "freebsd")):
     """A self-test of a suite's report: two platforms fill their own columns. write_report(results_path,
-    args) is the suite's; case is one of its cases of ipv4, with its section."""
+    args) is the suite's; case is one of its cases of ipv4, with its section. Platforms of one run
+    (linux-igd2, freebsd-igd2) are in the part of the run, headed by the platform alone."""
     with tempfile.TemporaryDirectory() as directory:
         results = os.path.join(directory, "results.tsv")
-        args = argparse.Namespace(status_file=os.path.join(directory, "status.md"), run_info=["router=test"],
+        args = argparse.Namespace(status_file=os.path.join(directory, "status.md"), run_info=["router=test"], render_status=False,
                                   status_data_file=os.path.join(directory, "data", "status-data.json"))
         for platform, status in ((platforms[1], "FAIL"), (platforms[0], "PASS")):
             with open(results, "w", encoding="utf-8") as handle:
@@ -1162,8 +1264,11 @@ def check_report_columns(write_report, case, protocol, platforms=("linux", "free
             write_report(results, argparse.Namespace(**vars(args), platform=platform))
         with open(args.status_file, encoding="utf-8") as handle:
             text = handle.read()
-    assert f"| Case | Protocol | Family | {platforms[0]} | {platforms[1]} | Result / note |" in text, text
-    assert f"| {case['name']} | {protocol} | ipv4 | PASS | FAIL | {platforms[1]}: a \\| note |" in text, text
+    run = split_platform(platforms[0])[1]
+    labels = [split_platform(platform)[0] for platform in platforms] if run else platforms
+    assert not run or f"\n## {run}\n" in text, text
+    assert f"| Case | Protocol | Family | {labels[0]} | {labels[1]} | Result / note |" in text, text
+    assert f"| {case['name']} | {protocol} | ipv4 | PASS | FAIL | {labels[1]}: a \\| note |" in text, text
     print("PASS status report (a column per platform)")
 
 
@@ -2079,18 +2184,25 @@ def run_cases(cases, run, skip=None, around=None, failures=(AssertionError, OSEr
     return outcomes
 
 
-def run_driver_suite(parser, load, write_report, self_test, select, validate, run, flag=None, empty_case_ok=False):
+def run_driver_suite(parser, load, write_report, self_test, select, validate, run, flag=None, empty_case_ok=False,
+                     runs=None):
     """The main of a runner a driver runs case by case or family by family: parse, read the corpus, then
     the self-test, the report of a driver run, the list of cases or the cases. load(args) is the corpus;
     select(corpus, args) the cases; run(corpus, args, cases) their outcomes; flag(corpus) gives the third
     column of --list-cases. A CorpusError from them is a usage error. empty_case_ok: a runner the driver
-    starts per family runs nothing for a --case of the other family."""
+    starts per family runs nothing for a --case of the other family, or for an opt_in build without a case
+    in that family. runs(corpus): the runs --list-runs
+    prints (upnp_runs), one per line, its fields separated by tabs."""
     args = parser.parse_args()
     corpus = load(args)
+    if runs and args.list_runs:
+        for fields in runs(corpus):
+            print("\t".join(fields))
+        return 0
     if args.self_test:
         self_test(corpus)
         return 0
-    if args.write_status:
+    if args.write_status or args.render_status:
         write_report(corpus, args.write_status, args)
         return 0
     try:
@@ -2099,7 +2211,9 @@ def run_driver_suite(parser, load, write_report, self_test, select, validate, ru
             print_case_rows(cases, flag(corpus) if flag else None)
             return 0
         validate(corpus)
-        if not cases and not (empty_case_ok and args.case):
+        # an opt_in build may have no case in a family or restart phase the driver runs on its own
+        opt_in = ((corpus.get("builds") or {}).get(getattr(args, "build", None)) or {}).get("opt_in")
+        if not cases and not (empty_case_ok and (args.case or opt_in)):
             raise CorpusError("no matching cases")
         outcomes = run(corpus, args, cases)
     except CorpusError as error:
@@ -2420,6 +2534,9 @@ def add_status_arguments(parser, directory, suite, platform="linux"):
     parser.add_argument("--platform", default=platform, help="the column of the report this run fills")
     parser.add_argument("--run-info", action="append", default=[], metavar="KEY=VALUE",
                         help="what the run was, shown in the platform's line of the report")
+    parser.add_argument("--render-status", action="store_true",
+                        help="render the report again from the data (after a change of the corpus or the "
+                             "report), run nothing, then exit")
 
 
 def add_corpus_arguments(parser, corpus, list_help="print the cases of this run, then exit",
@@ -3634,7 +3751,7 @@ def run_upnp_lease_step(step, variables, lease):
     pattern = resolve_value(step.get("match", ""), variables)
     deadline = time.monotonic() + step.get("wait_seconds", 0)
     while True:
-        lines = [line for line in (lease.raw_lines() if lease.file or lease.command else []) if line.strip()]
+        lines = [line for line in (lease.raw_lines() if lease.file or lease.command or lease.call_dir else []) if line.strip()]
         matched = [line for line in lines if re.search(pattern, line)]
         values = {"count": len(matched), "lines": matched, "all": len(lines)}
         if matched:
@@ -3671,12 +3788,17 @@ def run_upnp_step(step, variables, lease=NO_LEASE):
     check_upnp_values(values, step.get("expect", {}), variables)
 
 
-# Build variants of a UPnP corpus (igd1, igd2): a case lists its builds as it lists its families
+# Build variants of a UPnP corpus (igd1, igd2, igd1-light, igd2-desc-v1): a case lists its builds as it lists its
+# families. A build with opt_in: true runs only the cases that list it. A build with like: B
+# (igd1-light, igd2-desc-v1: like: igd1) takes B's value in a {igd1, igd2} map.
 
 
 def case_builds(case, builds):
-    """The builds a case runs on (default: every build of the corpus)."""
-    listed = case.get("builds", sorted(builds))
+    """The builds a case runs on (default: every build of the corpus without opt_in:). builds: the corpus's
+    {build: spec} map, or a set of build names."""
+    default = sorted(name for name in builds
+                     if not ((builds.get(name) or {}) if isinstance(builds, dict) else {}).get("opt_in"))
+    listed = case.get("builds", default)
     if not isinstance(listed, list) or not listed:
         raise ValueError(f"{case.get('name', '<unnamed>')}: invalid builds list")
     return listed
@@ -3698,28 +3820,51 @@ def select_build_cases(corpus, args, resolve):
     """resolve(case) of the cases of --build, --family and --case, in corpus order."""
     if args.build not in corpus["builds"]:
         raise CorpusError(f"unknown build {args.build}")
-    builds = set(corpus["builds"])
+    builds = corpus["builds"]
     return select_family_cases(corpus, args, resolve, lambda case: args.build in case_builds(case, builds))
+
+
+def upnp_runs(corpus, strict=False):
+    """The runs of a UPnP corpus, one per build in corpus order, then with strict each again built with
+    --strict (the -strict runs of upnp_wire): [(run, configure options, miniupnpd.conf lines separated by
+    commas, runner arguments, "extra" or "")]. A build's configure: and conf: give its options and lines;
+    an extra: build runs only when a driver is asked for it."""
+    runs = []
+    for suffix in ("", "-strict") if strict else ("",):
+        for build, spec in corpus["builds"].items():
+            configure = " ".join(filter(None, (spec.get("configure", ""), "--strict" if suffix else "")))
+            arguments = f"--build {build}" + (" --strict" if suffix else "")
+            runs.append((build + suffix, configure, spec.get("conf", ""), arguments, "extra" if spec.get("extra") else ""))
+    return runs
 
 
 def print_build_runs(corpus, count):
     """The self-test line of a corpus with builds: its cases, and the family runs of each build."""
-    builds = set(corpus["builds"])
+    builds = corpus["builds"]
     runs = {build: sum(len(case_families(case)) for case in flatten_cases(corpus) if build in case_builds(case, builds))
             for build in sorted(builds)}
     print(f"PASS corpus ({count} cases; family runs: " + ", ".join(f"{b} {n}" for b, n in runs.items()) + ")")
 
 
-def resolve_variant(value, choices, chosen):
+def resolve_variant(value, choices, chosen, like=None):
     """A value with every {choice: value} dict (its keys exactly `choices`) replaced by the chosen value,
-    as resolve_family does for {ipv4, ipv6}."""
+    as resolve_family does for {ipv4, ipv6}. like {choice: other}: such a dict may leave out these
+    choices, which then take the value of the other."""
+    like = like or {}
     if isinstance(value, dict):
-        if value and set(value) == set(choices):
-            return resolve_variant(value[chosen], choices, chosen)
-        return {key: resolve_variant(item, choices, chosen) for key, item in value.items()}
+        if value and set(choices) - set(like) <= set(value) <= set(choices):
+            return resolve_variant(value[chosen if chosen in value else like[chosen]], choices, chosen, like)
+        return {key: resolve_variant(item, choices, chosen, like) for key, item in value.items()}
     if isinstance(value, list):
-        return [resolve_variant(item, choices, chosen) for item in value]
+        return [resolve_variant(item, choices, chosen, like) for item in value]
     return value
+
+
+def resolve_build(value, corpus, build):
+    """resolve_variant over the builds of a UPnP corpus, with their like: fallbacks."""
+    builds = corpus["builds"]
+    like = {name: spec["like"] for name, spec in builds.items() if "like" in (spec or {})}
+    return resolve_variant(value, tuple(builds), build, like)
 
 
 # WAN exposure: what a WAN peer reaches of the daemon's UPnP side (SSDP, HTTP, SOAP)

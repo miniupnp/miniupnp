@@ -3,7 +3,7 @@
 checked with real traffic from the WAN peers of the pcp_e2e topology, the UPnP / PCP interplay, a mapping
 across a daemon restart, and what a WAN peer reaches of the daemon's UPnP side.
 
-run-docker.sh runs this file once per case, build (igd1, igd2) and address family in a LAN container,
+run-docker.sh runs this file once per build (igd1, igd2, igd1-light, igd2-desc-v1) and address family in a LAN container,
 then merges the results into status.md (--write-status)."""
 
 import argparse
@@ -31,8 +31,9 @@ from lib_test import (  # noqa: E402
     prepare_e2e_run,
     print_build_runs,
     resolve_family,
-    resolve_variant,
+    resolve_build,
     run_driver_suite,
+    upnp_runs,
     run_e2e_cases,
     select_build_cases,
     status_sections,
@@ -56,7 +57,7 @@ def protocol_of(case):
 def for_build(case, corpus, build):
     """The case on a build: its {igd1, igd2} values chosen, its UPnP port mapping requests sent to the
     build's WANIPConnection version."""
-    case = resolve_variant(case, tuple(corpus["builds"]), build)
+    case = resolve_build(case, corpus, build)
     service = corpus["builds"][build]["wanipc"]
     for request in case.get("requests", [case["request"]] if "request" in case else []):
         if request.get("protocol_family") == "UPnP" and "Pinhole" not in request["action"]:
@@ -66,13 +67,13 @@ def for_build(case, corpus, build):
 
 def validate(corpus):
     """Every build's resolution of the corpus passes validate_corpus (the exposure cases are checked here)."""
-    builds = set(corpus["builds"])
+    builds = corpus["builds"]
     for build in sorted(builds):
         sections = []
         for section in corpus["sections"]:
             cases = []
             for case in section["cases"]:
-                assert set(case_builds(case, builds)) <= builds, f"{case['name']}: unknown build"
+                assert set(case_builds(case, builds)) <= set(builds), f"{case['name']}: unknown build"
                 if build not in case_builds(case, builds):
                     continue
                 if "exposure" in case:
@@ -105,7 +106,8 @@ def run_exposure(case, args, agents):
 
 
 def write_report(corpus, results_path, args):
-    write_driver_status(results_path, args, TITLE, SUITE, status_sections(corpus, protocol_of))
+    write_driver_status(results_path, args, TITLE, SUITE, status_sections(corpus, protocol_of),
+                        runs=[run[0] for run in upnp_runs(corpus)])
 
 
 def self_test(corpus):
@@ -113,7 +115,7 @@ def self_test(corpus):
     print_build_runs(corpus, count)
     first = flatten_cases(corpus)[0]
     check_report_columns(lambda path, args: write_report(corpus, path, args), first, protocol_of(first),
-                         ("linux-igd1", "linux-igd2"))
+                         ("linux-igd2", "freebsd-igd2"))
 
 
 def run_selected(_corpus, args, cases):
@@ -132,10 +134,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_corpus_arguments(parser, CORPUS, "print section and case of the cases of --build and --family")
     add_e2e_arguments(parser)
-    parser.add_argument("--build", default="igd1")
+    parser.add_argument("--build", default="igd2")
     add_status_arguments(parser, os.path.dirname(os.path.abspath(__file__)), SUITE, platform=None)
+    parser.add_argument("--list-runs", action="store_true",
+                        help="print the runs of the drivers: run, configure options, conf lines, runner arguments")
     return run_driver_suite(parser, load, write_report, self_test, selected_cases, validate, run_selected,
-                            empty_case_ok=True)
+                            empty_case_ok=True, runs=upnp_runs)
 
 
 if __name__ == "__main__":

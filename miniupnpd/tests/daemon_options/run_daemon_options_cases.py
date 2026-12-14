@@ -187,6 +187,9 @@ def main():
     try:
         sections, cases, profiles, earlier_cases = read_corpus()
         option_names = option_names_of_tree()
+        if args.render_status:
+            write_report(args, sections, {})
+            return 0
         if args.list_runs:
             listed = [case for case in cases if (not args.case or case["name"] in args.case)
                       and on_platform(case, args.platform) and not missing_option(case, option_names)]
