@@ -255,7 +255,9 @@ interface in `DIRECTORY`: `lan-N.pcap` for each LAN and `wan-N.pcap` for each
 external interface. The case's `unsolicited_announce` expectation is then
 checked by the runner. The test builds define `PCP_ANNOUNCE_COUNT=5`
 (production sends ten restart ANNOUNCEs, about 127 s) so the capture finishes in
-seconds; `startup-announce-retransmission` checks the repeat timing. Fixtures: `fixtures/docker.sh` (Linux) and
+seconds; `startup-announce-retransmission` checks the repeat timing. With `epoch_max`, the first
+ANNOUNCE on each LAN has an Epoch Time of at most that many seconds. The restarted daemon runs with
+`system_uptime=yes`, as in the sample `miniupnpd.conf`. Fixtures: `fixtures/docker.sh` (Linux) and
 `fixtures/freebsd.sh` (the VM).
 
 ### Mapping Update cases
@@ -268,6 +270,10 @@ seconds. It then checks the `mapping_update` expectation: count, gap timing,
 Epoch Time, result code, the new external address, and echoed or omitted options.
 With `refresh_after_ms`, the client refreshes the mapping that long after the first
 update, and the reply to the refresh is not counted.
+
+With `expect: {kind: unsolicited_announce}` instead, the runner checks the LAN
+captures for the ANNOUNCE the address change makes: only the packets captured
+after the change count, with `epoch_max` as for a restart (RFC 6887 §8.5).
 
 The fixture contract is `FIXTURE supports wan-renumber` (exit 0), then
 `wan-renumber-start DIRECTORY FAMILY` (prints the router's LAN address),

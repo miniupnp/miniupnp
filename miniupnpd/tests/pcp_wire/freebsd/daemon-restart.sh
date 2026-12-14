@@ -22,7 +22,9 @@ capture epair1b lan-1.pcap
 capture epair2b wan-0.pcap
 sleep 1
 
-miniupnpd/miniupnpd -d -f "$WORK/miniupnpd.conf" >"$OUT/miniupnpd.log" 2>&1 &
+# system_uptime=yes, as in the sample miniupnpd.conf: the epoch must still start at 0
+{ cat "$WORK/miniupnpd.conf"; echo system_uptime=yes; } >"$OUT/miniupnpd.conf"
+miniupnpd/miniupnpd -d -f "$OUT/miniupnpd.conf" >"$OUT/miniupnpd.log" 2>&1 &
 daemon=$!
 sleep 8
 kill "$daemon" 2>/dev/null || true

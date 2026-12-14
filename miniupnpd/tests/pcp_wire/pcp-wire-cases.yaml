@@ -496,8 +496,9 @@ sections:
       result: [SUCCESS]
       lan: every
       wan: none
+      epoch_max: 2
     description: After a daemon restart, send the multicast PCP ANNOUNCE on every LAN interface and never on the external
-      interface.
+      interface. Its Epoch Time starts at 0 again (RFC 6887 8.5), also with system_uptime=yes, which the fixture sets.
   # RFC 6887 §14.1.3: the restart ANNOUNCE MAY be repeated up to ten times, "provided that the interval between
   # the first two notifications is at least 250 ms, and the interval between subsequent notification at least
   # doubles", with an Epoch Time that reflects the elapsed time. min_gap_ratio is 1.9 rather than 2 only to absorb
@@ -534,6 +535,36 @@ sections:
   cases:
   # RFC 6887 §14: a server MUST implement the ANNOUNCE Opcode or Mapping Update and SHOULD implement both.
   # miniupnpd implements only ANNOUNCE (see 'Unsolicited ANNOUNCE'); these cases cover the other mechanism.
+  - name: announce-epoch-reset-after-wan-change
+    protocol: pcp
+    families: [ipv4]
+    requires: [wan-renumber]
+    known_failure: "miniupnpd opens its interface watcher only with UPnP on (miniupnpd.c, 'if (sudp >= 0)'); with only\
+      \ PCP/NAT-PMP it misses the WAN address change and sends no ANNOUNCE."
+    request:
+      kind: wan_renumber
+      mapping:
+        version: 2
+        opcode: 1
+        lifetime: 3600
+        client: source
+        nonce_hex: 5a5a5a5a5a5a5a5a5a5a5a5a
+        protocol_number: 17
+        internal_port: 40140
+        external_port: 0
+        external_address: '::'
+    expect:
+      kind: unsolicited_announce
+      source_port: 5351
+      destination_port: 5350
+      destinations: {ipv4: 224.0.0.1}
+      length: 24
+      version: 2
+      opcode: ANNOUNCE_RESPONSE
+      result: [SUCCESS]
+      epoch_max: 2
+    description: "RFC 6887 \xA78.5: after the external address changes, the Epoch Time is reset; the multicast ANNOUNCE the\
+      \ change makes carries an Epoch Time near 0."
   - name: mapping-update-after-wan-change
     protocol: pcp
     families: [ipv4]

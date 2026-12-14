@@ -1586,16 +1586,22 @@ def check_announce_retransmission(name, packets, expect):
     return problems
 
 
-def lan_announce_problems(directory, names, expect, family):
-    """Every LAN capture has to hold the ANNOUNCE packets the expectation describes."""
+def lan_announce_problems(directory, names, expect, family, since=None):
+    """Every LAN capture has to hold the ANNOUNCE packets the expectation describes; with `since`
+    (a time.time() value), only those captured after it count."""
     problems = []
     for name in names:
         interface = Path(name).stem
-        packets = matching_udp_packets(os.path.join(directory, name), expect, family, True)
+        packets = [packet for packet in matching_udp_packets(os.path.join(directory, name), expect, family, True)
+                   if since is None or packet[5] >= since]
         if not packets:
             problems.append(f"no ANNOUNCE to {expect['destinations'][family]} on {interface}")
-        elif "min_count" in expect:
+            continue
+        if "min_count" in expect:
             problems += check_announce_retransmission(interface, packets, expect)
+        epoch = struct.unpack("!I", packets[0][4][8:12])[0]
+        if "epoch_max" in expect and epoch > expect["epoch_max"]:
+            problems.append(f"{interface}: ANNOUNCE Epoch Time {epoch}, expected at most {expect['epoch_max']}")
     return problems
 
 
@@ -1765,8 +1771,8 @@ def run_wan_renumber(case, args):
     in DIRECTORY."""
     expect = case["expect"]
     spec = case["request"]
-    if expect["kind"] != "mapping_update":
-        raise AssertionError("wan_renumber needs a mapping_update expectation")
+    if expect["kind"] not in ("mapping_update", "unsolicited_announce"):
+        raise AssertionError("wan_renumber needs a mapping_update or unsolicited_announce expectation")
     if not fixture_supports(args, "wan-renumber"):
         raise AssertionError("wan_renumber requires a fixture with wan-renumber")
     if args.capture_dir:
@@ -1789,13 +1795,21 @@ def run_wan_renumber(case, args):
                 if len(created) < pcp_packet_encoding.MAP_REQUEST_SIZE or created[3] != 0:
                     name = pcp_packet_encoding.result_name("pcp", created[3]) if len(created) > 3 else "a short reply"
                     raise AssertionError(f"creating the mapping returned {name}")
+                changed_at = time.time()
                 run_fixture(args, "wan-renumber-change", directory)
                 updates = receive_mapping_updates(sock, router, request, WAN_RENUMBER_WINDOW,
                                                   spec.get("refresh_after_ms"))
-            problems = mapping_update_problems(updates, request, created, expect, router[1])
-            assert not problems, "; ".join(problems)
+            if expect["kind"] == "mapping_update":
+                problems = mapping_update_problems(updates, request, created, expect, router[1])
+                assert not problems, "; ".join(problems)
         finally:
             run_fixture(args, "wan-renumber-stop", directory)
+        if expect["kind"] == "unsolicited_announce":
+            # the ANNOUNCE the change makes; the captures (lan-N.pcap) stop with wan-renumber-stop
+            lan = sorted(name for name in os.listdir(directory) if re.fullmatch(r"lan-\d+\.pcap", name))
+            assert lan, "fixture produced no LAN capture"
+            problems = lan_announce_problems(directory, lan, expect, args.family, since=changed_at)
+            assert not problems, "; ".join(problems)
     finally:
         if cleanup:
             shutil.rmtree(cleanup, ignore_errors=True)

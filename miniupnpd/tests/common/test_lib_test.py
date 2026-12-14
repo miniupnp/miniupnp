@@ -1349,6 +1349,33 @@ class DaemonRestartTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "no LAN or WAN capture"):
             run({"wan-0.pcap": pcap()}, "ipv4")
 
+        def announce(epoch):
+            frame = bytearray(ipv4)
+            frame[14 + 20 + 8 + 8:14 + 20 + 8 + 12] = struct.pack("!I", epoch)
+            return bytes(frame)
+
+        bounded = {**case, "expect": {**case["expect"], "epoch_max": 2}}
+        for epoch in (0, 110344):
+            files = {"lan-0.pcap": pcap(announce(epoch)), "wan-0.pcap": pcap()}
+            with patch.object(subprocess, "run", fake_fixture(files)):
+                if epoch:
+                    with self.assertRaisesRegex(AssertionError, "lan-0: ANNOUNCE Epoch Time 110344, expected at most 2"):
+                        run_daemon_restart(bounded, restart_args("ipv4"))
+                else:
+                    run_daemon_restart(bounded, restart_args("ipv4"))
+
+        # an address change: only the ANNOUNCE captured after it counts
+        with tempfile.TemporaryDirectory() as directory:
+            with open(os.path.join(directory, "lan-0.pcap"), "wb") as handle:
+                handle.write(pcap(announce(3), announce(0), times=[100, 200]))
+
+            def problems(since):
+                return lib_test.lan_announce_problems(directory, ["lan-0.pcap"], bounded["expect"], "ipv4", since)
+
+            self.assertEqual(problems(150), [])
+            self.assertEqual(problems(50), ["lan-0: ANNOUNCE Epoch Time 3, expected at most 2"])
+            self.assertEqual(problems(300), ["no ANNOUNCE to 224.0.0.1 on lan-0"])
+
 
 def map_reply(request, result=0, epoch=10, external="198.51.100.1", options=b""):
     """A MAP response for the MAP `request`: header, the request's nonce and internal port, `external`."""
