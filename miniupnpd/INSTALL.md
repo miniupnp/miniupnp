@@ -8,9 +8,13 @@ Mirror: https://miniupnp.tuxfamily.org/
 
 GitHub: https://github.com/miniupnp/miniupnp
 
+## Introduction
+
 If you find some outdated information in this documentation, please fix
 or report the issue on https://github.com/miniupnp/miniupnp or the web
 forum https://miniupnp.tuxfamily.org/
+
+### Build in another directory
 
 Note : building from another directory than the source directory is now
 supported. Instead of just
@@ -29,6 +33,62 @@ cd build
 
 It writes `Makefile`, `config.h` and the other build files to the current
 directory.
+
+## Configure arguments
+
+`./configure -h` lists all arguments. To change more settings, edit `config.h`.
+
+### Features
+
+| Argument | What it does | When to use it |
+|----------|--------------|----------------|
+| `--ipv6` | Enable IPv6 | Your LAN or WAN uses IPv6. It lets PCP, and UPnP with `--igd2`, open IPv6 pinholes. |
+| `--igd2` | Build an IGDv2 instead of an IGDv1 | Your clients use IGDv2, or you want UPnP IPv6 pinholes (with `--ipv6`). |
+| `--strict` | Stricter compliance with UPnP specifications | You want miniupnpd to reject requests that do not follow the UPnP specifications. |
+| `--leasefile` | Enable lease file | You want port mappings to be kept across a restart (`lease_file` in `miniupnpd.conf`). |
+| `--vendorcfg` | Enable configuration of manufacturer info | You want to set the friendly name, manufacturer and model in `miniupnpd.conf`. |
+| `--portinuse` | Enable port in use check | You want to refuse a mapping when the router itself already uses the port. |
+| `--regex` | Enable description regex filter | You want permission rules that allow or deny by the mapping description. |
+| `--https` | Enable HTTPS support (for IGDv2) | Your IGDv2 clients use HTTPS. Needs OpenSSL. |
+| `--https-cert=/path` | Path to the HTTPS certificate (default: `/etc/miniupnpd/certificate.pem`) | The certificate is in another place. |
+| `--https-key=/path` | Path to the HTTPS private key (default: `/etc/miniupnpd/private-key.pem`) | The private key is in another place. |
+| `--uda-version=x.x` | Set advertised UPnP version (default: 1.1) | A client needs another UPnP Device Architecture version (1.0, 1.1 or 2.0). |
+| `--disable-pppconn` | Disable WANPPPConnection | Your clients use only WANIPConnection. By default WANPPPConnection is also shown, for clients that use it by mistake. |
+
+#### Experimental features
+
+| Argument | What it does | When to use it |
+|----------|--------------|----------------|
+| `--pcp-peer` | Enable PCP PEER operation | You want to test the PCP PEER opcode (RFC 6887). |
+| `--enable-udplite` | Enable UDPLITE (RFC 3828) support | You want to test port mappings for the UDP-Lite protocol. |
+
+### Firewall
+
+| Argument | What it does | When to use it |
+|----------|--------------|----------------|
+| `--firewall=<name>` | Force firewall type (nftables, iptables, pf, ipf, ipfw) | configure finds the wrong firewall, or you build for another firewall. |
+| `--libpfctl` | Use libpfctl | You use pf on FreeBSD before 15. FreeBSD 15 and later use libpfctl by default. |
+| `--iptablespath=/path` | Use a specific version of iptables | You build against iptables sources, not the system iptables. |
+
+### Operating system and environment
+
+| Argument | What it does | When to use it |
+|----------|--------------|----------------|
+| `--getifaddrs` | Use `getifaddrs()` to get the interface addresses | The default `ioctl()` method does not get your interface addresses. |
+| `--v6sockets-v6only` | IPv6 sockets do not accept IPv4 (`sysctl net.inet6.ip6.v6only=1`) | Your system has IPv6 sockets that do not accept IPv4. |
+| `--systemd` | Include support for systemd process management | You run miniupnpd as a systemd service. It uses `sd_notify()` and does not fork. Needs libsystemd. |
+| `--disable-fork` | Do not go to background and do not write pid file | A process manager (not systemd) runs miniupnpd in the foreground. |
+| `--host-os=<name>` | For cross build: output of `uname -s` on the host machine | You build for another machine. |
+| `--host-os-version=x.x` | For cross build: output of `uname -r` on the host machine | You build for another machine. |
+| `--host-machine=<arch>` | For cross build: output of `uname -m` on the host machine | You build for another machine. |
+
+### Build
+
+| Argument | What it does | When to use it |
+|----------|--------------|----------------|
+| `--help` | Show this help | You want the list of arguments. |
+| `--debug` | `#define DEBUG 1` | You debug miniupnpd. It logs more. On Linux it also builds with `-O0 -g` and the address, undefined and leak sanitizers. |
+| `--disable-tests` | Do not build tests | You do not run `make check`. |
 
 ## \*BSD/pf
 
