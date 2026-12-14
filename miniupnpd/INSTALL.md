@@ -898,6 +898,31 @@ With these rules:
 
 ## Run
 
+### Check that it works
+
+Start miniupnpd in the foreground, with its log on the terminal:
+
+```sh
+miniupnpd -d -f /etc/miniupnpd/miniupnpd.conf
+```
+
+For more details, set `log_level=debug`.
+
+On a LAN host, use `upnpc` from miniupnpc to find the router and to add a
+mapping:
+
+```sh
+upnpc -s
+upnpc -r 12345 tcp
+upnpc -l
+upnpc -d 12345 tcp
+```
+
+- `-s` shows the connection status and the public IP address.
+- `-r` maps TCP port 12345 to this host.
+- `-l` lists the mappings.
+- `-d` deletes the mapping.
+
 ### Stop the daemon
 
 As root:
