@@ -31,6 +31,20 @@ another one, use `--firewall=<name>`.
 | [ipf](https://docs.freebsd.org/en/books/handbook/firewalls/#firewalls-ipf) (legacy) | | [\*BSD,\*Solaris/ipf](#bsdsolarisipf) |
 | [ipfw](https://docs.freebsd.org/en/books/handbook/firewalls/#firewalls-ipfw) (legacy) | | [macOS/ipfw](#macosipfw) |
 
+### Install a package
+
+If you do not need to change the build, install the package of your system.
+Then continue with [Configuration](#configuration).
+
+| System | Command |
+|--------|---------|
+| [Debian](https://packages.debian.org/stable/miniupnpd) | `apt-get install miniupnpd miniupnpd-nftables`<br>or `miniupnpd-iptables` for the legacy iptables backend |
+| [FreeBSD](https://cgit.freebsd.org/ports/tree/net/miniupnpd) | `pkg install miniupnpd` |
+| [OpenBSD](https://openports.pl/path/net/miniupnp/miniupnpd) | `pkg_add miniupnpd` |
+
+The FreeBSD package reads `/usr/local/etc/miniupnpd.conf`, not
+`/etc/miniupnpd.conf`.
+
 ### Build in another directory
 
 You can build in the source directory with `./configure`, or in another
