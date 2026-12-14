@@ -2242,6 +2242,9 @@ init(int argc, char * * argv, struct runtime_vars * v)
 #endif /* TOMATO */
 
 	set_startup_time();
+#if defined(ENABLE_NATPMP) || defined(ENABLE_PCP)
+	epoch_origin = upnp_time();
+#endif
 
 	/* presentation url */
 	if(presurl)

@@ -1578,9 +1578,6 @@ static void createPCPResponse(unsigned char *response, const pcp_info_t *pcp_msg
 
 	response[1] = pcp_msg_info->opcode | 0x80;	/* r_opcode */
 	response[3] = pcp_msg_info->result_code;
-	if(epoch_origin == 0) {
-		epoch_origin = startup_time;
-	}
 	WRITENU32(response + 8, upnp_time() - epoch_origin); /* epochtime */
 	switch (pcp_msg_info->result_code) {
 	/*long lifetime errors*/

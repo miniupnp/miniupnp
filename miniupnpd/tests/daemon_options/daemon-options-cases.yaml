@@ -1095,8 +1095,9 @@ sections:
     expect:
       kind: steps
     description: The NAT-PMP epoch counts from the start of the daemon.
-  - name: system-uptime-on
-    platform: linux
+  - name: epoch-starts-at-0-with-system-uptime
+    description: With system_uptime=yes the NAT-PMP epoch still starts at 0 when the daemon starts (RFC 6886
+      3.6).
     protocol: daemon
     families:
     - ipv4
@@ -1107,10 +1108,34 @@ sections:
       kind: option_steps
       steps:
       - natpmp_address:
-          epoch_is_uptime: true
+          epoch_below: 5
     expect:
       kind: steps
-    description: system_uptime=yes makes the epoch the uptime of the system.
+
+  - name: epoch-back-to-0-after-restart
+    description: With system_uptime=yes and no lease_file, a restart loses the mappings and the NAT-PMP epoch
+      starts at 0 again (RFC 6886 3.6).
+    protocol: daemon
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - system_uptime=yes
+    - lease_file=@OFF@
+    request:
+      kind: option_steps
+      steps:
+      - natpmp_map:
+          port: 46340
+      - router:
+          command: restart
+          contains:
+          - restarted
+      - natpmp_address:
+          epoch_below: 5
+    expect:
+      kind: steps
+
   - name: clean-ruleset-removes-idle
     protocol: daemon
     families:

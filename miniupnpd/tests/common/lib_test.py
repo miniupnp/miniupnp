@@ -3977,9 +3977,6 @@ def natpmp_address_step(sock, address, spec):
         assert fields["address"] == spec["equals"], fields["address"]
     if "epoch_below" in spec:
         assert fields["epoch"] < spec["epoch_below"], f"epoch {fields['epoch']}"
-    if spec.get("epoch_is_uptime"):
-        with open("/proc/uptime", encoding="ascii") as uptime:
-            assert abs(float(uptime.read().split()[0]) - fields["epoch"]) < 60, f"epoch {fields['epoch']}"
 
 
 def natpmp_map_step(sock, address, spec):
