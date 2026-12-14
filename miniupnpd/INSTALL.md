@@ -398,9 +398,39 @@ On FreeBSD, `pfctl -s nat` shows the `rdr-anchor` line.
 
 ### Run
 
-Run miniupnpd as root.
+Run miniupnpd as root. It needs the rights to change the pf rules.
 
-It needs the rights to change the pf rules.
+```sh
+/sbin/miniupnpd -f /etc/miniupnpd.conf
+```
+
+`make install` installs no rc script. The packages have one. On FreeBSD,
+with the [`net/miniupnpd`](https://cgit.freebsd.org/ports/tree/net/miniupnpd)
+port:
+
+```sh
+sysrc miniupnpd_enable=YES
+service miniupnpd start
+```
+
+On OpenBSD, with the
+[`net/miniupnp/miniupnpd`](https://openports.pl/path/net/miniupnp/miniupnpd)
+package:
+
+```sh
+rcctl enable miniupnpd
+rcctl start miniupnpd
+```
+
+### Remove the rules
+
+miniupnpd does not remove its rules when it stops. To show and to flush
+the rules in the anchor:
+
+```sh
+pfctl -a miniupnpd -s rules
+pfctl -a miniupnpd -F all
+```
 
 ### Workarounds
 
