@@ -694,7 +694,66 @@ Other ways to generate a UUID:
 | `serial` | none | Serial number in the XML description. |
 | `model_number` | none | Model number in the XML description. |
 | `presentation_url` | HTTP address on port 80 | Presentation URL. An empty value removes it, and then Windows shows no icon in "Network Connections". |
-| `force_igd_desc_v1` | `no` | Report IGDv1 in the root description. |
+| `force_igd_desc_v1` | `no` | Report IGDv1 in the root description. Read [IGDv1 and IGDv2](#igdv1-and-igdv2). |
+
+##### IGDv1 and IGDv2
+
+Without `--igd2`, miniupnpd is an IGDv1 device. With `--igd2`, it is an IGDv2
+device.
+
+An IGDv2 build can send the IGDv1 XML descriptions in two ways:
+
+- To all clients, with `force_igd_desc_v1=yes`.
+- To Microsoft clients only, always. Read [Microsoft clients](#microsoft-clients).
+
+| Behaviour | IGDv1 | IGDv2 | Microsoft clients | `force_igd_desc_v1=yes` |
+|-----------|-------|-------|-------------------|-------------------------|
+| Scope | Build without `--igd2` | Build with `--igd2` | Each HTTP request | All clients |
+| SSDP discovery | v1 | v2 | v2 | v2 |
+| InternetGatewayDevice | v1 | v2 | v1 | v1 |
+| WANDevice | v1 | v2 | v1 | v1 |
+| WANConnectionDevice | v1 | v2 | v1 | v1 |
+| WANIPConnection | v1 | v2 | v1 | v1 |
+| WANIPv6FirewallControl | Not built | Shown\* | Hidden | Hidden |
+| DeviceProtection | Not built | Shown\* | Hidden | Hidden |
+| `AddAnyPortMapping` | Hidden | Shown | Hidden | Hidden |
+| `DeletePortMappingRange` | Hidden | Shown | Hidden | Hidden |
+| `GetListOfPortMappings` | Hidden | Shown | Hidden | Hidden |
+| State variables | v1 | v2 | v2 | v2 |
+| SOAP error codes and limits (see below) | v1 | v2 | v2 | v2 |
+| SOAP answers `AddAnyPortMapping`, `DeletePortMappingRange` and `GetListOfPortMappings` | Yes | Yes | Yes | Yes |
+
+\* If the build has the service: WANIPv6FirewallControl needs `--ipv6`, and
+DeviceProtection is off by default.
+
+<details>
+<summary>SOAP error codes and limits</summary>
+
+| Case | IGDv1 | IGDv2 | Microsoft clients | `force_igd_desc_v1=yes` |
+|------|-------|-------|-------------------|-------------------------|
+| `AddPortMapping`: internal client is not the caller (`secure_mode`) | 718 | 606 | v2 | v2 |
+| `AddPortMapping`: permission rules deny | 718 | 606 | v2 | v2 |
+| `AddPortMapping`: port in use on the router (`--portinuse`) | 718 | 729 | v2 | v2 |
+| `AddPortMapping`: lease duration 0 or over 604800 s | Kept | Set to 604800 | v2 | v2 |
+| `AddPortMapping`: RemoteHost is a host name | 402 | Accepted | v2 | v2 |
+| `DeletePortMapping`: mapping of another client (`secure_mode`) | 714 | 606 | v2 | v2 |
+
+</details>
+
+Only the XML descriptions change. miniupnpd still answers the IGDv2 SOAP actions. For example, a client can still call `AddAnyPortMapping`, also in an IGDv1 build.
+
+Avoid `force_igd_desc_v1=yes`. UPnP Device Architecture 1.1 (section 1.3.2) requires new device versions to be backward compatible, so an IGDv1 client must also work with an IGDv2 device. If a client does not, it does not follow the UPnP standard. Report it to the client vendor, and open an issue on https://github.com/miniupnp/miniupnp, as users did for the Microsoft clients.
+
+##### Microsoft clients
+
+Microsoft clients stop using UPnP when the description lists an IGDv2 action, such as `GetListOfPortMappings`. For details, read issue
+[#539](https://github.com/miniupnp/miniupnp/issues/539).
+
+miniupnpd finds Microsoft clients by the HTTP `User-Agent:` header. The header contains "microsoft" (in any case) or "FDSSDP", for example:
+
+```http
+User-Agent: Microsoft-Windows/10.0 UPnP/1.0
+```
 
 #### NAT-PMP and PCP
 
