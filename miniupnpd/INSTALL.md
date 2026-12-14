@@ -239,7 +239,39 @@ apt-get install libcap-ng-dev uuid-dev libmnl-dev libnetfilter-conntrack-dev
 - `libmnl` for netlink, needed by `libnetfilter_conntrack`
 - `libnetfilter_conntrack` for PCP, to find the external address of a connection
 
-#### 2. Set up the iptables rules
+#### 2. Configure
+
+```sh
+./configure --firewall=iptables
+```
+
+Without `--firewall=iptables`, `configure` selects nftables if the `nft`
+command is installed.
+
+If you do not use iptables from your system, give the path to the iptables
+sources:
+
+```sh
+./configure --firewall=iptables --iptablespath=/path/to/iptables
+```
+
+To change more settings, edit `config.h`.
+
+#### 3. Build
+
+```sh
+make
+```
+
+#### 4. Install, as root
+
+```sh
+make install
+```
+
+This installs a `/etc/init.d/miniupnpd` script and the configuration files in `/etc/miniupnpd`.
+
+### Set up the iptables rules
 
 miniupnpd uses libiptc, which changes the legacy iptables tables. On Debian,
 the `iptables` command changes the nftables tables by default. Select the
@@ -250,45 +282,19 @@ update-alternatives --set iptables /usr/sbin/iptables-legacy
 update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
 ```
 
-Run these scripts. `-i` gives the WAN interface. Without it, the scripts use
+miniupnpd adds its rules to chains that must exist before it starts. These
+scripts create them. `-i` gives the WAN interface. Without it, the scripts use
 the interface of the default route.
 
 ```sh
-netfilter/iptables_init.sh -i eth1
-netfilter/ip6tables_init.sh -i eth1
+/etc/miniupnpd/iptables_init.sh -i eth1
+/etc/miniupnpd/ip6tables_init.sh -i eth1
 ```
-
-Always run them before the daemon. They set up the initial rules and chains.
-
-#### 3. Configure
-
-```sh
-./configure
-vi config.h
-```
-
-If you do not use iptables from your system, give the path to the iptables
-sources:
-
-```sh
-./configure --iptablespath=/path/to/iptables-1.4.1
-```
-
-#### 4. Build
-
-```sh
-make
-```
-
-#### 5. Install, as root
-
-```sh
-make install
-```
-
-This installs a `/etc/init.d/miniupnpd` script and the configuration files in `/etc/miniupnpd`.
 
 ### Run
+
+The init script runs the `*_init.sh` scripts before the daemon starts, and the
+`*_removeall.sh` scripts after it stops. It runs them without `-i`.
 
 The `/etc/init.d/miniupnpd` script takes a start, stop or restart argument.
 
@@ -300,7 +306,8 @@ Run it as root:
 
 ### Remove the rules
 
-To flush all rules that the daemon added, at any time:
+To flush all rules that the daemon added, at any time, from the source
+directory (`make install` does not install these scripts):
 
 ```sh
 netfilter/iptables_flush.sh
@@ -310,8 +317,8 @@ netfilter/ip6tables_flush.sh
 To get back to the initial iptables state after you stop the daemon:
 
 ```sh
-netfilter/iptables_removeall.sh -i eth1
-netfilter/ip6tables_removeall.sh -i eth1
+/etc/miniupnpd/iptables_removeall.sh -i eth1
+/etc/miniupnpd/ip6tables_removeall.sh -i eth1
 ```
 
 ## \*BSD/pf
