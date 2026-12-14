@@ -1561,18 +1561,30 @@ SetDefaultConnectionService(struct upnphttp * h, const char * action, const char
 	struct NameValueParserData data;
 	char * p;
 	ParseNameValue(h->req_buf + h->req_contentoff, h->req_contentlen, &data);
+	/* Layer3Forwarding:1 Service
+	 * 2.2.1. DefaultConnectionService
+	 * This variable specifies a connection service instance in
+	 * a WANConnectionDevice, one or more of which could be defined in
+	 * a WANDevice. A comma-separated 2-tuple uniquely identifies the service:
+	 * uuid:device-UUID:WANConnectionDevice:v,urn:upnp-org:serviceId:serviceID
+	 * An example of a 2-tuple string follows:
+	 * “uuid:44f5824f-c57d-418c-a131-f22b34e14111:WANConnectionDevice:1,urn:upnp-org:serviceId:WANPPPConn1” */
 	p = GetValueFromNameValueList(&data, "NewDefaultConnectionService");
 	if(p) {
-		/* 720 InvalidDeviceUUID
-		 * 721 InvalidServiceID
-		 * 723 InvalidConnServiceSelection */
+		/* 720 InvalidDeviceUUID : The UUID of a device specified in
+		 *                         the action arguments is invalid
+		 * 721 InvalidServiceID : The Service ID of a service specified
+		 *                        in the action arguments is invalid
+		 * 723 InvalidConnServiceSelection : The selected connection service
+		 *                    instance cannot be set as a default connection */
 #ifdef UPNP_STRICT
+#define UPNP_UUIDLEN (sizeof("uuid:00000000-0000-0000-0000-000000000000") - 1)
 		char * service;
 		service = strchr(p, ',');
-		if(0 != memcmp(uuidvalue_wcd, p, sizeof("uuid:00000000-0000-0000-0000-000000000000") - 1)) {
-			SoapError(h, UPNP_ERR_720_INVALID_DEVICE_UUID);
-		} else if(service == NULL || 0 != strcmp(service+1, SERVICE_ID_WANIPC)) {
+		if(service == NULL || 0 != strcmp(service+1, SERVICE_ID_WANIPC)) {
 			SoapError(h, UPNP_ERR_721_INVALID_SERVICE_ID);
+		} else if((service - p) < (long)UPNP_UUIDLEN || 0 != memcmp(uuidvalue_wcd, p, UPNP_UUIDLEN)) {
+			SoapError(h, UPNP_ERR_720_INVALID_DEVICE_UUID);
 		} else
 #endif
 		{
