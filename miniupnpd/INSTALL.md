@@ -25,8 +25,8 @@ another one, use `--firewall=<name>`.
 
 | Backend | Systems | Section |
 |---------|---------|---------|
-| Linux/[nftables](https://netfilter.org/projects/nftables/) | Most Linux distributions | [Linux/netfilter nftables](#linuxnetfilter-nftables) |
-| Linux/[iptables](https://netfilter.org/projects/iptables/) (legacy) | [FreshTomato](https://github.com/FreshTomato-Project/freshtomato-arm/blob/arm-master/release/src-rt-6.x.4708/router/Makefile), [AstLinux](https://github.com/astlinux-project/astlinux/blob/master/package/miniupnpd/miniupnpd.mk) | [Linux/netfilter](#linuxnetfilter) |
+| Linux/[nftables](https://netfilter.org/projects/nftables/) | Most Linux distributions | [Linux/nftables](#linuxnftables) |
+| Linux/[iptables](https://netfilter.org/projects/iptables/) (legacy) | [FreshTomato](https://github.com/FreshTomato-Project/freshtomato-arm/blob/arm-master/release/src-rt-6.x.4708/router/Makefile), [AstLinux](https://github.com/astlinux-project/astlinux/blob/master/package/miniupnpd/miniupnpd.mk) | [Linux/iptables (legacy)](#linuxiptables-legacy) |
 | [pf](https://www.openbsd.org/faq/pf/) | OpenBSD, pfSense, macOS, Solaris | [\*BSD/pf](#bsdpf), [macOS/pf](#macospf) |
 | [ipf](https://docs.freebsd.org/en/books/handbook/firewalls/#firewalls-ipf) (legacy) | | [\*BSD,\*Solaris/ipf](#bsdsolarisipf) |
 | [ipfw](https://docs.freebsd.org/en/books/handbook/firewalls/#firewalls-ipfw) (legacy) | | [macOS/ipfw](#macosipfw) |
@@ -101,186 +101,408 @@ directory.
 | `--debug` | `#define DEBUG 1` | You debug miniupnpd. It logs more. On Linux it also builds with `-O0 -g` and the address, undefined and leak sanitizers. |
 | `--disable-tests` | Do not build tests | You do not run `make check`. |
 
-## \*BSD/pf
+## Linux/nftables
 
-### To Build and Install :
+### Build and install
 
-- first use `./configure`
-  For more details about options :
-  ```sh
-  ./configure -h
-  ```
-  then edit `config.h` to fine tune to your preferences.
-- use BSD make to compile.
-- add "`rdr-anchor miniupnpd`" or/and "`anchor miniupnpd`" lines to `/etc/pf.conf`
-  (Since OpenBSD 4.7, `rdr-anchor` lines are no longer used and should be
-  removed, leaving only the anchor lines).
-- some FreeBSD users reported that it is also necessary for them
-  to explicitly allow udp traffic on 239.0.0.0/8 by adding the two following
-  lines to `/etc/pf.conf` :
-  ```
-  pass out on $int_if from any to 239.0.0.0/8 keep state
-  pass in on $int_if from any to 239.0.0.0/8 keep state
-  ```
-- don't forget to "`pfctl -f /etc/pf.conf`"
-- you can check your modifications are taken into account with
-  "`pfctl -s nat`" and "`pfctl -s rule`". Look for the "`rdr-anchor miniupnpd`"
-  (if applicable) and/or "`anchor miniupnpd`" lines.
-- OpenBSD users may need to add a `multicast_host=` line to `/etc/rc.conf.local`
-  see `$man 8 netstart`
-- install as root using :
-  ```sh
-  make install
-  ```
-  or
-  ```sh
-  PREFIX=/usr/local make install
-  ```
-- run as root : The daemon needs rights to modify pf rules.
+#### 1. Install the libraries
 
-## \*BSD,\*Solaris/ipf
-
-configure tries to detect whether ipf or pf should be
-used. If it fails, you can use `./configure --firewall=ipf`
-Installation steps are almost the same as with pf.
-
-\*Solaris users would be interested in reading informations from :
-https://web.archive.org/web/20110506013706/http://blogs.sun.com/avalon/category/IPFilter
-
-## macOS/ipfw
-
-- To enable non standard compilation options,
-  ```sh
-  ./configure -h
-  ```
-- use either '`bsdmake -f Makefile.bsd`' (if available) or '`make`' to build
-
-## macOS/pf
-
-Starting with Mac OS X 10.7 Lion, pf replaced ipfw as the macOS firewall.
-also bsdmake is not available anymore.
-Make sure you have installed the Xcode command line tools (from the
-Xcode Preferences menu or using '`xcode-select --install`' command)
-
-You need to download xnu sources : https://opensource.apple.com/tarballs/xnu/
-- If version of xnu >= 4570,
-  ```sh
-  ./configure
-  ```
-  Then edit `config.h`, adding line "`#define PFVAR_NEW_STYLE`" to it.
-
-```sh
-INCLUDES="-I.../xnu/bsd -I.../xnu/libkern" make
-```
-
-## Linux/netfilter
-
-### To build and install :
-
-- make sure you have libiptc available on your system :
-  if you are using debian :
-  ```sh
-  apt-get install iptables-dev
-  ```
-  or
-  ```sh
-  apt-get install libxtables-dev libiptc-dev
-  ```
-  Other useful debian packages : libmnl-dev, libnetfilter-conntrack-dev.
-  Some versions of the iptables-dev package don't include the
-  necessary files : read "how to get libiptc with its headers on debian" below.
-  In anycase, libiptc is available in iptables sources packages
-  from http://netfilter.org
-- You should also have libcap/libcap-ng for privilege dropping:
-  ```sh
-  apt-get install libcap-ng-dev
-  ```
-  And libuuid to generate uuid at runtimes for events:
-  ```sh
-  apt-get install uuid-dev
-  ```
-- edit and run `netfilter/iptables_init.sh` shell script.
-  This script must allways be run before the daemon
-  to set up initial rules and chains.
-- Build and edit the `config.h` file
-  ```sh
-  ./configure
-  vi config.h
-  ```
-- Build the daemon
-  ```sh
-  make
-  ```
-  If not using iptables from your system,
-  ```sh
-  ./configure --iptablespath=/path/to/iptables-1.4.1
-  make
-  ```
-- install as root using :
-  ```sh
-  make install
-  ```
-- A miniupnpd script should be installed to `/etc/init.d`
-  and the configuration files to `/etc/miniupnpd`
-- anytime, you can use the `netfilter/iptables_flush.sh`
-  script to flush all rules added by the daemon.
-- after killing the daemon, you can get back to
-  iptables initial state by running the `netfilter/iptables_removeall.sh`
-  script. Don't forget to edit the script to your convenience.
-
-NOTE: a `/etc/init.d/miniupnpd` script will be installed.
-If it suits you, you can use is with start, stop or restart argument (as root).
-
-```sh
-/etc/init.d/miniupnpd restart
-```
-
-### How to get libiptc with its headers on debian :
-
-(Note: that should be useless now that `netfilter/tiny_nf_nat.h` is included)
-- Use apt-get to get sources :
-  ```sh
-  apt-get source iptables
-  ```
-  you should then have an `iptables-x.x.x/` directory.
-- configure and compile :
-  ```sh
-  cd iptables-x.x.x/
-  ./configure --enable-static
-  make
-  ```
-- it is now possible to compile miniupnpd using the following command :
-  ```sh
-  ./configure --iptablespath=/path/to/iptables-x.x.x
-  make
-  ```
-
-## Linux/netfilter nftables
-
-install the required development libraries. For debian :
+On Debian, install as root:
 
 ```sh
 apt-get install libnftnl-dev libmnl-dev
 ```
 
-Also useful :
+Also useful:
 
 ```sh
-apt-get install libnetfilter-conntrack-dev
-apt-get install libcap-ng-dev
-apt-get install uuid-dev
+apt-get install libnetfilter-conntrack-dev libcap-ng-dev uuid-dev
 ```
 
-To build :
+#### 2. Configure and build
 
 ```sh
 ./configure --firewall=nftables
 make
 ```
 
-see :
+#### 3. Install, as root
+
+```sh
+make install
+```
+
+This installs `miniupnpd` in `/usr/sbin`, and `miniupnpd.conf` and the
+`nft_*.sh` scripts in `/etc/miniupnpd`. It also installs a
+`/etc/init.d/miniupnpd` script, or with `--systemd`, a `miniupnpd.service`
+unit.
+
+> [!WARNING]
+> `make install` does not copy `miniupnpd_functions.sh`, and the scripts do not
+> run without it. Copy it yourself:
+>
+> ```sh
+> cp netfilter_nft/scripts/miniupnpd_functions.sh /etc/miniupnpd/
+> ```
+
+### Set up the nftables rules
+
+miniupnpd adds its rules to chains that must exist before it starts.
+`nft_init.sh` creates them:
+
+```sh
+/etc/miniupnpd/nft_init.sh
+```
+
+It creates the `inet filter` table and the `miniupnpd`, `prerouting_miniupnpd`
+and `postrouting_miniupnpd` chains. It adds a jump to each from the `forward`,
+`prerouting` and `postrouting` chains. It keeps the tables and chains that
+already exist.
+
+> [!WARNING]
+> If the table has no `forward` chain, `nft_init.sh` creates one with the
+> policy `drop`. The router then forwards only the traffic of the mappings.
+> Create your `forward` chain before you run the script, or add your own rules.
+
+If you changed the table or chain names in `miniupnpd.conf`, give the file
+with `-f`:
+
+```sh
+/etc/miniupnpd/nft_init.sh -f /etc/miniupnpd/miniupnpd.conf
+```
+
+The init script and the systemd unit run `nft_init.sh` without `-f`.
+
+To use your own chains, read `netfilter_nft/README.md`.
+
+### Run
+
+The init script and the systemd unit run `nft_init.sh` before the daemon
+starts, and `nft_removeall.sh` after it stops.
+
+As root:
+
+```sh
+/etc/init.d/miniupnpd restart
+```
+
+Or, with `--systemd`:
+
+```sh
+systemctl enable --now miniupnpd
+```
+
+### Remove the rules
+
+To flush all rules that the daemon added, at any time:
+
+```sh
+/etc/miniupnpd/nft_flush.sh
+```
+
+To remove the tables that `nft_init.sh` created, after you stop the daemon:
+
+```sh
+/etc/miniupnpd/nft_removeall.sh
+```
+
+It removes only a table with the comment "created by miniupnpd init script",
+with all its chains.
+
+### See also
+
 - https://miniupnp.tuxfamily.org/forum/viewtopic.php?p=4370
 - https://github.com/miniupnp/miniupnp/pull/114
+
+## Linux/iptables (legacy)
+
+### Build and install
+
+#### 1. Install the libraries
+
+miniupnpd needs libiptc. On Debian, install as root:
+
+```sh
+apt-get install iptables libiptc-dev libxtables-dev
+```
+
+libiptc is also in the iptables source packages from https://netfilter.org
+
+Also recommended:
+
+```sh
+apt-get install libcap-ng-dev uuid-dev libmnl-dev libnetfilter-conntrack-dev
+```
+
+- `libcap-ng` for privilege dropping
+- `libuuid` to generate a UUID at run time for events
+- `libmnl` for netlink, needed by `libnetfilter_conntrack`
+- `libnetfilter_conntrack` for PCP, to find the external address of a connection
+
+#### 2. Set up the iptables rules
+
+miniupnpd uses libiptc, which changes the legacy iptables tables. On Debian,
+the `iptables` command changes the nftables tables by default. Select the
+legacy commands, so that the scripts and miniupnpd use the same tables:
+
+```sh
+update-alternatives --set iptables /usr/sbin/iptables-legacy
+update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
+```
+
+Run these scripts. `-i` gives the WAN interface. Without it, the scripts use
+the interface of the default route.
+
+```sh
+netfilter/iptables_init.sh -i eth1
+netfilter/ip6tables_init.sh -i eth1
+```
+
+Always run them before the daemon. They set up the initial rules and chains.
+
+#### 3. Configure
+
+```sh
+./configure
+vi config.h
+```
+
+If you do not use iptables from your system, give the path to the iptables
+sources:
+
+```sh
+./configure --iptablespath=/path/to/iptables-1.4.1
+```
+
+#### 4. Build
+
+```sh
+make
+```
+
+#### 5. Install, as root
+
+```sh
+make install
+```
+
+This installs a `/etc/init.d/miniupnpd` script and the configuration files in `/etc/miniupnpd`.
+
+### Run
+
+The `/etc/init.d/miniupnpd` script takes a start, stop or restart argument.
+
+Run it as root:
+
+```sh
+/etc/init.d/miniupnpd restart
+```
+
+### Remove the rules
+
+To flush all rules that the daemon added, at any time:
+
+```sh
+netfilter/iptables_flush.sh
+netfilter/ip6tables_flush.sh
+```
+
+To get back to the initial iptables state after you stop the daemon:
+
+```sh
+netfilter/iptables_removeall.sh -i eth1
+netfilter/ip6tables_removeall.sh -i eth1
+```
+
+## \*BSD/pf
+
+### Build and install
+
+#### 1. Configure
+
+```sh
+./configure
+```
+
+For the options, read [Configure arguments](#configure-arguments).
+
+To change more settings, edit `config.h`.
+
+#### 2. Build with BSD make
+
+```sh
+make
+```
+
+#### 3. Install, as root
+
+```sh
+make install
+```
+
+Or, to install below `/usr/local`:
+
+```sh
+PREFIX=/usr/local make install
+```
+
+### Set up pf
+
+#### 1. Add the miniupnpd anchors to `/etc/pf.conf`
+
+On OpenBSD 4.7 and later, add only this line:
+
+```
+anchor miniupnpd
+```
+
+On FreeBSD and the other systems, add both lines:
+
+```
+rdr-anchor miniupnpd
+anchor miniupnpd
+```
+
+OpenBSD 4.7 [replaced the rdr rules](https://www.openbsd.org/47.html)
+with `rdr-to`, so it has no `rdr-anchor`.
+
+#### 2. Load the rules
+
+```sh
+pfctl -f /etc/pf.conf
+```
+
+#### 3. Check that the anchor lines are loaded
+
+```sh
+pfctl -s rules
+```
+
+On FreeBSD, `pfctl -s nat` shows the `rdr-anchor` line.
+
+### Run
+
+Run miniupnpd as root.
+
+It needs the rights to change the pf rules.
+
+### Workarounds
+
+#### OpenBSD: SSDP does not work
+
+By default, OpenBSD adds a reject route for the multicast range `224.0.0.0/4`.
+This route blocks SSDP.
+
+To remove the route, add this line to `/etc/rc.conf.local`:
+
+```
+multicast=YES
+```
+
+See [netstart](https://github.com/openbsd/src/blob/master/etc/netstart)
+and [rc.conf(8)](https://man.openbsd.org/rc.conf.8).
+
+#### FreeBSD: SSDP is blocked by pf
+
+Some users reported that pf blocked SSDP on the LAN interface.
+They had to allow UDP traffic to `239.0.0.0/8`.
+
+To allow it, add these lines to `/etc/pf.conf`:
+
+```
+pass out on $int_if from any to 239.0.0.0/8 keep state
+pass in on $int_if from any to 239.0.0.0/8 keep state
+```
+
+## \*BSD,\*Solaris/ipf
+
+### Build and install
+
+`./configure` tries to find out if the system uses ipf or pf.
+
+If it fails, select ipf:
+
+```sh
+./configure --firewall=ipf
+```
+
+The other steps are almost the same as for [pf](#bsdpf).
+
+### Solaris
+
+Solaris users can read more about IPFilter here:
+https://web.archive.org/web/20110506013706/http://blogs.sun.com/avalon/category/IPFilter
+
+## macOS/ipfw
+
+### Build and install
+
+#### 1. Configure
+
+```sh
+./configure
+```
+
+For non-standard options, read [Configure arguments](#configure-arguments)
+or run:
+
+```sh
+./configure -h
+```
+
+#### 2. Build
+
+If `bsdmake` is available, use it:
+
+```sh
+bsdmake -f Makefile.bsd
+```
+
+Otherwise use `make`:
+
+```sh
+make
+```
+
+## macOS/pf
+
+Starting with Mac OS X 10.7 Lion, pf replaced ipfw as the macOS firewall.
+
+`bsdmake` is not available anymore.
+
+### Build and install
+
+#### 1. Install the Xcode command line tools
+
+```sh
+xcode-select --install
+```
+
+You can also install them from the Xcode Preferences menu.
+
+#### 2. Get the xnu sources
+
+Download them from https://github.com/apple-oss-distributions/xnu/tags
+
+#### 3. Configure
+
+```sh
+./configure
+```
+
+If the xnu version is 4570 or later, add this line to `config.h`:
+
+```c
+#define PFVAR_NEW_STYLE
+```
+
+#### 4. Build
+
+Give the path to the xnu sources:
+
+```sh
+INCLUDES="-I.../xnu/bsd -I.../xnu/libkern" make
+```
 
 ## Configuration
 
