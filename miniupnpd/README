@@ -27,7 +27,7 @@ http://miniupnp.free.fr/nat-pmp.html
 NAT-PMP is the precursor of Port Control Protocol (PCP, RFC 6887).
 In 2013, support for PCP has been added too.
 
-Read the INSTALL file for instructions to compile, install and
+Read the INSTALL.md file for instructions to compile, install and
 configure miniupnpd on your system.
 
 Report bugs to miniupnp@free.fr or on the web forum
