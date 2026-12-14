@@ -506,138 +506,323 @@ INCLUDES="-I.../xnu/bsd -I.../xnu/libkern" make
 
 ## Configuration
 
-The configuration file is either installed to `/etc/miniupnpd.conf` (BSD)
-or `/etc/miniupnpd/miniupnpd.conf` (Linux)
-Almost all options are also available through command line switches.
+### Configuration file
 
-A basic configuration would set :
+miniupnpd reads its configuration file from:
 
-```
-ext_ifname :   WAN network interface (interface connected to the internet)
-listening_ip : LAN network interface (network where to supply NAT traversal)
+- `/etc/miniupnpd/miniupnpd.conf` on Linux and macOS
+- `/etc/miniupnpd.conf` on BSD and Solaris
+
+Use `-f` to read another file.
+
+On BSD, `make install` writes `/etc/miniupnpd.conf.sample`. Copy it to
+`/etc/miniupnpd.conf`.
+
+Almost all options are also available as command line switches.
+
+`miniupnpd.conf` has a comment above each option. The tables in this section
+give a short summary.
+
+`port` is an old name for `http_port`, and `enable_natpmp` is an old name for
+`enable_pcp_pmp`.
+
+### Basic configuration
+
+A basic configuration sets:
+
+```conf
+# WAN network interface (connected to the internet)
+ext_ifname=eth1
+# LAN network interface (where to supply NAT traversal)
+listening_ip=eth0
 enable_pcp_pmp=yes
 enable_upnp=yes
 ```
 
-and the permission rules (see below).
+A `#` starts a comment only at the start of a line.
 
-Historically, LAN had to be specified by IP/mask, such as
+It also needs permission rules. Read [Permission rules](#permission-rules).
 
+> [!NOTE]
+> `ext_ifname6`, `ipv6_listening_ip` and `ipv6_disable` need `--ipv6`.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `ext_ifname` | none | WAN network interface. |
+| `ext_ifname6` | `ext_ifname` | WAN network interface for IPv6, if it is not the same. Read [IPv6 WAN interface](#ipv6-wan-interface). |
+| `listening_ip` | none | LAN network interface or IP/mask. One line for each interface. Read [LAN interface](#lan-interface). |
+| `ipv6_listening_ip` | none | IPv6 address that the local services bind to. |
+| `ipv6_disable` | `no` | Turn off IPv6. |
+| `ext_ip` | none | Public IP address to use. Read [NAT behind NAT](#nat-behind-nat). |
+| `ext_allow_private_ipv4` | `no` | Allow a private IPv4 address on the WAN interface. |
+| `log_level` | `notice`<br>`warning` with `-d` | `error`, `warning`, `notice`, `info` or `debug`. `--log-level` and `MINIUPNPD_LOG_LEVEL` take precedence. Each `-v` raises it by one. |
+
+#### LAN interface
+
+Give the LAN interface name. miniupnpd reads its IPv4 address and mask:
+
+```conf
+listening_ip=eth0
 ```
+
+The old IP/mask form still works, but an IPv6 build needs the interface name:
+
+```conf
 listening_ip=192.168.0.1/24
 ```
 
-but if you compiled with IPv6 support, you need to specify an interface name :
+> [!NOTE]
+> The current code assumes that a LAN interface has only one IPv4 address.
 
-```
-listening_ip=eth0
-```
+Some CARP setups have more than one, and then miniupnpd can pick the wrong
+mask.
 
-The current code assumes there is only one IPv4 address assigned to LAN
-interfaces. That is not the case with some CARP setup, there is then a risk
-the wrong mask would be picked. You can force the mask when using interface
-names :
+To force the mask, add it to the interface name:
 
-```
+```conf
 listening_ip=eth0/24
 ```
 
-Some users want to use miniupnpd on a NAT router which is connected to the
-internet through another NAT router (NAT behind NAT). This kind of setup is
-strongly discouraged. By default, miniupnpd will refuses to launch when
-detecting a private (RFC1918) "WAN" IP address. The `ext_ip` option sould be
-added :
+#### NAT behind NAT
 
-```
-ext_ifname=eth1  # "WAN" network interface, whose IP could be 192.168.1.22
-ext_ip=80.1.2.3  # Real public IP address
+Some users run miniupnpd on a NAT router that is connected to the internet
+through another NAT router. Do not use this setup if you can avoid it.
+
+By default, miniupnpd refuses to start when the WAN IP address is private
+(RFC 1918). Set the real public IP address with `ext_ip`:
+
+```conf
+# WAN network interface, whose IP address could be 192.168.1.22
+ext_ifname=eth1
+# Real public IP address
+ext_ip=80.1.2.3
 listening_ip=eth0
 ```
 
-Please note that miniupnpd doesn't redirect any port on the other NAT router.
-UPNP requests forwarding is not implemented.
-In such NAT behind NAT setups, it is also possible to use STUN :
-See the `ext_perform_stun` / `ext_stun_host` / `ext_stun_port` options.
-If you know what you do and want to disable the restriction on the "WAN" IP
-address, you can use the option :
+miniupnpd does not map any port on the other NAT router.
 
-```
+It does not forward UPnP requests either.
+
+You can also use STUN:
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `ext_perform_stun` | `no` | Get the public IP address and the NAT type from a STUN server. `allow-filtered` ignores the CGNAT filter check. |
+| `ext_stun_host` | none | STUN server, as a host name or an IP address. |
+| `ext_stun_port` | `3478` | STUN server UDP port. |
+
+If you are sure that it is safe, you can turn off the check of the WAN IP address:
+
+```conf
 ext_allow_private_ipv4=yes
 ```
 
-it is also possible to set a different interface for IPv6 WAN
+#### IPv6 WAN interface
 
-```
+You can set a different interface for the IPv6 WAN:
+
+```conf
 ext_ifname=eth0
 ext_ifname6=sit0
 ```
 
-miniupnpd supports some kind of security check for allowing or disallowing
-redirection to be made. The UPnP permission rules are read from the
-`miniupnpd.conf` configuration file.
-When a new redirection is requested, permission rules are evaluated in
-top-down order and the first permission rule matched gives the response :
-redirection allowed or denied. If no rule is matching, the redirection is
-allowed, so it is a good practice to have a "catch all" deny permission
-rule at the end of your permission ruleset.
-Sample permission ruleset :
+### Frontends
 
+These options apply to UPnP, NAT-PMP and PCP.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `system_uptime` | `yes` | Report the system uptime, not the daemon uptime. UPnP uses it for the `Uptime` of `GetStatusInfo`. NAT-PMP and PCP use it as the epoch. With `lease_file`, use `yes`. |
+
+#### UPnP IGD
+
+> [!NOTE]
+> `https_port` needs `--https`.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `enable_upnp` | `yes` | Turn UPnP on or off. |
+| `secure_mode` | `yes` | UPnP clients can add mappings only to their own IP address. |
+| `http_port` | `0` | Port for HTTP (descriptions and SOAP). `0` = random port |
+| `https_port` | `0` | Port for HTTPS. `0` = random port |
+| `notify_interval` | `900` | Seconds between SSDP announcements. An announcement lives for twice this time. |
+| `minissdpdsocket` | `/var/run/minissdpd.sock` | UNIX socket of MiniSSDPd. If MiniSSDPd runs, it answers M-SEARCH. |
+| `bitrate_up` | WAN interface speed | Upload bitrate that miniupnpd reports, in bits per second. |
+| `bitrate_down` | WAN interface speed | Download bitrate that miniupnpd reports, in bits per second. |
+
+##### UUID
+
+The UPnP device needs a UUID.
+
+`make install` writes a new UUID to the installed `miniupnpd.conf` for you.
+On BSD, it writes it to `miniupnpd.conf.sample`.
+
+On macOS and Solaris, it does this with the `genuuid` target. You can also run
+it yourself:
+
+```sh
+make genuuid
 ```
+
+Other ways to generate a UUID:
+
+- On Linux, run `uuidgen`, or:
+
+  ```sh
+  cat /proc/sys/kernel/random/uuid
+  ```
+
+- On OpenBSD, install the [`ossp-uuid`](https://openports.pl/path/devel/uuid)
+  package and run `uuid`.
+
+##### Device description
+
+> [!NOTE]
+> `friendly_name`, `manufacturer_name`, `manufacturer_url`, `model_name`,
+> `model_description` and `model_url` need `--vendorcfg`.
+> `force_igd_desc_v1` needs `--igd2`.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `uuid` | none | UUID of the UPnP device. Read [UUID](#uuid). |
+| `friendly_name` | "`uname -s` router" | Name of the device. |
+| `manufacturer_name` | "`uname -s`" | Manufacturer name. |
+| `manufacturer_url` | URL of the OS vendor | Manufacturer URL. |
+| `model_name` | "`uname -s` router" | Model name. |
+| `model_description` | "`uname -s` router" | Model description. |
+| `model_url` | URL of the OS vendor | Model URL. |
+| `serial` | none | Serial number in the XML description. |
+| `model_number` | none | Model number in the XML description. |
+| `presentation_url` | HTTP address on port 80 | Presentation URL. An empty value removes it, and then Windows shows no icon in "Network Connections". |
+| `force_igd_desc_v1` | `no` | Report IGDv1 in the root description. |
+
+#### NAT-PMP and PCP
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `enable_pcp_pmp` | `no` | Turn NAT-PMP and PCP on. |
+| `min_lifetime` | `120` | Shortest PCP mapping lifetime, in seconds. |
+| `max_lifetime` | `86400` | Longest PCP mapping lifetime, in seconds. |
+| `pcp_allow_thirdparty` | `no` | Allow the PCP THIRD_PARTY option for MAP and PEER. |
+
+### Mappings
+
+These options apply to the mappings of all frontends.
+
+> [!NOTE]
+> `lease_file` needs `--leasefile`.
+> `lease_file6` needs `--leasefile` and `--ipv6`.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `lease_file` | none | File that keeps the mappings across a restart. |
+| `lease_file6` | none | File that keeps the IPv6 pinholes across a restart. |
+| `clean_ruleset_interval` | `0` | Seconds between removals of unused rules. `0` turns it off. 600 is a good value. |
+| `clean_ruleset_threshold` | `20` | Remove unused rules only when there are more mappings than this. |
+
+#### Permission rules
+
+miniupnpd checks if a mapping is allowed. It reads the UPnP permission rules from `miniupnpd.conf`. UPnP, NAT-PMP and PCP use them for IPv4 only.
+miniupnpd does not check IPv6 filters (upnp pinholes) against them.
+
+A rule has this form:
+
+```conf
+(allow|deny) (external port range) IP/mask (internal port range) (optional regex)
+```
+
+> [!NOTE]
+> The regex matches the description of the mapping. It needs `--regex`.
+
+For each new mapping, miniupnpd evaluates the rules from top to bottom.
+The first rule that matches decides: allow or deny.
+
+If no rule matches, the mapping is allowed. So end your rules with a "catch all" deny rule.
+
+Example:
+
+```sh
 allow 4662-4672 192.168.1.34/32 4662-4672
 deny 0-65535 192.168.1.34/32 0-65535
 allow 1024-65535 192.168.1.0/24 1024-65535
 deny 0-65535 0.0.0.0/0 0-65535
 ```
 
-With this ruleset, redirections are allowed only for host on the subnet
-192.168.1.0/255.255.255.0 for the ports 1024 or above. There is an exception
-for the host 192.168.1.34 for which only redirections from/to port 4662 to
-4672 are allowed.
+With these rules:
 
-You can generate the uuid for your UPnP device with the uuidgen available
-under linux. The following following OpenBSD package is also providing
-a "uuid" tool :
-http://www.openbsd.org/4.0_packages/i386/uuid-1.5.0.tgz-long.html
-An web based uuid generator is also available :
-http://kruithof.xs4all.nl/uuid/uuidgen
+- Hosts on the subnet 192.168.1.0/24 can map ports 1024 and above.
+- The host 192.168.1.34 can map only ports 4662 to 4672.
+- All other mappings are denied.
 
-On linux systems, one could also use the command
-'`cat /proc/sys/kernel/random/uuid`' to generate an uuid.
+### Backends
 
-More simple, use the genuuid makefile target :
+> [!NOTE]
+> `packet_log` needs `--firewall=pf` or `--firewall=ipf`.
 
-```sh
-make genuuid
-```
+| Option | Default | Description |
+|--------|---------|-------------|
+| `packet_log` | `no` | Log the packets in pf or ipf. |
 
-This target is needed by the "install" target, so it is done automatically
-during install.
+#### netfilter (nftables and iptables)
 
-To stop the daemon use (as root) :
+> [!NOTE]
+> These options need `--firewall=nftables` or `--firewall=iptables`.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `upnp_table_name` | `filter` | nftables table for the filter rules. |
+| `upnp_nat_table_name` | `filter` | nftables table for the NAT rules. |
+| `upnp_forward_chain` | `MINIUPNPD` (iptables)<br>`miniupnpd` (nftables) | Chain for the forward rules. |
+| `upnp_nat_chain` | `MINIUPNPD` (iptables)<br>`prerouting_miniupnpd` (nftables) | Chain for the NAT rules. |
+| `upnp_nat_postrouting_chain` | `MINIUPNPD-POSTROUTING` (iptables)<br>`postrouting_miniupnpd` (nftables) | Chain for the postrouting NAT rules. |
+| `upnp_nftables_family_split` | `no` | Use the old IPv4 NAT family style in nftables. |
+
+#### pf
+
+> [!NOTE]
+> These options need `--firewall=pf`.
+> `quickrules` also needs `PF_ENABLE_FILTER_RULES` in `config.h`. Without
+> `PF_ENABLE_FILTER_RULES`, `queue` applies only to the IPv6 pinholes.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `anchor` | `miniupnpd` | Anchor name in pf. |
+| `queue` | none | ALTQ queue in pf. |
+| `tag` | none | Tag name in pf. |
+| `quickrules` | `yes` | Make the filter rules in pf quick. |
+
+## Run
+
+### Stop the daemon
+
+As root:
 
 ```sh
 kill `cat /var/run/miniupnpd.pid`
 ```
 
-or if your linux system use `/etc/init.d/`
+Or, if your Linux system uses `/etc/init.d/`:
 
 ```sh
 /etc/init.d/miniupnpd stop
 ```
 
-### Signals :
+miniupnpd does not remove its rules when it stops. On Linux, the init script
+and the systemd unit remove them. After a `kill`, read "Remove the rules" in
+the section of your firewall.
 
-miniupnpd handles the following signals :
+### Signals
 
-```
-SIGUSR1: Send public IP address change notification
-SIGUSR2: Handle special actions in Tomato Firmware version
-         Or rewrite the lease_file
-SIGINT:  Close gracefully
-SIGTERM: Close gracefully
-SIGPIPE: Ignore
-```
+miniupnpd handles these signals:
 
-There is code to detect change in network interfaces `bsd/ifacewatcher.c` and
-`linux/ifacewatcher.c`, but if that code doesn't work for you, you may want to
-send SIGUSR1 to miniupnpd if your public IP address changed.
+| Signal | Action |
+|--------|--------|
+| `SIGUSR1` | Check the public IP address, and tell the clients that it changed (UPnP event, NAT-PMP and PCP announcements) |
+| `SIGUSR2` | Rewrite the `lease_file`. Needs `LEASEFILE_USE_REMAINING_TIME` in `config.h`.<br>In a Tomato build: delete, load or save the mappings, as the files in `/etc/upnp/` ask |
+| `SIGINT` | Send the SSDP byebye messages and stop |
+| `SIGTERM` | Send the SSDP byebye messages and stop |
+| `SIGPIPE` | Ignore |
+
+miniupnpd has code to detect changes of the network interfaces (`bsd/ifacewatcher.c` and `linux/ifacewatcher.c`).
+
+If that code does not work for you, send SIGUSR1 to miniupnpd when your public IP address changes.
