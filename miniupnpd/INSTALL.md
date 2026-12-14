@@ -269,7 +269,10 @@ make
 make install
 ```
 
-This installs a `/etc/init.d/miniupnpd` script and the configuration files in `/etc/miniupnpd`.
+This installs `miniupnpd` in `/usr/sbin`, and `miniupnpd.conf` and the
+`ip*tables_*.sh` scripts in `/etc/miniupnpd`. It also installs a
+`/etc/init.d/miniupnpd` script, or with `--systemd`, a `miniupnpd.service`
+unit.
 
 ### Set up the iptables rules
 
@@ -294,14 +297,20 @@ the interface of the default route.
 ### Run
 
 The init script runs the `*_init.sh` scripts before the daemon starts, and the
-`*_removeall.sh` scripts after it stops. It runs them without `-i`.
+`*_removeall.sh` scripts after it stops. The systemd unit runs only
+`iptables_init.sh` and `iptables_removeall.sh`, not the IPv6 scripts. Both run
+them without `-i`.
 
-The `/etc/init.d/miniupnpd` script takes a start, stop or restart argument.
-
-Run it as root:
+As root:
 
 ```sh
 /etc/init.d/miniupnpd restart
+```
+
+Or, with `--systemd`:
+
+```sh
+systemctl enable --now miniupnpd
 ```
 
 ### Remove the rules
