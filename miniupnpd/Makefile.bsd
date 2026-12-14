@@ -50,7 +50,7 @@ STDOBJS = miniupnpd.o upnphttp.o upnpdescgen.o upnpsoap.o \
           pcplearndscp.o \
           upnpevents.o upnputils.o getconnstatus.o \
           upnpstun.o getosversion.o \
-          upnppinhole.o asyncsendto.o portinuse.o
+          upnppinhole.o asyncsendto.o portinuse.o minirandom.o
 OS_OBJS = getifstats.o ifacewatcher.o getroute.o
 PFOBJS = obsdrdr.o pfpinhole.o
 MISCOBJS = upnpreplyparse.o minixml.o
@@ -85,19 +85,21 @@ TESTASYNCSENDTOOBJS = testasyncsendto.o asyncsendto.o upnputils.o getroute.o
 TESTPORTINUSEOBJS = testportinuse.o portinuse.o getifaddr.o upnputils.o \
                     getroute.o
 TESTMINISSDPOBJS = testminissdp.o minissdp.o upnputils.o upnpglobalvars.o \
-                   asyncsendto.o getroute.o
+                   asyncsendto.o getroute.o minirandom.o
 TESTIFACEWATCHEROBJS = testifacewatcher.o ifacewatcher.o upnputils.o \
-                       getroute.o
+                       getroute.o minirandom.o
 TESTSTUNOBJS = teststun.o upnpstun.o upnputils.o getroute.o $(FWOBJS) \
-               getifaddr.o
+               getifaddr.o minirandom.o
 TESTUPNPHTTPOBJS = testupnphttp.o upnphttp.o upnputils.o getosversion.o \
                    getroute.o
+TESTMINIRANDOMOBJS = testminirandom.o minirandom.o
 
 EXECUTABLES = miniupnpd testupnpdescgen testgetifstats \
               testupnppermissions miniupnpdctl \
               testgetifaddr testgetroute testasyncsendto \
               testportinuse testssdppktgen testminissdp \
-              testifacewatcher teststun testupnphttp
+              testifacewatcher teststun testupnphttp \
+              testminirandom
 
 .if $(OSNAME) != "Darwin"
 LIBS += -lkvm
@@ -130,7 +132,7 @@ clean:
 	$(RM) $(TESTGETROUTEOBJS)
 	$(RM) testssdppktgen.o
 	$(RM) validateupnppermissions validategetifaddr validatessdppktgen
-	$(RM) validateupnphttp validategetifstats
+	$(RM) validateupnphttp validategetifstats validateminirandom
 
 install:	miniupnpd
 	$(STRIP) miniupnpd
@@ -143,7 +145,7 @@ install:	miniupnpd
 	$(INSTALL) -m 644 $(SRCDIR)/miniupnpd.8 $(DESTDIR)$(INSTALLMANDIR)/man8/miniupnpd.8
 
 check:  validateupnppermissions validategetifaddr validatessdppktgen \
-        validateupnphttp validategetifstats
+        validateupnphttp validategetifstats validateminirandom
 
 validateupnppermissions: $(SRCDIR)/testupnppermissions.sh testupnppermissions
 	$(SRCDIR)/testupnppermissions.sh
@@ -163,6 +165,10 @@ validateupnphttp:	$(SRCDIR)/testupnphttp.sh testupnphttp
 
 validategetifstats:	$(SRCDIR)/testgetifstats.sh testgetifstats
 	$(SRCDIR)/testgetifstats.sh
+	touch $@
+
+validateminirandom:	testminirandom
+	./testminirandom
 	touch $@
 
 depend:	$(ALLSRCS)
@@ -215,6 +221,9 @@ teststun: config.h $(TESTSTUNOBJS)
 
 testupnphttp:	config.h $(TESTUPNPHTTPOBJS)
 	$(CC) $(LDFLAGS) -o $@ $(TESTUPNPHTTPOBJS) $(LIBS)
+
+testminirandom:	config.h $(TESTMINIRANDOMOBJS)
+	$(CC) $(LDFLAGS) -o $@ $(TESTMINIRANDOMOBJS)
 
 # gmake :
 #	$(CC) $(CFLAGS) -o $@ $^
