@@ -6,7 +6,9 @@
  * in the LICENCE file provided within the distribution */
 
 #include <stdlib.h>
+#include <unistd.h>
 #include <time.h>
+#include <syslog.h>
 #include "minirandom.h"
 #include "config.h"
 
