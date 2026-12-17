@@ -199,6 +199,11 @@ if [ -z "$CC" ] ; then
 		fi
 	done
 	rm -rf $tmpdir
+	if [ -z "$CC" ] ; then
+		echo "Cannot find a valid C compiler."
+		echo "Please set CC environment variable or use --cc= option."
+		exit 1
+	fi
 	echo "defaulting C compiler to $CC"
 fi
 
