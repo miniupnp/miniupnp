@@ -1,8 +1,9 @@
 /* $Id: getifstats.c,v 1.9 2020/05/10 22:25:45 nanard Exp $ */
 /*
  * MiniUPnP project
- * http://miniupnp.free.fr/ or http://miniupnp.tuxfamily.org/
+ * http://miniupnp.free.fr/ or https://miniupnp.tuxfamily.org/
  * (c) 2009 Jardel Weyrich
+ * (c) 2026 Thomas Bernard
  * This software is subject to the conditions detailed
  * in the LICENCE file provided within the distribution
  */
@@ -76,7 +77,7 @@ int getifstats(const char * ifname, struct ifdata * data) {
 				data->ipackets = ifdata.ifi_ipackets;
 				data->obytes = ifdata.ifi_obytes;
 				data->ibytes = ifdata.ifi_ibytes;
-				data->baudrate = ifdata.ifi_baudrate;
+				data->baudrate = ifdata.ifi_baudrate > UINT32_MAX ? UINT32_MAX : ifdata.ifi_baudrate;
 				free(buf);
 #ifdef ENABLE_GETIFSTATS_CACHING
 				if (current_time!=((time_t)-1)) {
