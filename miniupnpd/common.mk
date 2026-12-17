@@ -34,7 +34,8 @@ clean:
 	$(RM) -r $(DEPDIR)
 	$(RM) $(EXECUTABLES)
 	$(RM) validateupnppermissions validategetifaddr validatessdppktgen
-	$(RM) validateversion validateupnphttp
+	$(RM) validateversion validateupnphttp validategetifstats
+	$(RM) validateminirandom
 	$(RM) -r dox/
 
 dox:	$(SRCDIR)/miniupnpd.doxyconf
