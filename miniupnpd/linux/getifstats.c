@@ -6,6 +6,7 @@
  * in the LICENCE file provided within the distribution */
 
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <syslog.h>
 #include <string.h>
@@ -147,8 +148,10 @@ getifstats(const char * ifname, struct ifdata * data)
 	if(f) {
 		if(fgets(line, sizeof(line), f)) {
 			i = atoi(line);	/* 65535 means unknown */
-			if(i > 0 && i < 65535)
-				data->baudrate = 1000000L*i;
+			if(i > 0 && i < 65535) {
+				uint64_t bitrate = 1000000ULL * i;
+				data->baudrate = bitrate > UINT32_MAX ? UINT32_MAX : bitrate;
+			}
 		}
 		fclose(f);
 	} else {
