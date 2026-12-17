@@ -19,7 +19,7 @@ void seed_random(void)
 	unsigned int seed;
 #ifdef HAVE_GETENTROPY
 	if(getentropy(&seed, sizeof(seed)) < 0) {
-		syslog(LOG_ERROR, "getentropy(): %m");
+		syslog(LOG_ERR, "getentropy(): %m");
 		seed = (unsigned int)time(NULL);
 	}
 #else
