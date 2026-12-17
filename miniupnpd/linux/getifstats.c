@@ -1,7 +1,7 @@
 /* $Id: getifstats.c,v 1.16 2020/05/10 17:51:00 nanard Exp $ */
 /* MiniUPnP project
  * http://miniupnp.free.fr/ or http://miniupnp.tuxfamily.org/
- * (c) 2006-2020 Thomas Bernard
+ * (c) 2006-2026 Thomas Bernard
  * This software is subject to the conditions detailed
  * in the LICENCE file provided within the distribution */
 
@@ -146,9 +146,11 @@ getifstats(const char * ifname, struct ifdata * data)
 	f = fopen(fname, "r");
 	if(f) {
 		if(fgets(line, sizeof(line), f)) {
-			i = atoi(line);	/* 65535 means unknown */
+			i = atoi(line);	/* -1 or 65535 means unknown */
+			/* convert Mbit/s to bit/s and clamp to UINT32_MAX as
+			 * Layer1UpstreamMaxBitRate and Layer1DownstreamMaxBitRate are ui4 */
 			if(i > 0 && i < 65535)
-				data->baudrate = 1000000L*i;
+				data->baudrate = (i < 4295) ? 1000000UL*i : UINT32_MAX;
 		}
 		fclose(f);
 	} else {
