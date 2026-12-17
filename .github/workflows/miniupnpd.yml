@@ -68,6 +68,13 @@ jobs:
       - name: install miniupnpd(nftables)
         run: cd miniupnpd/build-nft && make DESTDIR=/tmp/miniupnpd_nftables install
 
+      - name: build and check miniupnpd with sanitizers (iptables)
+        run: |
+          mkdir -p miniupnpd/build-ipt-debug
+          cd miniupnpd/build-ipt-debug
+          ../configure --ipv6 --igd2 --strict --portinuse --firewall=iptables --debug
+          UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 make all check 2>&1 | tee build.log
+
       - name: summary
         if: always()
         run: .github/scripts/build-size-and-warnings-summary.sh miniupnpd
