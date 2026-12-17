@@ -186,17 +186,19 @@ pkg_detect ()
 }
 
 if [ -z "$CC" ] ; then
-	tmpsrc=`mktemp tmp.src.XXXXXXXXXX.c`
+	tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/configtest.XXXXXX")
+	tmpsrc="$tmpdir/src.c"
+	tmpbin="$tmpdir/bin"
 	echo "int main(void) { return 0; }" > $tmpsrc
 	for cc in gcc clang cc; do
-		if $cc $tmpsrc -o ${tmpsrc}.bin 2> /dev/null ; then
+		if $cc $tmpsrc -o $tmpbin 2> /dev/null ; then
 			CC=$cc
 			break
 		else
 			echo "$cc is not a valid C compiler"
 		fi
 	done
-	rm -f $tmpsrc ${tmpsrc}.bin
+	rm -rf $tmpdir
 	echo "defaulting C compiler to $CC"
 fi
 
@@ -205,18 +207,20 @@ fi
 # check_have_function "my_function(arg)" HAVE_MY_FUNCTION
 check_have_function ()
 {
-	tmpsrc=`mktemp tmp.src.XXXXXXXXXX.c`
+	tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/configtest.XXXXXX")
+	tmpsrc="$tmpdir/src.c"
+	tmpbin="$tmpdir/bin"
 	cat > $tmpsrc <<EOF
 #include <stdlib.h>
 #include <unistd.h>
 int main(void) { $1; return 0; }
 EOF
-	if $CC $tmpsrc -o ${tmpsrc}.bin 2> /dev/null ; then
+	if $CC $tmpsrc -o $tmpbin 2> /dev/null ; then
 		eval "$2=1"
 	else
 		eval "$2=0"
 	fi
-	rm -f $tmpsrc ${tmpsrc}.bin
+	rm -rf $tmpdir
 }
 
 MINIUPNPD_DATE=`date +"%Y%m%d"`
