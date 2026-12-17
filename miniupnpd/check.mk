@@ -1,6 +1,6 @@
 # (c) 2020-2026 Thomas BERNARD
 
-check:	validateupnppermissions validategetifaddr validatessdppktgen \
+check:	validateupnppermissions validategetifaddr validategetifstats validatessdppktgen \
 	validateupnphttp \
 	validateversion
 
