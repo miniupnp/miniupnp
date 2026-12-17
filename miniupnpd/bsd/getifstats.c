@@ -1,8 +1,9 @@
 /* MiniUPnP project
- * http://miniupnp.free.fr/ or http://miniupnp.tuxfamily.org/
+ * http://miniupnp.free.fr/ or https://miniupnp.tuxfamily.org/
  * author: Gleb Smirnoff <glebius@FreeBSD.org>
  * (c) 2006 Ryan Wagoner
  * (c) 2014 Gleb Smirnoff
+ * (c) 2026 Thomas Bernard
  * This software is subject to the conditions detailed
  * in the LICENCE file provided within the distribution */
 
@@ -69,7 +70,7 @@ copy:
 			data->ipackets = IFA_STAT(ipackets);
 			data->obytes = IFA_STAT(obytes);
 			data->ibytes = IFA_STAT(ibytes);
-			data->baudrate = IFA_STAT(baudrate);
+			data->baudrate = IFA_STAT(baudrate) > UINT32_MAX ? UINT32_MAX : IFA_STAT(baudrate);
 			return (0);
 		}
 
