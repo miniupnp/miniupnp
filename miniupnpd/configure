@@ -106,7 +106,7 @@ case "$argv" in
 		echo " --host-os=<name>      For cross build. result of uname -s on the host machine"
 		echo " --host-os-version=x.x For cross build. result of uname -r on the host machine"
 		echo " --host-machine=<arch> For cross build. result of uname -m on the host machine"
-		echo " --cc=compiler         C compiler (gcc by default)"
+		echo " --cc=compiler         C compiler (look for gcc, clang, then cc by default)"
 		echo " --disable-tests       Do not build tests"
 		exit 1
 		;;
@@ -186,7 +186,17 @@ pkg_detect ()
 }
 
 if [ -z "$CC" ] ; then
-	CC=gcc
+	tmpsrc=`mktemp tmp.src.XXXXXXXXXX.c`
+	echo "int main(void) { return 0; }" > $tmpsrc
+	for cc in gcc clang cc; do
+		if $cc $tmpsrc -o ${tmpsrc}.bin 2> /dev/null ; then
+			CC=$cc
+			break
+		else
+			echo "$cc is not a valid C compiler"
+		fi
+	done
+	rm -f $tmpsrc ${tmpsrc}.bin
 	echo "defaulting C compiler to $CC"
 fi
 
