@@ -201,7 +201,56 @@ start_daemon() {
 	sed -E "s/anchor \"[^\"]*\"/anchor \"$anchor\"/" "$WORK/pf.conf" >"$WORK/pf.conf.new"
 	mv "$WORK/pf.conf.new" "$WORK/pf.conf"
 	pfctl -f "$WORK/pf.conf"
+	lan_addresses
+	lan6_addresses
 	start_process
+}
+
+# lan_addresses: with '#fixture=lan4-secondary-router' (lib_test.py), the router's LAN address becomes
+# a secondary address, after .253 of its subnet, as a CARP or VRRP address is; the next
+# configuration without it gets the LAN address alone again. Other configurations change nothing.
+LAN_SECONDARY=
+lan_addresses() {
+	if grep -qx '#fixture=lan4-secondary-router' "$WORK/extra.conf"; then
+		[ -z "$LAN_SECONDARY" ] || return 0
+		ifconfig "$LAN_IF" inet "$LAN4.1" delete
+		ifconfig "$LAN_IF" inet "$LAN4.253/24" alias
+		ifconfig "$LAN_IF" inet "$LAN4.1/32" alias
+		LAN_SECONDARY=1
+	elif [ -n "$LAN_SECONDARY" ]; then
+		ifconfig "$LAN_IF" inet "$LAN4.1" delete
+		ifconfig "$LAN_IF" inet "$LAN4.253" delete
+		ifconfig "$LAN_IF" inet "$LAN4.1/24" alias
+		LAN_SECONDARY=
+	fi
+}
+
+# lan6_addresses: with '#fixture=lan6-secondary-router' (lib_test.py), the router's LAN gets ::fd of
+# its prefix too and its LAN address (::1) is deprecated (pltime 0), so that the kernel picks ::fd as
+# a source address, as it may for a CARP or VRRP address; the next configuration without it gets
+# ::1 alone again. Both wait for duplicate address detection.
+LAN6_SECONDARY=
+lan6_addresses() {
+	if grep -qx '#fixture=lan6-secondary-router' "$WORK/extra.conf"; then
+		[ -z "$LAN6_SECONDARY" ] || return 0
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" delete
+		ifconfig "$LAN_IF" inet6 "${LAN6}fd" prefixlen 64 alias
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" prefixlen 64 alias pltime 0
+		LAN6_SECONDARY=1
+	elif [ -n "$LAN6_SECONDARY" ]; then
+		ifconfig "$LAN_IF" inet6 "${LAN6}fd" delete
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" delete
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" prefixlen 64 alias
+		LAN6_SECONDARY=
+	else
+		return 0
+	fi
+	tries=0
+	while ifconfig "$LAN_IF" | grep -q tentative && [ "$tries" -lt 20 ]; do
+		sleep 0.5
+		tries=$((tries + 1))
+	done
+	ifconfig "$LAN_IF" | grep inet6
 }
 
 case_args=

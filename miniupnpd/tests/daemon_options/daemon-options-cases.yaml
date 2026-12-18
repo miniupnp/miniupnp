@@ -796,6 +796,107 @@ sections:
     expect:
       kind: steps
     description: listening_ip takes an address and mask instead of an interface.
+  - name: ssdp-msearch-secondary-address-source
+    protocol: daemon
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - '#fixture=lan4-secondary-router'
+    - listening_ip=eth0
+    - enable_upnp=yes
+    - http_port=5000
+    request:
+      kind: option_steps
+      steps:
+      - msearch:
+          min: 1
+          source: '@ROUTER_LAN4@'
+    expect:
+      kind: steps
+    description: The answer to a unicast M-SEARCH comes from the address the M-SEARCH was sent to, here
+      a secondary address of the LAN interface (a CARP or VRRP address), not the interface's first
+      address (.253).
+  - name: ssdp-msearch-multicast-secondary-address-answered
+    protocol: daemon
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - '#fixture=lan4-secondary-router'
+    - listening_ip=eth0
+    - enable_upnp=yes
+    - http_port=5000
+    request:
+      kind: option_steps
+      steps:
+      - msearch:
+          target: multicast
+          min: 1
+    expect:
+      kind: steps
+    description: A multicast M-SEARCH is answered on a LAN interface with a secondary address; the
+      kernel picks the source of the answer, as the group address cannot be one.
+  - name: ssdp-msearch-broadcast-answered
+    protocol: daemon
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - '#fixture=lan4-secondary-router'
+    - listening_ip=eth0
+    - enable_upnp=yes
+    - http_port=5000
+    request:
+      kind: option_steps
+      steps:
+      - msearch:
+          target: broadcast
+          min: 1
+    expect:
+      kind: steps
+    description: An M-SEARCH to the LAN's broadcast address is answered, and not from that address
+      (the kernel picks the source).
+  - name: ssdp-msearch-secondary-address-source-ipv6
+    protocol: daemon
+    families:
+    - ipv6
+    mutating: true
+    config:
+    - '#fixture=lan6-secondary-router'
+    - listening_ip=eth0
+    - enable_upnp=yes
+    - http_port=5000
+    request:
+      kind: option_steps
+      steps:
+      - msearch:
+          min: 1
+          source: '@ROUTER_LAN6@'
+    expect:
+      kind: steps
+    description: The answer to a unicast M-SEARCH over IPv6 comes from the address the M-SEARCH was
+      sent to, here one the kernel does not pick as a source (a CARP or VRRP address may be one).
+  - name: ssdp-msearch-multicast-secondary-address-answered-ipv6
+    protocol: daemon
+    families:
+    - ipv6
+    mutating: true
+    config:
+    - '#fixture=lan6-secondary-router'
+    - listening_ip=eth0
+    - enable_upnp=yes
+    - http_port=5000
+    request:
+      kind: option_steps
+      steps:
+      - msearch:
+          target: multicast
+          min: 1
+    expect:
+      kind: steps
+    description: A multicast M-SEARCH to ff02::c is answered; the kernel picks the source of the
+      answer, as the group address cannot be one.
   - name: ipv6-listening-ip
     protocol: daemon
     families:
