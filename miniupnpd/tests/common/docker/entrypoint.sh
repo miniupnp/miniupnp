@@ -98,6 +98,15 @@ if [ -n "${PCP_TEST_LAN4_FIRST:-}" ]; then
 	done
 fi
 
+# PCP_TEST_LAN6_PREFERRED=ADDRESS: an address of the LAN prefix that eth0 gets too, while its own is
+# deprecated, so that the kernel picks this one as a source address, as it may for a CARP or VRRP
+# address. The deprecated address still receives.
+if [ -n "${PCP_TEST_LAN6_PREFERRED:-}" ]; then
+	lan6=$(ip -6 -o address show dev eth0 scope global | awk '{ print $4; exit }')
+	ip -6 address add "$PCP_TEST_LAN6_PREFERRED/${lan6#*/}" dev eth0 nodad
+	ip -6 address change "$lan6" dev eth0 valid_lft forever preferred_lft 0
+fi
+
 # log_level only for a daemon which has the option: one without it refuses to start
 # (an option name is a string of its own in the binary).
 if ! grep -qaxz log_level /usr/sbin/miniupnpd; then

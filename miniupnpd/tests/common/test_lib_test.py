@@ -2700,6 +2700,36 @@ class DaemonOptionTests(unittest.TestCase):
             with self.subTest(spec=spec), self.assertRaises(AssertionError):
                 lib_test.check_ssdp_messages("m", messages, spec, "10.0.0.1")
 
+    def test_ssdp_message_sources_compare_as_addresses(self):
+        message = {"start": "HTTP/1.1 200 OK", "headers": {}, "source": "2001:db8:0:0::1"}
+        lib_test.check_ssdp_messages("m", [message], {"source": "@ROUTER_LAN6@"}, "2001:db8::1")
+        with self.assertRaises(AssertionError):
+            lib_test.check_ssdp_messages("m", [dict(message, source="2001:db8::fd")],
+                                         {"source": "@ROUTER_LAN6@"}, "2001:db8::1")
+
+    def test_client_interface_reads_ip_or_ifconfig(self):
+        outputs = {
+            "ip": ("1: lo    inet6 ::1/128 scope host\n2: eth0    inet 192.0.2.2/24 brd 192.0.2.255 scope global\n"
+                   "2: eth0    inet6 2001:db8::2/64 scope global\n"),
+            "ifconfig": ("lo0: flags=8049<UP>\n\tinet6 ::1 prefixlen 128\n"
+                         "epair0b: flags=8863<UP>\n\tinet 192.0.2.2 netmask 0xffffff00 broadcast 192.0.2.255\n"
+                         "\tinet6 fe80::1%epair0b prefixlen 64\n\tinet6 2001:db8::2 prefixlen 64\n"),
+        }
+        for tool in ("ip", "ifconfig"):
+            def run(command, **_kwargs):
+                if command[0] != tool:
+                    raise FileNotFoundError(command[0])
+                return subprocess.CompletedProcess(command, 0, stdout=outputs[tool])
+            index = 2 if tool == "ip" else 7
+            with self.subTest(tool=tool), \
+                    patch.object(lib_test.subprocess, "run", run), \
+                    patch.object(lib_test.socket, "if_nametoindex", lambda name: {"eth0": 2, "epair0b": 7}[name]):
+                self.assertEqual(lib_test.client_interface("2001:db8::2"),
+                                 (index, ipaddress.ip_network("2001:db8::/64")))
+                self.assertEqual(lib_test.client_interface("192.0.2.2"), (index, ipaddress.ip_network("192.0.2.0/24")))
+                with self.assertRaises(AssertionError):
+                    lib_test.client_interface("2001:db8::9")
+
     def test_a_required_option_the_tree_lacks_skips_the_case(self):
         names = {"lease_file"}
         case = dict(option_case("a", ["lease_file6=/tmp/x"]), requires=["option:lease_file6"])

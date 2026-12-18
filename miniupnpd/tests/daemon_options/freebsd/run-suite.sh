@@ -184,6 +184,7 @@ CALL_LOOP=$!
 # base configuration with these lines in place of its own
 start_daemon() {
 	lan_addresses "$1"
+	lan6_addresses "$1"
 	shift
 	anchor=miniupnpd
 	pkill -x miniupnpd 2>/dev/null || true
@@ -224,6 +225,35 @@ lan_addresses() {
 		ifconfig "$LAN_IF" inet "$LAN4.1/24" alias
 		LAN_SECONDARY=
 	fi
+}
+
+# lan6_addresses MACHINE: with lan6-secondary-router, the router's LAN gets ::fd of its prefix too and
+# its LAN address is deprecated (pltime 0), so that the kernel picks ::fd as a source address, as it
+# may for a CARP or VRRP address; the next setup without it gets the LAN address alone again. Both
+# wait for duplicate address detection.
+LAN6_SECONDARY=
+lan6_addresses() {
+	if case ",$1," in *,lan6-secondary-router,*) true ;; *) false ;; esac; then
+		[ -z "$LAN6_SECONDARY" ] || return 0
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" delete
+		ifconfig "$LAN_IF" inet6 "${LAN6}fd" prefixlen 64 alias
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" prefixlen 64 alias pltime 0
+		LAN6_SECONDARY=1
+	elif [ -n "$LAN6_SECONDARY" ]; then
+		ifconfig "$LAN_IF" inet6 "${LAN6}fd" delete
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" delete
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" prefixlen 64 alias
+		LAN6_SECONDARY=
+	else
+		return 0
+	fi
+	# duplicate address detection takes about a second; 20 tries of 0.5 s
+	tries=0
+	while ifconfig "$LAN_IF" | grep -q tentative && [ "$tries" -lt 20 ]; do
+		sleep 0.5
+		tries=$((tries + 1))
+	done
+	ifconfig "$LAN_IF" | grep inet6
 }
 
 case_args=
