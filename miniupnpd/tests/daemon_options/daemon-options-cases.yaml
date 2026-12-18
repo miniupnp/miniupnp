@@ -634,7 +634,7 @@ sections:
       steps:
       - pcp_map:
           port: 46340
-      - router: {command: log, contains: ['log level debug: --log-level, MINIUPNPD_LOG_LEVEL or log_level= sets it',
+      - router: {command: log, contains: ['Log level set to debug: --log-level, MINIUPNPD_LOG_LEVEL or log_level= sets it',
                                           'UPnP permission rule 0 matched : port mapping accepted']}
     expect:
       kind: steps
