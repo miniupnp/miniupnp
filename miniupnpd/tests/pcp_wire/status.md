@@ -5,7 +5,7 @@ One column per platform; a run updates only its own platform's column (raw resul
 ## Platforms
 
 - **linux**: **248 PASS**, **67 XFAIL**, **26 FAIL**, **29 SKIP** (updated 2026-11-07T11:37:55+00:00; ipv4: target `pcp-router:5351`, protocol `both`, profile `baseline`, lifecycle `on`; ipv6: target `pcp-router:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
-- **freebsd**: **203 PASS**, **62 XFAIL**, **24 FAIL**, **58 SKIP** (updated 2026-11-03T13:37:11+00:00; ipv4: target `127.0.0.1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`; ipv6: target `127.0.0.1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
+- **freebsd**: **205 PASS**, **62 XFAIL**, **22 FAIL**, **58 SKIP** (updated 2026-11-03T13:37:11+00:00; ipv4: target `127.0.0.1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`; ipv6: target `127.0.0.1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
 - **openbsd**: **218 PASS**, **62 XFAIL**, **18 FAIL**, **69 SKIP** (updated 2026-11-13T09:49:50+01:00; ipv4: target `172.28.8.1:5351`, protocol `both`, profile `baseline`, lifecycle `on`; ipv6: target `2001:db8:1:8::1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
 
 ## Results by section
@@ -55,10 +55,10 @@ Multicast restart announcements sent by the gateway on its own, which a request/
 
 | Case | Protocol | Family | linux | freebsd | openbsd | Result / note |
 |---|---|---|---|---|---|---|
-| startup-announce-lan-only | pcp | ipv4 | PASS | FAIL | SKIP | freebsd: no ANNOUNCE to 224.0.0.1 on lan-0; no ANNOUNCE to 224.0.0.1 on lan-1; 2 ANNOUNCE packet(s) to 224.0.0.1 leaked on wan-0; openbsd: requires daemon-restart fixture (--fixture) |
-| startup-announce-lan-only | pcp | ipv6 | PASS | FAIL | SKIP | freebsd: no ANNOUNCE to ff02::1 on lan-0; no ANNOUNCE to ff02::1 on lan-1; openbsd: requires daemon-restart fixture (--fixture) |
-| startup-announce-retransmission | pcp | ipv4 | FAIL | FAIL | SKIP | linux: lan-0: 1 ANNOUNCE packet(s), expected 2-10; freebsd: no ANNOUNCE to 224.0.0.1 on lan-0; no ANNOUNCE to 224.0.0.1 on lan-1; 2 ANNOUNCE packet(s) to 224.0.0.1 leaked on wan-0; openbsd: requires daemon-restart fixture (--fixture) |
-| startup-announce-retransmission | pcp | ipv6 | FAIL | FAIL | SKIP | linux: lan-0: 1 ANNOUNCE packet(s), expected 2-10; freebsd: no ANNOUNCE to ff02::1 on lan-0; no ANNOUNCE to ff02::1 on lan-1; openbsd: requires daemon-restart fixture (--fixture) |
+| startup-announce-lan-only | pcp | ipv4 | PASS | PASS | SKIP | openbsd: requires daemon-restart fixture (--fixture) |
+| startup-announce-lan-only | pcp | ipv6 | PASS | PASS | SKIP | openbsd: requires daemon-restart fixture (--fixture) |
+| startup-announce-retransmission | pcp | ipv4 | FAIL | FAIL | SKIP | linux: lan-0: 1 ANNOUNCE packet(s), expected 2-10; freebsd: lan-0: 1 ANNOUNCE packet(s), expected 2-10; lan-1: 1 ANNOUNCE packet(s), expected 2-10; openbsd: requires daemon-restart fixture (--fixture) |
+| startup-announce-retransmission | pcp | ipv6 | FAIL | FAIL | SKIP | linux: lan-0: 1 ANNOUNCE packet(s), expected 2-10; freebsd: lan-0: 1 ANNOUNCE packet(s), expected 2-10; lan-1: 1 ANNOUNCE packet(s), expected 2-10; openbsd: requires daemon-restart fixture (--fixture) |
 
 ### RFC 6887 PCP: Mapping Update (rapid recovery)
 
