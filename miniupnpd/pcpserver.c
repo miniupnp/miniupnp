@@ -943,6 +943,7 @@ static int CreatePCPMap_NAT(pcp_info_t *pcp_msg_info)
 	unsigned int timestamp = upnp_time() + pcp_msg_info->lifetime;
 	uint32_t allowed_eports[65536 / 32];
 	int n_allowed = -1;
+	char desc[64];
 
 	if (pcp_msg_info->ext_port == 0) {
 		pcp_msg_info->ext_port = pcp_msg_info->int_port;
@@ -1018,7 +1019,7 @@ static int CreatePCPMap_NAT(pcp_info_t *pcp_msg_info)
 				      pcp_msg_info->ext_port,
 				      pcp_msg_info->protocol,
 				      iaddr_old, sizeof(iaddr_old),
-				      &iport_old, 0, 0, 0, 0,
+				      &iport_old, desc, sizeof(desc), 0, 0,
 				      NULL/*&timestamp*/, 0, 0);
 
 		if(r==0) {
@@ -1029,6 +1030,13 @@ static int CreatePCPMap_NAT(pcp_info_t *pcp_msg_info)
 					return PCP_ERR_CANNOT_PROVIDE_EXTERNAL;
 				}
 			} else {
+				if (0 != strcmp(desc, pcp_msg_info->desc)) {
+					/* nonce does not match */
+					syslog(LOG_INFO, "Reject IPv4 port map %hu:%s:%hu/%s via PCP nonce %s reason nonce not matching",
+						pcp_msg_info->ext_port, pcp_msg_info->mapped_str, pcp_msg_info->int_port,
+						proto_itoa(pcp_msg_info->protocol), pcp_msg_info->desc + 8);
+					return PCP_ERR_NOT_AUTHORIZED;
+				}
 				syslog(LOG_INFO, "port %hu %s already redirected to %s:%hu, replacing",
 				       pcp_msg_info->ext_port, proto_itoa(pcp_msg_info->protocol),
 				       iaddr_old, iport_old);
