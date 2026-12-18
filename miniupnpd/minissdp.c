@@ -25,9 +25,9 @@
 #endif
 
 #include "config.h"
-#if defined(ENABLE_IPV6) && defined(UPNP_STRICT)
+#if (defined(ENABLE_IPV6) && defined(UPNP_STRICT)) || (defined(IP_RECVIF) && defined(IP_RECVDSTADDR))
 #include <ifaddrs.h>
-#endif /* defined(ENABLE_IPV6) && defined(UPNP_STRICT) */
+#endif
 
 #include "upnpdescstrings.h"
 #include "miniupnpdpath.h"
@@ -225,6 +225,13 @@ OpenAndConfSSDPReceiveSocket(int ipv6)
 		{
 			syslog(LOG_WARNING, "setsockopt(udp, IP_RECVIF): %m");
 		}
+#ifdef IP_RECVDSTADDR
+		/* the destination address, to answer from it */
+		if(setsockopt(s, IPPROTO_IP, IP_RECVDSTADDR, &on, sizeof(on)) < 0)
+		{
+			syslog(LOG_WARNING, "setsockopt(udp, IP_RECVDSTADDR): %m");
+		}
+#endif /* IP_RECVDSTADDR */
 	}
 #elif defined(IP_PKTINFO) /* IP_RECVIF */
 	/* Linux */
@@ -520,6 +527,7 @@ EXT:
 /* Responds to a SSDP "M-SEARCH"
  * s :          socket to use
  * addr :       peer
+ * src :        NULL or the source address of the response
  * st, st_len : ST: header
  * suffix :     suffix for USN: header
  * host, port : our HTTP host, port
@@ -527,6 +535,7 @@ EXT:
  */
 static void
 SendSSDPResponse(int s, const struct sockaddr * addr,
+                 const struct sockaddr * src,
                  const char * st, int st_len, const char * suffix,
                  const char * host, unsigned short http_port,
 #ifdef ENABLE_HTTPS
@@ -620,8 +629,8 @@ SendSSDPResponse(int s, const struct sockaddr * addr,
 	}
 	addrlen = (addr->sa_family == AF_INET6)
 	          ? sizeof(struct sockaddr_in6) : sizeof(struct sockaddr_in);
-	n = sendto_schedule(s, buf, l, 0,
-	                    addr, addrlen, delay);
+	n = sendto_schedule2(s, buf, l, 0,
+	                     addr, addrlen, src, delay);
 	sockaddr_to_string(addr, addr_str, sizeof(addr_str));
 	syslog(LOG_DEBUG, "%s: %d bytes to %s ST: %.*s",
 	       "SendSSDPResponse()",
@@ -887,6 +896,30 @@ SendSSDPNotifies2(int * sockets,
 	}
 }
 
+#if defined(IP_RECVIF) && defined(IP_RECVDSTADDR)
+/* is addr one of the IPv4 addresses of this host ?
+ * IP_RECVDSTADDR also gives the broadcast addresses, which are not. */
+static int
+is_local_ipv4_addr(struct in_addr addr)
+{
+	struct ifaddrs * ifap;
+	struct ifaddrs * ife;
+	int found = 0;
+
+	if(getifaddrs(&ifap) < 0) {
+		syslog(LOG_ERR, "getifaddrs: %m");
+		return 0;
+	}
+	for(ife = ifap; ife != NULL && !found; ife = ife->ifa_next) {
+		if(ife->ifa_addr != NULL && ife->ifa_addr->sa_family == AF_INET
+		   && ((const struct sockaddr_in *)ife->ifa_addr)->sin_addr.s_addr == addr.s_addr)
+			found = 1;
+	}
+	freeifaddrs(ifap);
+	return found;
+}
+#endif /* defined(IP_RECVIF) && defined(IP_RECVDSTADDR) */
+
 /* ProcessSSDPRequest()
  * process SSDP M-SEARCH requests and responds to them */
 void
@@ -904,10 +937,21 @@ ProcessSSDPRequest(int s, unsigned short http_port)
 	struct sockaddr_in sendername;
 #endif
 	int source_ifindex = -1;
+	/* NULL, or the destination of a request sent to one of our addresses */
+	const struct sockaddr * receiver = NULL;
 #if defined(IP_RECVIF) || defined(IP_PKTINFO)
+	union {
+		struct sockaddr_in in;
+#ifdef ENABLE_IPV6
+		struct sockaddr_in6 in6;
+#endif /* ENABLE_IPV6 */
+	} receivername;
 	/* room for the IPv4 or the IPv6 control messages, as s is either */
 #ifdef IP_RECVIF
 	char cmbuf[CMSG_SPACE(sizeof(struct sockaddr_dl))
+#ifdef IP_RECVDSTADDR
+	           + CMSG_SPACE(sizeof(struct in_addr))
+#endif /* IP_RECVDSTADDR */
 #else /* IP_PKTINFO */
 	char cmbuf[CMSG_SPACE(sizeof(struct in_pktinfo))
 #endif
@@ -965,6 +1009,19 @@ ProcessSSDPRequest(int s, unsigned short http_port)
 			syslog(LOG_DEBUG, "sdl_index = %d  %s", sdl->sdl_index, link_ntoa(sdl));
 			source_ifindex = sdl->sdl_index;
 		}
+#ifdef IP_RECVDSTADDR
+		if(cmptr->cmsg_level == IPPROTO_IP && cmptr->cmsg_type == IP_RECVDSTADDR)
+		{
+			memset(&receivername, 0, sizeof(receivername));
+			receivername.in.sin_family = AF_INET;
+			memcpy(&receivername.in.sin_addr, CMSG_DATA(cmptr), sizeof(struct in_addr));
+			/* answer a request sent to one of our addresses from it. Not a
+			 * multicast or broadcast one : the kernel picks the source address. */
+			if(!IN_MULTICAST(ntohl(receivername.in.sin_addr.s_addr))
+			   && is_local_ipv4_addr(receivername.in.sin_addr))
+				receiver = (struct sockaddr *)&receivername.in;
+		}
+#endif /* IP_RECVDSTADDR */
 #elif defined(IP_PKTINFO) /* IP_RECVIF */
 		if(cmptr->cmsg_level == IPPROTO_IP && cmptr->cmsg_type == IP_PKTINFO)
 		{
@@ -972,6 +1029,16 @@ ProcessSSDPRequest(int s, unsigned short http_port)
 			pi = (struct in_pktinfo *)CMSG_DATA(cmptr);
 			syslog(LOG_DEBUG, "ifindex = %u  %s", pi->ipi_ifindex, inet_ntoa(pi->ipi_spec_dst));
 			source_ifindex = pi->ipi_ifindex;
+			/* ipi_spec_dst is ipi_addr when the request was sent to one of our
+			 * addresses : answer from it. For a multicast or broadcast request
+			 * it is not, and the kernel picks the source address. */
+			if(pi->ipi_spec_dst.s_addr == pi->ipi_addr.s_addr)
+			{
+				memset(&receivername, 0, sizeof(receivername));
+				receivername.in.sin_family = AF_INET;
+				receivername.in.sin_addr = pi->ipi_addr;
+				receiver = (struct sockaddr *)&receivername.in;
+			}
 		}
 #endif /* IP_PKTINFO */
 #if defined(ENABLE_IPV6) && defined(IPV6_RECVPKTINFO)
@@ -982,16 +1049,27 @@ ProcessSSDPRequest(int s, unsigned short http_port)
 			pi6 = (struct in6_pktinfo *)CMSG_DATA(cmptr);
 			syslog(LOG_DEBUG, "ifindex = %u", pi6->ipi6_ifindex);
 			source_ifindex = pi6->ipi6_ifindex;
+			/* answer a request sent to one of our unicast addresses from it,
+			 * on the interface it came in */
+			if(!IN6_IS_ADDR_MULTICAST(&pi6->ipi6_addr)
+			   && !IN6_IS_ADDR_V4MAPPED(&pi6->ipi6_addr))
+			{
+				memset(&receivername, 0, sizeof(receivername));
+				receivername.in6.sin6_family = AF_INET6;
+				receivername.in6.sin6_addr = pi6->ipi6_addr;
+				receivername.in6.sin6_scope_id = pi6->ipi6_ifindex;
+				receiver = (struct sockaddr *)&receivername.in6;
+			}
 		}
 #endif /* defined(ENABLE_IPV6) && defined(IPV6_RECVPKTINFO) */
 	}
 #endif /* defined(IP_RECVIF) || defined(IP_PKTINFO) */
 #ifdef ENABLE_HTTPS
 	ProcessSSDPData(s, bufr, n, (struct sockaddr *)&sendername, source_ifindex,
-	                http_port, https_port);
+	                receiver, http_port, https_port);
 #else
 	ProcessSSDPData(s, bufr, n, (struct sockaddr *)&sendername, source_ifindex,
-	                http_port);
+	                receiver, http_port);
 #endif
 
 }
@@ -1000,11 +1078,13 @@ ProcessSSDPRequest(int s, unsigned short http_port)
 void
 ProcessSSDPData(int s, const char *bufr, int n,
                 const struct sockaddr * sender, int source_if,
+                const struct sockaddr * receiver,
                 unsigned short http_port, unsigned short https_port)
 #else
 void
 ProcessSSDPData(int s, const char *bufr, int n,
                 const struct sockaddr * sender, int source_if,
+                const struct sockaddr * receiver,
                 unsigned short http_port)
 #endif
 {
@@ -1302,7 +1382,7 @@ ProcessSSDPData(int s, const char *bufr, int n,
 					syslog(LOG_DEBUG, "mx=%dsec delay=%ums", mx_value, delay);
 #endif
 #endif
-					SendSSDPResponse(s, sender,
+					SendSSDPResponse(s, sender, receiver,
 #ifdef SSDP_RESPOND_SAME_VERSION
 					                 st, st_len, "",
 #else
@@ -1335,7 +1415,7 @@ ProcessSSDPData(int s, const char *bufr, int n,
 					else
 						snprintf(ver_str, sizeof(ver_str), "%d", known_service_types[i].version);
 					l = (int)strlen(known_service_types[i].s);
-					SendSSDPResponse(s, sender,
+					SendSSDPResponse(s, sender, receiver,
 					                 known_service_types[i].s, l, ver_str,
 					                 announced_host, http_port,
 #ifdef ENABLE_HTTPS
@@ -1348,7 +1428,7 @@ ProcessSSDPData(int s, const char *bufr, int n,
 #ifdef DELAY_MSEARCH_RESPONSE
 					delay += delay_increment;
 #endif
-				SendSSDPResponse(s, sender, uuidvalue_igd, strlen(uuidvalue_igd), "",
+				SendSSDPResponse(s, sender, receiver, uuidvalue_igd, strlen(uuidvalue_igd), "",
 				                 announced_host, http_port,
 #ifdef ENABLE_HTTPS
 				                 https_port,
@@ -1357,7 +1437,7 @@ ProcessSSDPData(int s, const char *bufr, int n,
 #ifdef DELAY_MSEARCH_RESPONSE
 					delay += delay_increment;
 #endif
-				SendSSDPResponse(s, sender, uuidvalue_wan, strlen(uuidvalue_wan), "",
+				SendSSDPResponse(s, sender, receiver, uuidvalue_wan, strlen(uuidvalue_wan), "",
 				                 announced_host, http_port,
 #ifdef ENABLE_HTTPS
 				                 https_port,
@@ -1366,7 +1446,7 @@ ProcessSSDPData(int s, const char *bufr, int n,
 #ifdef DELAY_MSEARCH_RESPONSE
 					delay += delay_increment;
 #endif
-				SendSSDPResponse(s, sender, uuidvalue_wcd, strlen(uuidvalue_wcd), "",
+				SendSSDPResponse(s, sender, receiver, uuidvalue_wcd, strlen(uuidvalue_wcd), "",
 				                 announced_host, http_port,
 #ifdef ENABLE_HTTPS
 				                 https_port,
@@ -1383,7 +1463,7 @@ ProcessSSDPData(int s, const char *bufr, int n,
 				if(0 == memcmp(st, uuidvalue_igd, l))
 				{
 					syslog(LOG_INFO, "ssdp:uuid (IGD) found");
-					SendSSDPResponse(s, sender, st, st_len, "",
+					SendSSDPResponse(s, sender, receiver, st, st_len, "",
 					                 announced_host, http_port,
 #ifdef ENABLE_HTTPS
 					                 https_port,
@@ -1393,7 +1473,7 @@ ProcessSSDPData(int s, const char *bufr, int n,
 				else if(0 == memcmp(st, uuidvalue_wan, l))
 				{
 					syslog(LOG_INFO, "ssdp:uuid (WAN) found");
-					SendSSDPResponse(s, sender, st, st_len, "",
+					SendSSDPResponse(s, sender, receiver, st, st_len, "",
 					                 announced_host, http_port,
 #ifdef ENABLE_HTTPS
 					                 https_port,
@@ -1403,7 +1483,7 @@ ProcessSSDPData(int s, const char *bufr, int n,
 				else if(0 == memcmp(st, uuidvalue_wcd, l))
 				{
 					syslog(LOG_INFO, "ssdp:uuid (WCD) found");
-					SendSSDPResponse(s, sender, st, st_len, "",
+					SendSSDPResponse(s, sender, receiver, st, st_len, "",
 					                 announced_host, http_port,
 #ifdef ENABLE_HTTPS
 					                 https_port,

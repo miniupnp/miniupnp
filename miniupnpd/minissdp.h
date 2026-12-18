@@ -40,11 +40,13 @@ ProcessSSDPRequest(int s, unsigned short http_port);
 void
 ProcessSSDPData(int s, const char *bufr, int n,
                 const struct sockaddr * sendername, int source_if,
+                const struct sockaddr * receiver,
                 unsigned short http_port, unsigned short https_port);
 #else
 void
 ProcessSSDPData(int s, const char *bufr, int n,
                 const struct sockaddr * sendername, int source_if,
+                const struct sockaddr * receiver,
                 unsigned short http_port);
 #endif
 

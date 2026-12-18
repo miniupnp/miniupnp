@@ -11,6 +11,7 @@ $Id: Changelog.txt,v 1.535 2025/04/26 13:07:53 nanard Exp $
     with a single listening_ip, the HTTP and SSDP sockets are then bound to
     that interface, as with an interface name.
   SSDP: read the arrival interface of IPv6 requests
+  answer a unicast M-SEARCH from the address it was sent to
 
 VERSION 2.3.14 : released on 2026/12/17
 
