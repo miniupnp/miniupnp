@@ -93,10 +93,11 @@ engine: `run_case`), plus:
   `source` (`'@ROUTER_LAN4@'`, or `'@ROUTER_LAN6@'` for IPv6): each message names the router's
   address in LOCATION / comes from it.
   A `router` step asks the driver for `ruleset`, `log`, `cat:PATH`, `restart`, `firewall-flush`,
-  `wan-probe:PORT` or `wan-reserved`; on FreeBSD also `ruleset:ANCHOR`, the rules of one pf anchor. `firewall-flush` removes the rules behind the daemon's back, as
+  `wan-probe:PORT`, `wan-reserved` or `lan4-secondary-drop`; on FreeBSD also `ruleset:ANCHOR`, the rules of one pf anchor. `firewall-flush` removes the rules behind the daemon's back, as
   a reload does. `wan-reserved` gives the WAN a reserved address and sends the daemon SIGUSR1 (the
   FreeBSD fixture's WAN is reserved already). `wan-probe:PORT` fetches `http://WAN:PORT/` from the
-  WAN host.
+  WAN host. `lan4-secondary-drop`, with `'#fixture=lan4-secondary-router'`, removes the router's
+  secondary LAN address (`.1`) while the daemon runs, as a VRRP backup router does.
   With `expect: {kind: daemon_exits}` the daemon must refuse to start; a `router` log step checks why.
 - `@WAN4@`, `@LAN4@`, `@LAN6@` in a config line are the addresses of the slot; `key=@OFF@` leaves the
   default line of that option out.

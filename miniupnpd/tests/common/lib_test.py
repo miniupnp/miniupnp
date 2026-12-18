@@ -4067,8 +4067,8 @@ def run_option_case(sock, address, case, call_dir=None, daemon_down=False):
 # The steps of a daemon_options case (request kind option_steps): checks that need more than one
 # request, or that look at the router. A router step goes through the driver, the only one that can
 # reach the container: the runner drops the command into a directory the driver watches
-# (router_call), as `ruleset`, `log`, `cat:PATH`, `restart`, `firewall-flush`, `wan-probe:PORT` or
-# `wan-reserved` (daemon_options/README.md).
+# (router_call), as `ruleset`, `log`, `cat:PATH`, `restart`, `firewall-flush`, `wan-probe:PORT`,
+# `wan-reserved` or `lan4-secondary-drop` (daemon_options/README.md).
 
 
 STEP_KINDS = frozenset({"natpmp_address", "natpmp_map", "pcp_map", "upnp_add", "upnp_get", "http_get", "soap",
