@@ -31,6 +31,10 @@ default address of the interface will be used if not specified.
 .BI \-a " listening_ip"
 address on the LAN. \-a option can by used multiple time if LAN is
 subdivised in several subnetworks.
+It can be a network interface name or an IPv4 address with mask.
+An address assigned to a local interface also selects that interface,
+which IPv6 needs; the address itself is the one used for IPv4, even when
+it is not the first address of the interface (CARP or VRRP address).
 .TP
 .BI \-p " port"
 port used for HTTP.
