@@ -246,6 +246,15 @@ if (UPNPC_BUILD_TESTS)
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
   target_link_libraries (testportlistingparse PRIVATE miniupnpc-tests)
 
+  add_executable (testupnpcommands test/units/testupnpcommands.c
+                                   src/miniwget.c src/miniupnpc.c src/minisoap.c src/upnpcommands.c src/minissdpc.c
+                                   src/upnpreplyparse.c src/minixml.c src/igd_desc_parse.c src/connecthostport.c
+                                   src/portlistingparse.c src/receivedata.c src/addr_is_reserved.c
+  )
+  target_include_directories (testupnpcommands PRIVATE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+  target_link_libraries (testupnpcommands PRIVATE miniupnpc-tests)
+
   if (NOT WIN32)
     add_executable (minihttptestserver src/minihttptestserver.c)
   endif()
@@ -261,6 +270,12 @@ if (UPNPC_BUILD_TESTS)
                  PROPERTY ENVIRONMENT
                  TESTSERVER=${CMAKE_BINARY_DIR}/minihttptestserver
                  TESTMINIWGET=${CMAKE_BINARY_DIR}/testminiwget)
+    add_test(NAME validateupnpcommands
+             COMMAND ${CMAKE_SOURCE_DIR}/test/units/testupnpcommands.sh)
+    set_property(TEST validateupnpcommands
+                 PROPERTY ENVIRONMENT
+                 TESTSERVER=${CMAKE_BINARY_DIR}/minihttptestserver
+                 TESTUPNPCOMMANDS=${CMAKE_BINARY_DIR}/testupnpcommands)
   endif()
   add_test(NAME validateupnpreplyparse
            COMMAND ${CMAKE_SOURCE_DIR}/testupnpreplyparse.sh

@@ -30,6 +30,7 @@ export HAVE_IPV6
 # directories
 INCDIR = include
 SRCDIR = src
+TESTSRCDIR = test/units
 BUILD = build
 
 CC ?= gcc
@@ -98,6 +99,7 @@ BUILDINCLUDES = $(addprefix $(BUILD)/, miniupnpcstrings.h)
 
 OBJS = $(patsubst $(SRCDIR)/%.c,$(BUILD)/%.o,$(SRCS))
 DEPS = $(patsubst $(SRCDIR)/%.c,$(BUILD)/%.d,$(SRCS))
+DEPS += $(patsubst $(TESTSRCDIR)/%.c,$(BUILD)/%.d,$(wildcard $(TESTSRCDIR)/*.c))
 
 # HEADERS to install
 CPPFLAGS += -I$(INCDIR)
@@ -121,7 +123,8 @@ endif
 
 EXECUTABLES = $(addprefix $(BUILD)/, upnpc-static upnp-listdevices-static)
 EXECUTABLES_ADDTESTS = $(addprefix $(BUILD)/, testminixml minixmlvalid \
-    testupnpreplyparse testigddescparse testminiwget testportlistingparse)
+    testupnpreplyparse testigddescparse testminiwget testportlistingparse \
+    testupnpcommands)
 
 TESTMINIXMLOBJS = $(addprefix $(BUILD)/, minixml.o igd_desc_parse.o testminixml.o)
 
@@ -175,7 +178,8 @@ all:	$(LIBRARY) $(EXECUTABLES)
 test:	check
 
 check:	validateminixml validateminiwget validateupnpreplyparse \
-	validateportlistingparse validateigddescparse validateaddr_is_reserved
+	validateportlistingparse validateigddescparse validateaddr_is_reserved \
+	validateupnpcommands
 
 everything:	all $(EXECUTABLES_ADDTESTS)
 
@@ -208,6 +212,11 @@ validateminiwget:	testminiwget.sh $(BUILD)/testminiwget $(BUILD)/minihttptestser
 	./$<
 	touch $@
 
+validateupnpcommands:	$(TESTSRCDIR)/testupnpcommands.sh $(BUILD)/testupnpcommands $(BUILD)/minihttptestserver
+	@echo "upnpcommands validation test"
+	./$<
+	touch $@
+
 validateupnpreplyparse:	testupnpreplyparse.sh $(BUILD)/testupnpreplyparse
 	@echo "upnpreplyparse validation test"
 	./$<
@@ -235,7 +244,7 @@ clean:
 	# clean python stuff
 	$(RM) pythonmodule pythonmodule3
 	$(RM) validateminixml validateminiwget validateupnpreplyparse
-	$(RM) validateigddescparse
+	$(RM) validateigddescparse validateupnpcommands
 	$(RM) minihttptestserver
 	$(RM) testaddr_is_reserved
 	$(RM) -r build/ dist/
@@ -332,6 +341,13 @@ $(BUILD)/%.d:	$(SRCDIR)/%.c
 	@$(MKDIR) $(@D)
 	$(CC) $(CPPFLAGS) $(DEPFLAGS) -MT $@ -o $@ $<
 
+$(BUILD)/%.o:	$(TESTSRCDIR)/%.c $(BUILD)/%.d
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/%.d:	$(TESTSRCDIR)/%.c
+	@$(MKDIR) $(@D)
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) -MT $@ -o $@ $<
+
 $(BUILD)/upnpc-static:	$(BUILD)/upnpc.o $(LIBRARY)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LOADLIBES) $(LDLIBS)
 
@@ -357,6 +373,8 @@ $(BUILD)/testigddescparse:	$(TESTIGDDESCPARSE)
 $(BUILD)/testportlistingparse:	$(TESTPORTLISTINGPARSE)
 
 $(BUILD)/testaddr_is_reserved:	$(TESTADDR_IS_RESERVED)
+
+$(BUILD)/testupnpcommands:	$(BUILD)/testupnpcommands.o $(LIBRARY)
 
 $(BUILD)/miniupnpcstrings.h:	miniupnpcstrings.h.in updateminiupnpcstrings.sh VERSION
 	@$(MKDIR) $(@D)
