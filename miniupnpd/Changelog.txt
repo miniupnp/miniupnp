@@ -2,6 +2,8 @@ $Id: Changelog.txt,v 1.535 2025/04/26 13:07:53 nanard Exp $
 
 2026/12/18:
   use arc4random_uniform() if available
+  NAT-PMP/PCP: send the multicast announces on the LAN interfaces
+    (IP_MULTICAST_IF, scope id for ff02::1), not by the default route
 
 VERSION 2.3.14 : released on 2026/12/17
 
