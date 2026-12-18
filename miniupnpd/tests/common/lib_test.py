@@ -4263,7 +4263,7 @@ def upnp_get_step(address, spec):
 def check_ssdp_messages(where, messages, spec, router):
     """SSDP messages (receive_ssdp) against a step: between `min` and `max` of them, and with
     location_host / source "@ROUTER_LAN4@" (or "@ROUTER_LAN6@"), each one's LOCATION host and sender is
-    the router's address."""
+    the router's address; with source "!@ROUTER_LAN4@" (or "!@ROUTER_LAN6@"), no sender is."""
     count = len(messages)
     assert spec.get("min", 0) <= count <= spec.get("max", 10**6), f"{where}: {count} messages"
     router_tokens = ("@ROUTER_LAN4@", "@ROUTER_LAN6@")
@@ -4275,6 +4275,10 @@ def check_ssdp_messages(where, messages, spec, router):
             source = message["source"].split("%")[0]
             assert ipaddress.ip_address(source) == ipaddress.ip_address(router), \
                 f"{where}: sent from {message['source']}, not {router}"
+        if spec.get("source") in tuple("!" + token for token in router_tokens):
+            source = message["source"].split("%")[0]
+            assert ipaddress.ip_address(source) != ipaddress.ip_address(router), \
+                f"{where}: sent from {message['source']}"
 
 
 def client_interface(address):
