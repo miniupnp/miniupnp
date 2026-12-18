@@ -163,6 +163,9 @@ router_call() {
 			pfctl -a miniupnpd -F all >/dev/null 2>&1
 			echo flushed ;;
 		wan-reserved) echo changed ;;	# the WAN of this fixture is reserved already
+		# with lan4-secondary-router: the secondary LAN address goes, as a VRRP address does on a
+		# backup router (lan_addresses puts it back for the next daemon)
+		lan4-secondary-drop) ifconfig "$LAN_IF" inet "$LAN4.1" delete && echo dropped ;;
 		wan-probe:*) bsd_exec wan python3 -c "
 import urllib.request
 try:
@@ -210,17 +213,22 @@ start_daemon() {
 
 # lan_addresses MACHINE: with lan4-secondary-router, the router's LAN address becomes a secondary
 # address, after .253 of its subnet, as a CARP or VRRP address is; the next setup without it gets the
-# LAN address alone again. Other setups change nothing.
+# LAN address alone again. Other setups change nothing. The router call lan4-secondary-drop may have
+# removed .1: it is put back.
 LAN_SECONDARY=
+lan_has_router_address() {
+	ifconfig "$LAN_IF" | grep -qF "inet $LAN4.1 "
+}
 lan_addresses() {
 	if case ",$1," in *,lan4-secondary-router,*) true ;; *) false ;; esac; then
-		[ -z "$LAN_SECONDARY" ] || return 0
-		ifconfig "$LAN_IF" inet "$LAN4.1" delete
-		ifconfig "$LAN_IF" inet "$LAN4.253/24" alias
-		ifconfig "$LAN_IF" inet "$LAN4.1/32" alias
-		LAN_SECONDARY=1
+		if [ -z "$LAN_SECONDARY" ]; then
+			ifconfig "$LAN_IF" inet "$LAN4.1" delete
+			ifconfig "$LAN_IF" inet "$LAN4.253/24" alias
+			LAN_SECONDARY=1
+		fi
+		lan_has_router_address || ifconfig "$LAN_IF" inet "$LAN4.1/32" alias
 	elif [ -n "$LAN_SECONDARY" ]; then
-		ifconfig "$LAN_IF" inet "$LAN4.1" delete
+		! lan_has_router_address || ifconfig "$LAN_IF" inet "$LAN4.1" delete
 		ifconfig "$LAN_IF" inet "$LAN4.253" delete
 		ifconfig "$LAN_IF" inet "$LAN4.1/24" alias
 		LAN_SECONDARY=

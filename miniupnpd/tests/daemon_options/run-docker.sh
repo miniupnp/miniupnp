@@ -148,6 +148,8 @@ router_call() {
     wan-reserved)
       "$DOCKER" exec "$ROUTER" sh -c "ip address add 198.51.100.1/24 dev wan0 && ip address del $WAN4.1/24 dev wan0 && kill -USR1 1" &&
         sleep 1 && echo changed ;;
+    # with lan4-secondary-router: the secondary LAN address goes, as a VRRP address does on a backup router
+    lan4-secondary-drop) "$DOCKER" exec "$ROUTER" ip address del "$ROUTER_LAN4/24" dev eth0 && echo dropped ;;
     *) echo "unknown router command: $1" ;;
   esac
 }

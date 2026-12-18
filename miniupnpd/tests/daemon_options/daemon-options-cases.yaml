@@ -981,8 +981,8 @@ sections:
           min: 1
     expect:
       kind: steps
-    description: A multicast M-SEARCH is answered on a LAN interface with a secondary address; the
-      kernel picks the source of the answer, as the group address cannot be one.
+    description: A multicast M-SEARCH is answered on a LAN interface with a secondary address, from
+      the address of the listening_ip interface.
   - name: ssdp-msearch-broadcast-answered
     protocol: daemon
     requires:
@@ -1002,8 +1002,80 @@ sections:
           min: 1
     expect:
       kind: steps
-    description: An M-SEARCH to the LAN's broadcast address is answered, and not from that address
-      (the kernel picks the source).
+    description: An M-SEARCH to the LAN's broadcast address is answered, and not from that address.
+  - name: listening-ip-secondary-address-msearch-multicast-source
+    protocol: daemon
+    requires:
+    - lan4-secondary-router
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - listening_ip=@LAN4@.1/24
+    - enable_upnp=yes
+    - http_port=5000
+    request:
+      kind: option_steps
+      steps:
+      - msearch:
+          target: multicast
+          min: 1
+          source: '@ROUTER_LAN4@'
+          location_host: '@ROUTER_LAN4@'
+    expect:
+      kind: steps
+    description: The answer to a multicast M-SEARCH comes from the listening_ip address, which its
+      LOCATION names, also when that address is a secondary one of the interface (a CARP or VRRP
+      address), not from the interface's first address.
+  - name: listening-ip-secondary-address-msearch-multicast-source-ipv6-disabled
+    protocol: daemon
+    platform: linux
+    requires:
+    - lan4-secondary-router
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - listening_ip=@LAN4@.1/24
+    - ipv6_disable=yes
+    - enable_upnp=yes
+    - http_port=5000
+    request:
+      kind: option_steps
+      steps:
+      - msearch:
+          target: multicast
+          min: 1
+          source: '@ROUTER_LAN4@'
+          location_host: '@ROUTER_LAN4@'
+    expect:
+      kind: steps
+    description: The same with IPv6 disabled.
+  - name: listening-ip-secondary-address-dropped-msearch-multicast-answered
+    protocol: daemon
+    requires:
+    - lan4-secondary-router
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - listening_ip=@LAN4@.1/24
+    - enable_upnp=yes
+    - http_port=5000
+    - notify_interval=60
+    request:
+      kind: option_steps
+      steps:
+      - router: {command: lan4-secondary-drop, contains: [dropped]}
+      - msearch:
+          target: multicast
+          min: 1
+          location_host: '@ROUTER_LAN4@'
+    expect:
+      kind: steps
+    description: When the listening_ip address leaves the interface while the daemon runs (a VRRP
+      address on a backup router), a multicast M-SEARCH is still answered, from an address the kernel
+      picks, as no answer can come from an address the host does not have.
   - name: ssdp-msearch-secondary-address-source-ipv6
     protocol: daemon
     requires:
