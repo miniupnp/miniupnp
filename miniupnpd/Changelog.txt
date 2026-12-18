@@ -6,6 +6,7 @@ $Id: Changelog.txt,v 1.535 2025/04/26 13:07:53 nanard Exp $
   answer a unicast M-SEARCH from the address it was sent to
   answer a multicast M-SEARCH from the listening_ip address when the host
     has it (CARP or VRRP address)
+  not from a CARP address in the BACKUP state (FreeBSD, OpenBSD)
 
 VERSION 2.3.14 : released on 2026/12/17
 

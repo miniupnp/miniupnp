@@ -30,6 +30,20 @@
 #define SSDP_USE_GETIFADDRS
 #include <ifaddrs.h>
 #endif
+/* a CARP BACKUP keeps the CARP address : on FreeBSD on its interface, on
+ * OpenBSD on its carp interface */
+#if defined(SSDP_USE_GETIFADDRS) && (defined(__FreeBSD__) || defined(__OpenBSD__))
+#define SSDP_CHECK_CARP
+#ifdef __FreeBSD__
+#include <sys/ioctl.h>
+#include <sys/sockio.h>
+#include <netinet/ip_carp.h>
+/* the index of "MASTER" in CARP_STATES */
+#define SSDP_CARP_MASTER 2
+#else
+#include <net/if_types.h>
+#endif
+#endif
 
 #include "upnpdescstrings.h"
 #include "miniupnpdpath.h"
@@ -899,9 +913,63 @@ SendSSDPNotifies2(int * sockets,
 }
 
 #ifdef SSDP_USE_GETIFADDRS
+#ifdef SSDP_CHECK_CARP
+/* is ife, an address of the list ifap, the CARP address of a BACKUP ? */
+static int
+is_carp_backup(struct ifaddrs * ifap, const struct ifaddrs * ife)
+{
+#ifdef __FreeBSD__
+	/* getifaddrs() gives the vhid of an address in its if_data */
+	struct ifreq ifr;
+	struct carpreq carpr;
+	int s;
+	int backup = 1;
+
+	(void)ifap;
+	if(ife->ifa_data == NULL
+	   || ((const struct if_data *)ife->ifa_data)->ifi_vhid == 0)
+		return 0;
+	s = socket(AF_INET, SOCK_DGRAM, 0);
+	if(s < 0) {
+		syslog(LOG_ERR, "is_carp_backup: socket: %m");
+		return 1;
+	}
+	memset(&ifr, 0, sizeof(ifr));
+	strncpy(ifr.ifr_name, ife->ifa_name, sizeof(ifr.ifr_name) - 1);
+	memset(&carpr, 0, sizeof(carpr));
+	carpr.carpr_count = 1;
+	carpr.carpr_vhid = ((const struct if_data *)ife->ifa_data)->ifi_vhid;
+	ifr.ifr_data = (caddr_t)&carpr;
+	if(ioctl(s, SIOCGVH, &ifr) < 0)
+		syslog(LOG_WARNING, "ioctl(%s, SIOCGVH, vhid %d): %m",
+		       ife->ifa_name, carpr.carpr_vhid);
+	else
+		backup = (carpr.carpr_state != SSDP_CARP_MASTER);
+	close(s);
+	return backup;
+#else /* __OpenBSD__ */
+	/* the link of a carp interface is up only on the MASTER */
+	const struct ifaddrs * link;
+	const struct if_data * data;
+
+	for(link = ifap; link != NULL; link = link->ifa_next) {
+		if(link->ifa_addr != NULL && link->ifa_addr->sa_family == AF_LINK
+		   && link->ifa_data != NULL
+		   && strcmp(link->ifa_name, ife->ifa_name) == 0) {
+			data = (const struct if_data *)link->ifa_data;
+			return data->ifi_type == IFT_CARP
+			       && data->ifi_link_state != LINK_STATE_UP;
+		}
+	}
+	return 0;
+#endif
+}
+#endif /* SSDP_CHECK_CARP */
+
 /* is addr one of the IPv4 addresses of this host ?
  * IP_RECVDSTADDR also gives the broadcast addresses, which are not, and
- * the address of a listening_ip may have left the interface (VRRP backup). */
+ * the address of a listening_ip may have left the interface (VRRP backup).
+ * A CARP address counts only on the MASTER. */
 static int
 is_local_ipv4_addr(struct in_addr addr)
 {
@@ -915,8 +983,13 @@ is_local_ipv4_addr(struct in_addr addr)
 	}
 	for(ife = ifap; ife != NULL && !found; ife = ife->ifa_next) {
 		if(ife->ifa_addr != NULL && ife->ifa_addr->sa_family == AF_INET
-		   && ((const struct sockaddr_in *)ife->ifa_addr)->sin_addr.s_addr == addr.s_addr)
+		   && ((const struct sockaddr_in *)ife->ifa_addr)->sin_addr.s_addr == addr.s_addr) {
+#ifdef SSDP_CHECK_CARP
+			found = !is_carp_backup(ifap, ife);
+#else
 			found = 1;
+#endif
+		}
 	}
 	freeifaddrs(ifap);
 	return found;
