@@ -359,7 +359,11 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 					 * then it should set the Suggested External Port to zero,
 					 * which indicates to the gateway that it should allocate
 					 * a high-numbered port of its choosing. */
-					eport = 49152 + random_uniform(16384);
+					if (iport >= 1024) {
+						eport = iport;
+					} else {
+						eport = 1024 + random_uniform(64511);
+					}
 				}
 				n_allowed = get_permitted_ext_ports(allowed_eports, upnppermlist, num_upnpperm,
 				                                    senderaddr->sin_addr.s_addr, iport);
