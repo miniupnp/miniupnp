@@ -2569,10 +2569,13 @@ class DaemonOptionTests(unittest.TestCase):
         good = [message("http://10.0.0.1:5000/rootDesc.xml")]
         lib_test.check_ssdp_messages("m", good, {"min": 1, "location_host": "@ROUTER_LAN4@",
                                                  "source": "@ROUTER_LAN4@"}, "10.0.0.1")
+        lib_test.check_ssdp_messages("m", [message("http://10.0.0.1:5000/x", source="10.0.0.253")],
+                                     {"source": "!@ROUTER_LAN4@"}, "10.0.0.1")
         for messages, spec in (([], {"min": 1}),
                                (good * 2, {"max": 1}),
                                ([message("http://10.0.0.253:5000/rootDesc.xml")], {"location_host": "@ROUTER_LAN4@"}),
-                               ([message("http://10.0.0.1:5000/x", source="10.0.0.253")], {"source": "@ROUTER_LAN4@"})):
+                               ([message("http://10.0.0.1:5000/x", source="10.0.0.253")], {"source": "@ROUTER_LAN4@"}),
+                               (good, {"source": "!@ROUTER_LAN4@"})):
             with self.subTest(spec=spec), self.assertRaises(AssertionError):
                 lib_test.check_ssdp_messages("m", messages, spec, "10.0.0.1")
 

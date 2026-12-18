@@ -4068,7 +4068,7 @@ def run_option_case(sock, address, case, call_dir=None, daemon_down=False):
 # request, or that look at the router. A router step goes through the driver, the only one that can
 # reach the container: the runner drops the command into a directory the driver watches
 # (router_call), as `ruleset`, `log`, `cat:PATH`, `restart`, `firewall-flush`, `wan-probe:PORT`,
-# `wan-reserved` or `lan4-secondary-drop` (daemon_options/README.md).
+# `wan-reserved`, `lan4-secondary-drop` or `lan4-secondary-carp:STATE` (daemon_options/README.md).
 
 
 STEP_KINDS = frozenset({"natpmp_address", "natpmp_map", "pcp_map", "upnp_add", "upnp_get", "http_get", "soap",
@@ -4173,7 +4173,7 @@ def upnp_get_step(address, spec):
 def check_ssdp_messages(where, messages, spec, router):
     """SSDP messages (receive_ssdp) against a step: between `min` and `max` of them, and with
     location_host / source "@ROUTER_LAN4@" (or "@ROUTER_LAN6@"), each one's LOCATION host and sender is
-    the router's address."""
+    the router's address; with source "!@ROUTER_LAN4@" (or "!@ROUTER_LAN6@"), no sender is."""
     count = len(messages)
     assert spec.get("min", 0) <= count <= spec.get("max", 10**6), f"{where}: {count} messages"
     router_tokens = ("@ROUTER_LAN4@", "@ROUTER_LAN6@")
@@ -4185,6 +4185,10 @@ def check_ssdp_messages(where, messages, spec, router):
             source = message["source"].split("%")[0]
             assert ipaddress.ip_address(source) == ipaddress.ip_address(router), \
                 f"{where}: sent from {message['source']}, not {router}"
+        if spec.get("source") in tuple("!" + token for token in router_tokens):
+            source = message["source"].split("%")[0]
+            assert ipaddress.ip_address(source) != ipaddress.ip_address(router), \
+                f"{where}: sent from {message['source']}"
 
 
 def interface_index(address):

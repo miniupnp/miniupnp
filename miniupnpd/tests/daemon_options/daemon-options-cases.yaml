@@ -929,6 +929,37 @@ sections:
     description: When the listening_ip address leaves the interface while the daemon runs (a VRRP
       address on a backup router), a multicast M-SEARCH is still answered, from an address the kernel
       picks, as no answer can come from an address the host does not have.
+  - name: listening-ip-carp-address-msearch-multicast-source
+    protocol: daemon
+    platform: [freebsd, openbsd]
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - '#fixture=lan4-secondary-router'
+    - listening_ip=@LAN4@.1/24
+    - enable_upnp=yes
+    - http_port=5000
+    request:
+      kind: option_steps
+      steps:
+      - router: {command: 'lan4-secondary-carp:backup', contains: ['carp: BACKUP']}
+      - msearch:
+          target: multicast
+          min: 1
+          source: '!@ROUTER_LAN4@'
+          location_host: '@ROUTER_LAN4@'
+      - router: {command: 'lan4-secondary-carp:master', contains: ['carp: MASTER']}
+      - msearch:
+          target: multicast
+          min: 1
+          source: '@ROUTER_LAN4@'
+          location_host: '@ROUTER_LAN4@'
+    expect:
+      kind: steps
+    description: When the listening_ip address is a CARP address, a multicast M-SEARCH is answered
+      from it only while CARP is MASTER. A BACKUP keeps the address on its interface, and answers
+      from the interface's first address (.253).
   - name: ssdp-msearch-secondary-address-source-ipv6
     protocol: daemon
     families:

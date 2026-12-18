@@ -91,13 +91,16 @@ engine: `run_case`), plus:
   ff02::c on the client's interface; with `target: broadcast`, IPv4, one to the broadcast address
   of the client's /24, from which no answer may come) and counts the answers. Both take `location_host` and
   `source` (`'@ROUTER_LAN4@'`, or `'@ROUTER_LAN6@'` for IPv6): each message names the router's
-  address in LOCATION / comes from it.
+  address in LOCATION / comes from it; `source: '!@ROUTER_LAN4@'`: none comes from it.
   A `router` step asks the driver for `ruleset`, `log`, `cat:PATH`, `restart`, `firewall-flush`,
-  `wan-probe:PORT`, `wan-reserved` or `lan4-secondary-drop`; on FreeBSD also `ruleset:ANCHOR`, the rules of one pf anchor. `firewall-flush` removes the rules behind the daemon's back, as
+  `wan-probe:PORT`, `wan-reserved` or `lan4-secondary-drop`; on FreeBSD also `ruleset:ANCHOR`, the rules of one pf anchor; on FreeBSD and OpenBSD also `lan4-secondary-carp:STATE`. `firewall-flush` removes the rules behind the daemon's back, as
   a reload does. `wan-reserved` gives the WAN a reserved address and sends the daemon SIGUSR1 (the
   FreeBSD fixture's WAN is reserved already). `wan-probe:PORT` fetches `http://WAN:PORT/` from the
   WAN host. `lan4-secondary-drop`, with `'#fixture=lan4-secondary-router'`, removes the router's
   secondary LAN address (`.1`) while the daemon runs, as a VRRP backup router does.
+  `lan4-secondary-carp:STATE` (`backup` or `master`) makes it the CARP address of vhid 1 in that
+  state (on OpenBSD, on the interface carp1); with advbase 254 a backup keeps its state for 762
+  seconds.
   With `expect: {kind: daemon_exits}` the daemon must refuse to start; a `router` log step checks why.
 - `@WAN4@`, `@LAN4@`, `@LAN6@` in a config line are the addresses of the slot; `key=@OFF@` leaves the
   default line of that option out.
