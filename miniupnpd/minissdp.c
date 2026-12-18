@@ -905,11 +905,16 @@ ProcessSSDPRequest(int s, unsigned short http_port)
 #endif
 	int source_ifindex = -1;
 #if defined(IP_RECVIF) || defined(IP_PKTINFO)
+	/* room for the IPv4 or the IPv6 control messages, as s is either */
 #ifdef IP_RECVIF
-	char cmbuf[CMSG_SPACE(sizeof(struct sockaddr_dl))];
+	char cmbuf[CMSG_SPACE(sizeof(struct sockaddr_dl))
 #else /* IP_PKTINFO */
-	char cmbuf[CMSG_SPACE(sizeof(struct in_pktinfo))];
+	char cmbuf[CMSG_SPACE(sizeof(struct in_pktinfo))
 #endif
+#if defined(ENABLE_IPV6) && defined(IPV6_RECVPKTINFO)
+	           + CMSG_SPACE(sizeof(struct in6_pktinfo))
+#endif /* defined(ENABLE_IPV6) && defined(IPV6_RECVPKTINFO) */
+	           ];
 	struct iovec iovec = {
 		.iov_base = bufr,
 		.iov_len = sizeof(bufr)
@@ -970,7 +975,8 @@ ProcessSSDPRequest(int s, unsigned short http_port)
 		}
 #endif /* IP_PKTINFO */
 #if defined(ENABLE_IPV6) && defined(IPV6_RECVPKTINFO)
-		if(cmptr->cmsg_level == IPPROTO_IPV6 && cmptr->cmsg_type == IPV6_RECVPKTINFO)
+		/* IPV6_RECVPKTINFO delivers IPV6_PKTINFO control messages */
+		if(cmptr->cmsg_level == IPPROTO_IPV6 && cmptr->cmsg_type == IPV6_PKTINFO)
 		{
 			struct in6_pktinfo * pi6;	/* fields : ifindex, addr */
 			pi6 = (struct in6_pktinfo *)CMSG_DATA(cmptr);
