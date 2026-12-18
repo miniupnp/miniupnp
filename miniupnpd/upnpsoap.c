@@ -611,7 +611,7 @@ AddPortMapping(struct upnphttp * h, const char * action, const char * ns)
 		}
 		else
 		{
-			syslog(LOG_INFO, "Failed to convert hostname '%s' to ip address", int_ip);
+			syslog(LOG_INFO, "Failed to parse or resolve to (%s) IPv4 address via UPnP IGD", int_ip);
 			ClearNameValueList(&data);
 			SoapError(h, UPNP_ERR_402_INVALID_ARGS);
 			return;
@@ -623,8 +623,8 @@ AddPortMapping(struct upnphttp * h, const char * action, const char * ns)
 	{
 		if(h->clientaddr.s_addr != result_ip.s_addr)
 		{
-			syslog(LOG_INFO, "Client %s tried to redirect port to %s",
-			       inet_ntoa(h->clientaddr), int_ip);
+			syslog(LOG_INFO, "Reject IPv4 port map ?:%s:?/? via UPnP IGD reason for third-party from %s",
+				int_ip, inet_ntoa(h->clientaddr));
 			ClearNameValueList(&data);
 #ifdef IGD_V2
 			SoapError(h, UPNP_ERR_606_ACTION_NOT_AUTHORIZED);
@@ -675,9 +675,9 @@ AddPortMapping(struct upnphttp * h, const char * action, const char * ns)
 		leaseduration = 604800;
 #endif
 
-	syslog(LOG_INFO, "%s: ext port %hu to %s:%hu protocol %s for: %s leaseduration=%u rhost=%s",
-	       action, eport, int_ip, iport, protocol, desc, leaseduration,
-	       r_host ? r_host : "NULL");
+	syslog(LOG_INFO, "Add IPv4 port map %hu:%s:%hu/%s remote IP %s lifetime %u via UPnP IGD",
+		eport, int_ip, iport, protocol, (r_host && r_host[0] != '\0') ? r_host : "any",
+		leaseduration);
 
 	r = upnp_redirect(r_host, eport, int_ip, iport, protocol, desc, leaseduration);
 
@@ -829,7 +829,7 @@ AddAnyPortMapping(struct upnphttp * h, const char * action, const char * ns)
 		}
 		else
 		{
-			syslog(LOG_INFO, "Failed to convert hostname '%s' to ip address", int_ip);
+			syslog(LOG_INFO, "Failed to parse or resolve to (%s) IPv4 address via UPnP IGDv2 AddAny", int_ip);
 			ClearNameValueList(&data);
 			SoapError(h, UPNP_ERR_402_INVALID_ARGS);
 			return;
@@ -841,8 +841,8 @@ AddAnyPortMapping(struct upnphttp * h, const char * action, const char * ns)
 	{
 		if(h->clientaddr.s_addr != result_ip.s_addr)
 		{
-			syslog(LOG_INFO, "Client %s tried to redirect port to %s",
-			       inet_ntoa(h->clientaddr), int_ip);
+			syslog(LOG_INFO, "Reject IPv4 port map ?:%s:?/? via UPnP IGDv2 AddAny reason for third-party from %s",
+				int_ip, inet_ntoa(h->clientaddr));
 			ClearNameValueList(&data);
 			SoapError(h, UPNP_ERR_606_ACTION_NOT_AUTHORIZED);
 			return;
@@ -905,6 +905,8 @@ AddAnyPortMapping(struct upnphttp * h, const char * action, const char * ns)
 			SoapError(h, UPNP_ERR_501_ACTION_FAILED);
 			return;
 		}
+		syslog(LOG_INFO, "Add IPv4 port map %hu:%s:%hu/%s remote IP %s lifetime %u via UPnP IGDv2 AddAny",
+			eport, int_ip, iport, protocol, (r_host && r_host[0] != '\0') ? r_host : "any", leaseduration);
 		BuildSendAndCloseSoapResp(h, body, bodylen);
 		break;
 	case -2:	/* already redirected */
@@ -988,6 +990,8 @@ GetSpecificPortMappingEntry(struct upnphttp * h, const char * action, const char
 
 	if(r < 0)
 	{
+		syslog(LOG_INFO, "Non-existing IPv4 port map to delete %hu:?:?/%s via UPnP IGD",
+			eport, protocol);
 		SoapError(h, UPNP_ERR_714_NO_SUCH_ENTRY_IN_ARRAY);
 	}
 	else
@@ -1200,8 +1204,8 @@ DeletePortMappingRange(struct upnphttp * h, const char * action, const char * ns
 		return;
 	}
 
-	syslog(LOG_INFO, "%s: deleting external ports: %hu-%hu, protocol: %s",
-	       action, startport, endport, protocol);
+	syslog(LOG_INFO, "Delete IPv4 port map %hu-%hu:?:?/%s via UPnP IGDv2 DeleteRange",
+		startport, endport, protocol);
 
 #ifdef ENABLE_IPV6
 	/* In secure mode the filter below is the caller's IPv4 address.
@@ -1905,8 +1909,8 @@ PinholeVerification(struct upnphttp * h, const char * int_ip, unsigned short int
 			struct addrinfo hints, *ai, *p;
 			int found = 0;
 
-			syslog(LOG_DEBUG, "%s: InternalClient %s is not an IPv6, assume hostname and convert",
-			       "PinholeVerification", int_ip);
+			syslog(LOG_DEBUG, "Resolve hostname (%s) to IPv6 address",
+			       int_ip);
 
 			memset(&hints, 0, sizeof(hints));
 			hints.ai_family = AF_UNSPEC;
@@ -1916,8 +1920,8 @@ PinholeVerification(struct upnphttp * h, const char * int_ip, unsigned short int
 			r = getaddrinfo(int_ip, NULL, &hints, &ai);
 			if (r != 0)
 			{
-				syslog(LOG_INFO, "%s: Failed to convert hostname '%s' to IP address : %s",
-				       "PinholeVerification", int_ip, gai_strerror(r));
+				syslog(LOG_INFO, "Failed to parse or resolve to (%s) IPv6 address via UPnP IGDv2 IPv6",
+				       int_ip);
 				SoapError(h, UPNP_ERR_402_INVALID_ARGS);
 				return -1;
 			}
@@ -1935,8 +1939,8 @@ PinholeVerification(struct upnphttp * h, const char * int_ip, unsigned short int
 							SoapError(h, UPNP_ERR_501_ACTION_FAILED);
 							return -1;
 						}
-						syslog(LOG_DEBUG, "%s: InternalClient \"%s\" resolved as %s",
-						       "PinholeVerification", int_ip, int_ip_resolved);
+						syslog(LOG_DEBUG, "Resolve hostname (%s) to IPv6 address (%s)",
+						       int_ip, int_ip_resolved);
 						found = 1;
 					}
 					else
@@ -1951,8 +1955,8 @@ PinholeVerification(struct upnphttp * h, const char * int_ip, unsigned short int
 			freeaddrinfo(ai);
 			if (!found)
 			{
-				syslog(LOG_INFO, "%s: No IPv6 address for hostname '%s'",
-				       "PinholeVerification", int_ip);
+				syslog(LOG_INFO, "Failed to parse or resolve to (%s) IPv6 address via UPnP IGDv2 IPv6",
+				       int_ip);
 				SoapError(h, UPNP_ERR_402_INVALID_ARGS);
 				return -1;
 			}
@@ -1983,8 +1987,8 @@ PinholeVerification(struct upnphttp * h, const char * int_ip, unsigned short int
 
 	if(memcmp(&h->clientaddr_v6, &result_ip, sizeof(struct in6_addr)) != 0)
 	{
-		syslog(LOG_INFO, "%s: Client %s tried to access pinhole for internal %s and is not authorized",
-		       "PinholeVerification", clientaddr_str, int_ip_resolved == NULL ? int_ip : int_ip_resolved);
+		syslog(LOG_INFO, "Reject IPv6 port map [%s]:?/? via UPnP IGDv2 IPv6 reason for third-party from %s",
+		       int_ip_resolved == NULL ? int_ip : int_ip_resolved, clientaddr_str);
 		SoapError(h, UPNP_ERR_606_ACTION_NOT_AUTHORIZED);
 		return 0;
 	}
@@ -2126,7 +2130,7 @@ AddPinhole(struct upnphttp * h, const char * action, const char * ns)
 					inet_ntop(AF_INET6,
 					          &(((struct sockaddr_in6 *)p->ai_addr)->sin6_addr),
 					          rem_ip, sizeof(rem_ip));
-					syslog(LOG_DEBUG, "resolved '%s' to '%s'", rem_host, rem_ip);
+					syslog(LOG_DEBUG, "Resolve hostname (%s) to IPv6 address (%s)", rem_host, rem_ip);
 					rem_host = rem_ip;
 					break;
 				}
@@ -2135,8 +2139,8 @@ AddPinhole(struct upnphttp * h, const char * action, const char * ns)
 		}
 		else
 		{
-			syslog(LOG_INFO, "AddPinhole : getaddrinfo(%s) : %s",
-			       rem_host, gai_strerror(err));
+			syslog(LOG_INFO, "Failed to parse or resolve to (%s) IPv6 address via UPnP IGDv2 IPv6",
+				rem_host);
 			SoapError(h, UPNP_ERR_402_INVALID_ARGS);
 			goto clear_and_exit;
 		}
@@ -2167,10 +2171,8 @@ AddPinhole(struct upnphttp * h, const char * action, const char * ns)
 	if(PinholeVerification(h, int_ip, iport, int_ip_resolved) <= 0)
 		goto clear_and_exit;
 
-	syslog(LOG_INFO, "%s: (inbound) from [%s]:%hu to [%s]:%hu with proto %ld during %d sec",
-	       action, rem_host?rem_host:"any",
-	       rport, int_ip_resolved, iport,
-	       proto, ltime);
+	syslog(LOG_INFO, "Add IPv6 port map [%s]:%hu/%s remote IP %s remote port %hu lifetime %d via UPnP IGDv2 IPv6",
+	       int_ip_resolved, iport, proto_itoa(proto), (rem_host && rem_host[0] != '\0') ? rem_host : "any", rport, ltime);
 
 	/* In cases where the RemoteHost, RemotePort, InternalPort,
 	 * InternalClient and Protocol are the same than an existing pinhole,
@@ -2274,8 +2276,8 @@ UpdatePinhole(struct upnphttp * h, const char * action, const char * ns)
 		return;
 	}
 
-	syslog(LOG_INFO, "%s: (inbound) updating lease duration to %d for pinhole with ID: %d",
-	       action, ltime, uid);
+	syslog(LOG_INFO, "Renew IPv6 port map [?]:?/? lifetime %d via UPnP IGDv2 IPv6 Update UID %d",
+		ltime, uid);
 
 	n = upnp_update_inboundpinhole(uid, ltime);
 	if(n == -1)
@@ -2414,11 +2416,14 @@ DeletePinhole(struct upnphttp * h, const char * action, const char * ns)
 	                          &leasetime, NULL);
 	if (n >= 0)
 	{
-		if(PinholeVerification(h, iaddr, iport, NULL) <= 0)
+		if(PinholeVerification(h, iaddr, iport, NULL) <= 0) {
+			syslog(LOG_INFO, "Non-existing IPv6 port map to delete via UPnP IGDv2 IPv2 UID %d", uid);
 			return;
+		}
 	}
 	else if(n == -2)
 	{
+		syslog(LOG_INFO, "Non-existing IPv6 port map to delete via UPnP IGDv2 IPv2 UID %d", uid);
 		SoapError(h, UPNP_ERR_704_NO_SUCH_ENTRY);
 		return;
 	}
@@ -2436,8 +2441,8 @@ DeletePinhole(struct upnphttp * h, const char * action, const char * ns)
 		SoapError(h, UPNP_ERR_501_ACTION_FAILED);
 		return;
 	}
-	syslog(LOG_INFO, "%s: (inbound) pinhole with ID %d successfully removed",
-	       action, uid);
+	syslog(LOG_INFO, "Delete IPv6 port map [?]:?/? via UPnP IGDv2 IPv6 UID %d",
+	       uid);
 	bodylen = snprintf(body, sizeof(body), resp,
 	                   action, ns, action);
 	if (bodylen < 0 || bodylen >= (int)sizeof(body)) {
