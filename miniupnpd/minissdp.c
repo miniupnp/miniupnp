@@ -25,7 +25,9 @@
 #endif
 
 #include "config.h"
-#if (defined(ENABLE_IPV6) && defined(UPNP_STRICT)) || (defined(IP_RECVIF) && defined(IP_RECVDSTADDR))
+/* getifaddrs() : where getifaddr.c uses it, and on BSD */
+#if defined(ENABLE_IPV6) || defined(USE_GETIFADDRS) || (defined(IP_RECVIF) && defined(IP_RECVDSTADDR))
+#define SSDP_USE_GETIFADDRS
 #include <ifaddrs.h>
 #endif
 
@@ -896,9 +898,10 @@ SendSSDPNotifies2(int * sockets,
 	}
 }
 
-#if defined(IP_RECVIF) && defined(IP_RECVDSTADDR)
+#ifdef SSDP_USE_GETIFADDRS
 /* is addr one of the IPv4 addresses of this host ?
- * IP_RECVDSTADDR also gives the broadcast addresses, which are not. */
+ * IP_RECVDSTADDR also gives the broadcast addresses, which are not, and
+ * the address of a listening_ip may have left the interface (VRRP backup). */
 static int
 is_local_ipv4_addr(struct in_addr addr)
 {
@@ -918,7 +921,7 @@ is_local_ipv4_addr(struct in_addr addr)
 	freeifaddrs(ifap);
 	return found;
 }
-#endif /* defined(IP_RECVIF) && defined(IP_RECVDSTADDR) */
+#endif /* SSDP_USE_GETIFADDRS */
 
 /* ProcessSSDPRequest()
  * process SSDP M-SEARCH requests and responds to them */
@@ -1016,7 +1019,7 @@ ProcessSSDPRequest(int s, unsigned short http_port)
 			receivername.in.sin_family = AF_INET;
 			memcpy(&receivername.in.sin_addr, CMSG_DATA(cmptr), sizeof(struct in_addr));
 			/* answer a request sent to one of our addresses from it. Not a
-			 * multicast or broadcast one : the kernel picks the source address. */
+			 * multicast or broadcast one : ProcessSSDPData() picks the source. */
 			if(!IN_MULTICAST(ntohl(receivername.in.sin_addr.s_addr))
 			   && is_local_ipv4_addr(receivername.in.sin_addr))
 				receiver = (struct sockaddr *)&receivername.in;
@@ -1031,7 +1034,7 @@ ProcessSSDPRequest(int s, unsigned short http_port)
 			source_ifindex = pi->ipi_ifindex;
 			/* ipi_spec_dst is ipi_addr when the request was sent to one of our
 			 * addresses : answer from it. For a multicast or broadcast request
-			 * it is not, and the kernel picks the source address. */
+			 * it is not, and ProcessSSDPData() picks the source. */
 			if(pi->ipi_spec_dst.s_addr == pi->ipi_addr.s_addr)
 			{
 				memset(&receivername, 0, sizeof(receivername));
@@ -1096,6 +1099,9 @@ ProcessSSDPData(int s, const char *bufr, int n,
 	char sender_str[64];
 	char ver_str[4];
 	const char * announced_host = NULL;
+#ifdef SSDP_USE_GETIFADDRS
+	struct sockaddr_in lan_src;	/* source address of the answers to a multicast request */
+#endif
 #ifdef UPNP_STRICT
 #ifdef ENABLE_IPV6
 	char announced_host_buf[64];
@@ -1281,6 +1287,22 @@ ProcessSSDPData(int s, const char *bufr, int n,
 					return;
 				}
 				announced_host = lan_addr->str;
+				/* A request sent to a multicast or broadcast address has no
+				 * address of ours to answer from (receiver is NULL) : answer
+				 * from the address of the LAN, which LOCATION names, when the
+				 * host has it. It may not be the one the kernel picks, such as
+				 * a CARP or VRRP address given as listening_ip. Else the
+				 * kernel picks the source. */
+#ifdef SSDP_USE_GETIFADDRS
+				if(receiver == NULL && sender->sa_family == AF_INET
+				   && is_local_ipv4_addr(lan_addr->addr))
+				{
+					memset(&lan_src, 0, sizeof(lan_src));
+					lan_src.sin_family = AF_INET;
+					lan_src.sin_addr = lan_addr->addr;
+					receiver = (const struct sockaddr *)&lan_src;
+				}
+#endif /* SSDP_USE_GETIFADDRS */
 			}
 #ifdef ENABLE_IPV6
 			else if(sender->sa_family == AF_INET6)
