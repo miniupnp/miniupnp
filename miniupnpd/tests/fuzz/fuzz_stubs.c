@@ -190,5 +190,5 @@ int upnp_find_inboundpinhole(const char *ra, unsigned short rp, const char *ia, 
 { (void)ra; (void)rp; (void)ia; (void)pr; if (ip != 22) return -2; if (de) snprintf(de, dl, "pinhole"); if (lt) *lt = 100; return 7; }
 int sendto_or_schedule(int s, const void *b, size_t n, int f, const struct sockaddr *d, socklen_t l)
 { (void)s; (void)f; (void)d; (void)l; volatile unsigned char x = 0; for (size_t i = 0; i < n; i++) x ^= ((const unsigned char *)b)[i]; return (int)n; }
-int sendto_or_schedule2(int s, const void *b, size_t n, int f, const struct sockaddr *d, socklen_t l, const struct sockaddr_in6 *src)
+int sendto_or_schedule2(int s, const void *b, size_t n, int f, const struct sockaddr *d, socklen_t l, const struct sockaddr *src)
 { (void)src; return sendto_or_schedule(s, b, n, f, d, l); }

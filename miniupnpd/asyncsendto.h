@@ -23,13 +23,13 @@
  * \param[in] flags may include MSG_OOB, MSG_DONTROUTE, MSG_EOR, MSG_DONTWAIT, MSG_EOF, MSG_NOSIGNAL
  * \param[in] dest_addr target address
  * \param[in] addrlen target address length
- * \param[in] src_addr NULL or the IPv6 source address
+ * \param[in] src_addr NULL or the source address (IPv4 or IPv6)
  * \param[in] delay milliseconds
  * \return -1 on error, 0 if the send is scheduled, or the bytes sent immediately */
 ssize_t
 sendto_schedule2(int sockfd, const void *buf, size_t len, int flags,
                  const struct sockaddr *dest_addr, socklen_t addrlen,
-                 const struct sockaddr_in6 *src_addr,
+                 const struct sockaddr *src_addr,
                  unsigned int delay);
 
 #define sendto_schedule(sockfd, buf, len, flags, dest_addr, addrlen, delay) \
@@ -59,12 +59,12 @@ sendto_or_schedule(int sockfd, const void *buf, size_t len, int flags,
  * \param[in] flags may include MSG_OOB, MSG_DONTROUTE, MSG_EOR, MSG_DONTWAIT, MSG_EOF, MSG_NOSIGNAL
  * \param[in] dest_addr target address
  * \param[in] addrlen target address length
- * \param[in] src_addr NULL or the IPv6 source address
+ * \param[in] src_addr NULL or the source address (IPv4 or IPv6)
  * \return -1 on error, 0 if the send is scheduled, or the bytes sent immediately */
 ssize_t
 sendto_or_schedule2(int sockfd, const void *buf, size_t len, int flags,
                    const struct sockaddr *dest_addr, socklen_t addrlen,
-                   const struct sockaddr_in6 *src_addr);
+                   const struct sockaddr *src_addr);
 
 /*! \brief retrieve timestamp to next scheduled packet
  * \param[out] next_send timestamp to next scheduled packet
