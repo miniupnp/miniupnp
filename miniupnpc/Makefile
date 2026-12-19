@@ -147,9 +147,9 @@ CFLAGS += -fPIC
 endif
 EXECUTABLES += $(BUILD)/upnpc-shared $(BUILD)/upnp-listdevices-shared
 TESTMINIWGETOBJS += $(BUILD)/minissdpc.o
+endif
 TESTIGDDESCPARSE += $(BUILD)/minissdpc.o
 LIBOBJS += $(BUILD)/minissdpc.o
-endif
 
 LIBDIR ?= lib
 # install directories
