@@ -32,10 +32,18 @@
 
 #ifdef ENABLE_NATPMP
 
-int OpenAndConfNATPMPSocket(in_addr_t addr)
+/* open the NAT-PMP/PCP socket of a LAN address. ifindex is the index of
+ * its interface (0 if unknown); it selects the interface the multicast
+ * announces (224.0.0.1) leave from, instead of the default route. */
+int OpenAndConfNATPMPSocket(in_addr_t addr, unsigned int ifindex)
 {
 	int snatpmp;
 	int i = 1;
+#ifndef HAVE_IP_MREQN
+	struct in_addr mc_if;
+#else	/* HAVE_IP_MREQN */
+	struct ip_mreqn mc_if;
+#endif	/* HAVE_IP_MREQN */
 	snatpmp = socket(PF_INET, SOCK_DGRAM, 0/*IPPROTO_UDP*/);
 	if(snatpmp<0)
 	{
@@ -68,6 +76,19 @@ int OpenAndConfNATPMPSocket(in_addr_t addr)
 			return -1;
 		}
 	}
+#ifndef HAVE_IP_MREQN
+	mc_if.s_addr = addr;
+	(void)ifindex;
+#else	/* HAVE_IP_MREQN */
+	memset(&mc_if, 0, sizeof(mc_if));
+	mc_if.imr_address.s_addr = addr;
+	mc_if.imr_ifindex = ifindex;
+#endif	/* HAVE_IP_MREQN */
+	if(setsockopt(snatpmp, IPPROTO_IP, IP_MULTICAST_IF, &mc_if, sizeof(mc_if)) < 0)
+	{
+		syslog(LOG_WARNING, "%s: setsockopt(IP_MULTICAST_IF): %m",
+		       "OpenAndConfNATPMPSocket");
+	}
 	return snatpmp;
 }
 
@@ -79,7 +100,7 @@ int OpenAndConfNATPMPSockets(int * sockets)
 	    lan_addr != NULL;
 	    lan_addr = lan_addr->list.le_next)
 	{
-		sockets[i] = OpenAndConfNATPMPSocket(lan_addr->addr.s_addr);
+		sockets[i] = OpenAndConfNATPMPSocket(lan_addr->addr.s_addr, lan_addr->index);
 		if(sockets[i] < 0)
 			goto error;
 		i++;

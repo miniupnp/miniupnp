@@ -174,7 +174,7 @@ ProcessInterfaceUp(struct ifinfomsg *ifi)
 
 		if (lan_iface->snatpmp < 0)
 		{
-			lan_iface->snatpmp = OpenAndConfNATPMPSocket(ifaddr.s_addr);
+			lan_iface->snatpmp = OpenAndConfNATPMPSocket(ifaddr.s_addr, ifi->ifi_index);
 			if (lan_iface->snatpmp < 0)
 				syslog(LOG_ERR, "OpenAndConfNATPMPSocket(ifaddr.s_addr) failed for %s (%s)", ifname, ifstraddr);
 			else
