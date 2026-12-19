@@ -2582,12 +2582,15 @@ main(int argc, char * * argv)
 #endif /* ENABLE_NFQUEUE */
 		syslog(LOG_NOTICE, "HTTPS listening on port %d", v.https_port);
 #if defined(V6SOCKETS_ARE_V6ONLY) && defined(ENABLE_IPV6)
-		shttpsl_v4 =  OpenAndConfHTTPSocket(&listen_port, 0);
-		if(shttpsl_v4 < 0)
+		if(!GETFLAG(IPV6DISABLEDMASK))
 		{
-			syslog(LOG_ERR, "Failed to open socket for HTTPS on port %d (IPv4). EXITING", v.https_port);
-			return_code = 1;
-			goto shutdown;
+			shttpsl_v4 =  OpenAndConfHTTPSocket(&listen_port, 0);
+			if(shttpsl_v4 < 0)
+			{
+				syslog(LOG_ERR, "Failed to open socket for HTTPS on port %d (IPv4). EXITING", v.https_port);
+				return_code = 1;
+				goto shutdown;
+			}
 		}
 #endif /* V6SOCKETS_ARE_V6ONLY */
 #endif /* ENABLE_HTTPS */
