@@ -6,7 +6,7 @@ project (miniupnpc
          HOMEPAGE_URL https://miniupnp.tuxfamily.org/
          LANGUAGES C)
 
-set (MINIUPNPC_API_VERSION 21)
+set (MINIUPNPC_API_VERSION 22)
 
 option (UPNPC_BUILD_STATIC "Build static library" TRUE)
 option (UPNPC_BUILD_SHARED "Build shared library" TRUE)
@@ -73,6 +73,7 @@ set (MINIUPNPC_SOURCES
   src/minissdpc.c
   src/miniwget.c
   src/upnpcommands.c
+  src/upnpmapping.c
   src/upnpdev.c
   src/upnpreplyparse.c
   src/upnperrors.c
@@ -235,6 +236,13 @@ if (UPNPC_BUILD_TESTS)
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
   target_link_libraries (testminiwget PRIVATE miniupnpc-tests)
 
+  add_executable (testupnpmapping tests/units/testupnpmapping.c src/upnpmapping.c
+                                  src/miniwget.c src/connecthostport.c src/receivedata.c src/upnperrors.c)
+  target_include_directories (testupnpmapping PRIVATE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+  target_link_libraries (testupnpmapping PRIVATE miniupnpc-tests)
+  add_test(NAME validateupnpmapping COMMAND testupnpmapping)
+
   add_executable (testaddr_is_reserved src/testaddr_is_reserved.c
                                        src/addr_is_reserved.c
   )
@@ -247,13 +255,19 @@ if (UPNPC_BUILD_TESTS)
   target_link_libraries (testportlistingparse PRIVATE miniupnpc-tests)
 
   add_executable (testupnpcommands tests/units/testupnpcommands.c
-                                   src/miniwget.c src/miniupnpc.c src/minisoap.c src/upnpcommands.c src/minissdpc.c
+                                   src/miniwget.c src/miniupnpc.c src/minisoap.c src/upnpcommands.c src/upnpmapping.c src/minissdpc.c
                                    src/upnpreplyparse.c src/minixml.c src/igd_desc_parse.c src/connecthostport.c
                                    src/portlistingparse.c src/receivedata.c src/addr_is_reserved.c
+                                   src/upnpdev.c src/upnperrors.c
   )
   target_include_directories (testupnpcommands PRIVATE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
   target_link_libraries (testupnpcommands PRIVATE miniupnpc-tests)
+
+  if (UPNPC_BUILD_STATIC)
+    add_executable (mappinglist examples/mappinglist.c)
+    target_link_libraries (mappinglist PRIVATE libminiupnpc-static)
+  endif ()
 
   if (NOT WIN32)
     add_executable (minihttptestserver src/minihttptestserver.c)
@@ -303,6 +317,7 @@ if (NOT UPNPC_NO_INSTALL)
     include/miniupnpc.h
     include/miniwget.h
     include/upnpcommands.h
+    include/upnpmapping.h
     include/igd_desc_parse.h
     include/upnpreplyparse.h
     include/upnperrors.h

@@ -2,6 +2,7 @@ $Id: Changelog.txt,v 1.281 2025/05/26 22:56:38 nanard Exp $
 miniUPnP client Changelog.
 
 2026/12/18:
+  add a list of port mappings and pinholes with their lease (API 22)
   test the UPnP commands against canned IGD replies (minihttptestserver /ctl)
 
 VERSION 2.3.5 : released 2026/11/16

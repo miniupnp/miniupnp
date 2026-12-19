@@ -171,6 +171,7 @@
     <ClCompile Include="..\src\portlistingparse.c" />
     <ClCompile Include="..\src\receivedata.c" />
     <ClCompile Include="..\src\upnpcommands.c" />
+    <ClCompile Include="..\src\upnpmapping.c" />
     <ClCompile Include="..\src\upnpdev.c" />
     <ClCompile Include="..\src\upnperrors.c" />
     <ClCompile Include="..\src\upnpreplyparse.c" />
@@ -191,6 +192,7 @@
     <ClInclude Include="..\include\portlistingparse.h" />
     <ClInclude Include="..\src\receivedata.h" />
     <ClInclude Include="..\include\upnpcommands.h" />
+    <ClInclude Include="..\include\upnpmapping.h" />
     <ClInclude Include="..\include\upnpdev.h" />
     <ClInclude Include="..\include\upnperrors.h" />
     <ClInclude Include="..\include\upnpreplyparse.h" />
