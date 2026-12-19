@@ -43,7 +43,7 @@ struct scheduled_send {
 	int flags;
 	const struct sockaddr *dest_addr;
 	socklen_t addrlen;
-	const struct sockaddr_in6 *src_addr;
+	const struct sockaddr *src_addr;
 	char data[];
 };
 
@@ -52,55 +52,109 @@ static LIST_HEAD(listhead, scheduled_send) send_list = { NULL };
 /*
  * ssize_t sendto(int sockfd, const void *buf, size_t len, int flags,
  *                const struct sockaddr *dest_addr, socklen_t addrlen);
+ * with the source address src_addr when it is not NULL and the system
+ * can set it : IPV6_PKTINFO for IPv6, IP_SENDSRCADDR (BSD) or IP_PKTINFO
+ * (Linux) for IPv4.
  */
 static ssize_t
 send_from_to(int sockfd, const void *buf, size_t len, int flags,
-             const struct sockaddr_in6 *src_addr,
+             const struct sockaddr *src_addr,
              const struct sockaddr *dest_addr, socklen_t addrlen)
 {
+	struct iovec iov;
+	struct msghdr msg;
+	struct cmsghdr *cmsg;
+	union {
+		struct cmsghdr align;
 #ifdef IPV6_PKTINFO
-	if(src_addr) {
-		struct iovec iov;
-		struct in6_pktinfo ipi6;
-		uint8_t c[CMSG_SPACE(sizeof(ipi6))];
-		struct msghdr msg;
-		struct cmsghdr* cmsg;
+		uint8_t ipv6[CMSG_SPACE(sizeof(struct in6_pktinfo))];
+#endif /* IPV6_PKTINFO */
+#if defined(IP_SENDSRCADDR)
+		uint8_t ipv4[CMSG_SPACE(sizeof(struct in_addr))];
+#elif defined(IP_PKTINFO)
+		uint8_t ipv4[CMSG_SPACE(sizeof(struct in_pktinfo))];
+#endif
+	} control;
 
-		iov.iov_base = (void *)buf;
-		iov.iov_len = len;
-		memset(&msg, 0, sizeof(msg));
-		msg.msg_iov = &iov;
-		msg.msg_iovlen = 1;
-		ipi6.ipi6_addr = src_addr->sin6_addr;
-		ipi6.ipi6_ifindex = src_addr->sin6_scope_id;
-		msg.msg_control = c;
-		msg.msg_controllen = sizeof(c);
-		cmsg = CMSG_FIRSTHDR(&msg);
-		cmsg->cmsg_level = IPPROTO_IPV6;
-		cmsg->cmsg_type = IPV6_PKTINFO;
-		cmsg->cmsg_len = CMSG_LEN(sizeof(ipi6));
-		memcpy(CMSG_DATA(cmsg), &ipi6, sizeof(ipi6));
-		msg.msg_name = (void *)dest_addr;
-		msg.msg_namelen = addrlen;
-		return sendmsg(sockfd, &msg, flags);
-	} else {
-#endif /* IPV6_PKTINFO */
+	if(src_addr == NULL)
 		return sendto(sockfd, buf, len, flags, dest_addr, addrlen);
+
+	iov.iov_base = (void *)buf;
+	iov.iov_len = len;
+	memset(&msg, 0, sizeof(msg));
+	memset(&control, 0, sizeof(control));
+	msg.msg_name = (void *)dest_addr;
+	msg.msg_namelen = addrlen;
+	msg.msg_iov = &iov;
+	msg.msg_iovlen = 1;
+	msg.msg_control = &control;
+	switch(src_addr->sa_family) {
 #ifdef IPV6_PKTINFO
-	}
+	case AF_INET6:
+		{
+			struct in6_pktinfo ipi6;
+
+			memset(&ipi6, 0, sizeof(ipi6));
+			ipi6.ipi6_addr = ((const struct sockaddr_in6 *)src_addr)->sin6_addr;
+			ipi6.ipi6_ifindex = ((const struct sockaddr_in6 *)src_addr)->sin6_scope_id;
+			msg.msg_controllen = CMSG_SPACE(sizeof(ipi6));
+			cmsg = CMSG_FIRSTHDR(&msg);
+			cmsg->cmsg_level = IPPROTO_IPV6;
+			cmsg->cmsg_type = IPV6_PKTINFO;
+			cmsg->cmsg_len = CMSG_LEN(sizeof(ipi6));
+			memcpy(CMSG_DATA(cmsg), &ipi6, sizeof(ipi6));
+		}
+		break;
 #endif /* IPV6_PKTINFO */
+#if defined(IP_SENDSRCADDR)
+	case AF_INET:
+		{
+			struct in_addr src4;
+
+			src4 = ((const struct sockaddr_in *)src_addr)->sin_addr;
+			msg.msg_controllen = CMSG_SPACE(sizeof(src4));
+			cmsg = CMSG_FIRSTHDR(&msg);
+			cmsg->cmsg_level = IPPROTO_IP;
+			cmsg->cmsg_type = IP_SENDSRCADDR;
+			cmsg->cmsg_len = CMSG_LEN(sizeof(src4));
+			memcpy(CMSG_DATA(cmsg), &src4, sizeof(src4));
+		}
+		break;
+#elif defined(IP_PKTINFO)
+	case AF_INET:
+		{
+			struct in_pktinfo ipi;
+
+			/* ipi_ifindex = 0 : the route to dest_addr picks the interface */
+			memset(&ipi, 0, sizeof(ipi));
+			ipi.ipi_spec_dst = ((const struct sockaddr_in *)src_addr)->sin_addr;
+			msg.msg_controllen = CMSG_SPACE(sizeof(ipi));
+			cmsg = CMSG_FIRSTHDR(&msg);
+			cmsg->cmsg_level = IPPROTO_IP;
+			cmsg->cmsg_type = IP_PKTINFO;
+			cmsg->cmsg_len = CMSG_LEN(sizeof(ipi));
+			memcpy(CMSG_DATA(cmsg), &ipi, sizeof(ipi));
+		}
+		break;
+#endif /* IP_PKTINFO */
+	default:
+		/* the system cannot set this source address */
+		return sendto(sockfd, buf, len, flags, dest_addr, addrlen);
+	}
+	return sendmsg(sockfd, &msg, flags);
 }
 
 /* delay = milli seconds */
 ssize_t
 sendto_schedule2(int sockfd, const void *buf, size_t len, int flags,
                  const struct sockaddr *dest_addr, socklen_t addrlen,
-                 const struct sockaddr_in6 *src_addr,
+                 const struct sockaddr *src_addr,
                  unsigned int delay)
 {
 	enum send_state state;
 	ssize_t n;
 	size_t alloc_len;
+	size_t src_len = 0;
 	struct timeval tv;
 	struct scheduled_send * elt;
 
@@ -127,9 +181,10 @@ sendto_schedule2(int sockfd, const void *buf, size_t len, int flags,
 		return -1;
 	}
 	/* allocate enough space for structure + buffers */
-	alloc_len = sizeof(struct scheduled_send) + len + addrlen;
 	if(src_addr)
-		alloc_len += sizeof(struct sockaddr_in6);
+		src_len = (src_addr->sa_family == AF_INET6)
+		          ? sizeof(struct sockaddr_in6) : sizeof(struct sockaddr_in);
+	alloc_len = sizeof(struct scheduled_send) + len + addrlen + src_len;
 	elt = malloc(alloc_len);
 	if(elt == NULL) {
 		syslog(LOG_ERR, "malloc failed to allocate %u bytes",
@@ -150,9 +205,9 @@ sendto_schedule2(int sockfd, const void *buf, size_t len, int flags,
 	elt->dest_addr = (struct sockaddr *)elt->data;
 	elt->addrlen = addrlen;
 	if(src_addr) {
-		elt->src_addr = (struct sockaddr_in6 *)(elt->data + addrlen);
-		memcpy((void *)elt->src_addr, src_addr, sizeof(struct sockaddr_in6));
-		elt->buf = (void *)(elt->data + addrlen + sizeof(struct sockaddr_in6));
+		elt->src_addr = (struct sockaddr *)(elt->data + addrlen);
+		memcpy((void *)elt->src_addr, src_addr, src_len);
+		elt->buf = (void *)(elt->data + addrlen + src_len);
 	} else {
 		elt->src_addr = NULL;
 		elt->buf = (void *)(elt->data + addrlen);
@@ -175,7 +230,7 @@ sendto_or_schedule(int sockfd, const void *buf, size_t len, int flags,
 ssize_t
 sendto_or_schedule2(int sockfd, const void *buf, size_t len, int flags,
                    const struct sockaddr *dest_addr, socklen_t addrlen,
-                   const struct sockaddr_in6 *src_addr)
+                   const struct sockaddr *src_addr)
 {
 	return sendto_schedule2(sockfd, buf, len, flags, dest_addr, addrlen, src_addr, 0);
 }

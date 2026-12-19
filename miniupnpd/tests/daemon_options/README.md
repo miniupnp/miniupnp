@@ -72,6 +72,12 @@ engine: `run_case`), plus:
   default line of the same option (see below). `allow` / `deny` lines may be listed too; they
   replace all the default ones, and `--list-runs` and `--config` carry them with `+` for blanks.
 - `from: lan | wan` (default `lan`).
+- a `'#fixture=NAME'` line in `config:` (quoted in YAML; a comment for miniupnpd) prepares the
+  router before the daemon starts. The names are `lib_test.CONFIG_FIXTURES`:
+  `lan4-secondary-router` makes the router's LAN address (`.1`) a secondary address, after `.253`
+  of its subnet, as a CARP or VRRP address is (`common/docker/entrypoint.sh`, `freebsd/run-suite.sh`);
+  `lan6-secondary-router` adds `::fd` of the LAN prefix and deprecates the router's `::1`, so that
+  the kernel picks `::fd` as a source address, as it may for a CARP or VRRP address.
 - request kind `upnp`: one SOAP `AddPortMapping` or `DeletePortMapping` to port 5000 (IPv4 only),
   with `expect: {kind: upnp, result: [...]}`, of `SUCCESS`, `UPNP_<errorCode>`, `NO_LISTENER`
   (the TCP connection is refused) or `NO_REPLY` (closed or timed out without an HTTP response).
@@ -79,12 +85,22 @@ engine: `run_case`), plus:
   `internal_client: neighbour` asks for the next address on the client's LAN instead of its own.
 
 - request kind `option_steps`: a list of steps (`natpmp_address`, `natpmp_map`, `pcp_map`,
-  `upnp_add`, `upnp_get`, `http_get`, `soap`, `router`, `sleep`, `ssdp`), with `expect: {kind: steps}`.
+  `upnp_add`, `upnp_get`, `http_get`, `soap`, `router`, `sleep`, `ssdp`, `msearch`), with `expect: {kind: steps}`.
+  `ssdp` counts the NOTIFYs on the client's LAN in `seconds` (`min`, `max`); `msearch` sends a unicast
+  M-SEARCH to the router (or with `target: multicast` one to the SSDP group: 239.255.255.250, or
+  ff02::c on the client's interface; with `target: broadcast`, IPv4, one to the broadcast address
+  of the client's /24, from which no answer may come) and counts the answers. Both take `location_host` and
+  `source` (`'@ROUTER_LAN4@'`, or `'@ROUTER_LAN6@'` for IPv6): each message names the router's
+  address in LOCATION / comes from it; `source: '!@ROUTER_LAN4@'`: none comes from it.
   A `router` step asks the driver for `ruleset`, `log`, `cat:PATH`, `restart`, `firewall-flush`,
-  `wan-probe:PORT` or `wan-reserved`; on FreeBSD also `ruleset:ANCHOR`, the rules of one pf anchor. `firewall-flush` removes the rules behind the daemon's back, as
+  `wan-probe:PORT`, `wan-reserved` or `lan4-secondary-drop`; on FreeBSD also `ruleset:ANCHOR`, the rules of one pf anchor; on FreeBSD and OpenBSD also `lan4-secondary-carp:STATE`. `firewall-flush` removes the rules behind the daemon's back, as
   a reload does. `wan-reserved` gives the WAN a reserved address and sends the daemon SIGUSR1 (the
   FreeBSD fixture's WAN is reserved already). `wan-probe:PORT` fetches `http://WAN:PORT/` from the
-  WAN host.
+  WAN host. `lan4-secondary-drop`, with `'#fixture=lan4-secondary-router'`, removes the router's
+  secondary LAN address (`.1`) while the daemon runs, as a VRRP backup router does.
+  `lan4-secondary-carp:STATE` (`backup` or `master`) makes it the CARP address of vhid 1 in that
+  state (on OpenBSD, on the interface carp1); with advbase 254 a backup keeps its state for 762
+  seconds.
   With `expect: {kind: daemon_exits}` the daemon must refuse to start; a `router` log step checks why.
 - `@WAN4@`, `@LAN4@`, `@LAN6@` in a config line are the addresses of the slot; `key=@OFF@` leaves the
   default line of that option out.

@@ -666,7 +666,8 @@ static int nfqueue_cb(
 
 					/* @todo : use data to pass sudp and port/https_port */
 					ProcessSSDPData (cb_data->sudp, dd, size - x,
-					                 (struct sockaddr *)&sendername, -1, cb_data->http_port);
+					                 (struct sockaddr *)&sendername, -1, NULL,
+					                 cb_data->http_port);
 				}
 			}
 		}
