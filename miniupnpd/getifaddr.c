@@ -155,6 +155,46 @@ getifaddr(const char * ifname, char * buf, int len,
 	return GETIFADDR_OK;
 }
 
+int
+getifaddr_ifname(const struct in_addr * addr, char * ifname, int len)
+{
+#if defined(USE_GETIFADDRS) || defined(ENABLE_IPV6) || defined(ENABLE_PCP)
+	struct ifaddrs * ifap;
+	struct ifaddrs * ife;
+	int r = GETIFADDR_NO_ADDRESS;
+	size_t n;
+
+	if(!addr || !ifname || len <= 0)
+		return GETIFADDR_BAD_ARGS;
+	if(getifaddrs(&ifap) < 0) {
+		syslog(LOG_ERR, "getifaddrs: %m");
+		return GETIFADDR_GETIFADDRS_ERROR;
+	}
+	for(ife = ifap; ife; ife = ife->ifa_next) {
+		if(ife->ifa_addr == NULL || ife->ifa_addr->sa_family != AF_INET)
+			continue;
+		if(((struct sockaddr_in *)ife->ifa_addr)->sin_addr.s_addr != addr->s_addr)
+			continue;
+		/* Linux address label "eth0:1" : keep the device name */
+		n = strcspn(ife->ifa_name, ":");
+		if(n >= (size_t)len) {
+			r = GETIFADDR_BAD_ARGS;
+		} else {
+			memcpy(ifname, ife->ifa_name, n);
+			ifname[n] = '\0';
+			r = GETIFADDR_OK;
+		}
+		break;
+	}
+	freeifaddrs(ifap);
+	return r;
+#else
+	/* without getifaddrs(), the interface is not looked up */
+	(void)addr; (void)ifname; (void)len;
+	return GETIFADDR_NO_ADDRESS;
+#endif
+}
+
 #ifdef ENABLE_PCP
 
 int getifaddr_in6(const char * ifname, int af, struct in6_addr * addr)

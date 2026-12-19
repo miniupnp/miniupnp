@@ -31,7 +31,30 @@ if [ "$RES" != "$EXTIP" ] ; then
 elif [ "$STATUS" != "Connected" ] ; then
 	echo "testgetifaddr test FAILED : status is $STATUS"
 	exit 1
-else
-	echo "testgetifaddr test OK"
-	exit 0
 fi
+
+# getifaddr_ifname() : the interface which carries an address
+RES2=`./testgetifaddr -a $EXTIP | sed -n 's/^Address .* is on interface \(.*\)\.$/\1/p'`
+if [ "$RES2" != "$EXTIF" ] ; then
+	echo "testgetifaddr test FAILED : $EXTIP is on $RES2, expected $EXTIF"
+	exit 1
+fi
+# 192.0.2.254 (TEST-NET-1) is on no interface
+if ./testgetifaddr -a 192.0.2.254 > /dev/null 2>&1 ; then
+	echo "testgetifaddr test FAILED : 192.0.2.254 found on an interface"
+	exit 1
+fi
+# Linux address label (as keepalived sets) : the interface name, without the label
+if [ -n "$IP" ] && [ "`id -u`" = 0 ] ; then
+	if $IP -4 addr add 192.0.2.77/32 dev $EXTIF label $EXTIF:mup ; then
+		trap "$IP -4 addr del 192.0.2.77/32 dev $EXTIF" EXIT
+		RES3=`./testgetifaddr -a 192.0.2.77 | sed -n 's/^Address .* is on interface \(.*\)\.$/\1/p'`
+		if [ "$RES3" != "$EXTIF" ] ; then
+			echo "testgetifaddr test FAILED : labelled address is on $RES3, expected $EXTIF"
+			exit 1
+		fi
+	fi
+fi
+
+echo "testgetifaddr test OK"
+exit 0

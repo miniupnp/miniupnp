@@ -22,12 +22,27 @@ int main(int argc, char * * argv) {
 #ifdef ENABLE_IPV6
 	char str_addr6[64];
 #endif
-	if(argc < 2) {
+	if(argc < 2 || (argv[1][0] == '-' && (argv[1][1] != 'a' || argc < 3))) {
 		fprintf(stderr, "Usage:\t%s interface_name\n", argv[0]);
+		fprintf(stderr, "\t%s -a ipv4_address\n", argv[0]);
 		return 1;
 	}
 
 	openlog("testgetifaddr", LOG_CONS|LOG_PERROR, LOG_USER);
+	if(argv[1][0] == '-') {
+		char ifname[64];
+		if(inet_pton(AF_INET, argv[2], &addr) != 1) {
+			fprintf(stderr, "invalid IPv4 address %s\n", argv[2]);
+			return 1;
+		}
+		r = getifaddr_ifname(&addr, ifname, sizeof(ifname));
+		if(r < 0) {
+			fprintf(stderr, "getifaddr_ifname(\"%s\") returned %d\n", argv[2], r);
+			return 1;
+		}
+		printf("Address %s is on interface %s.\n", argv[2], ifname);
+		return 0;
+	}
 	printf("Interface %s status : %s\n", argv[1], get_wan_connection_status_str(argv[1]));
 
 	r = getifaddr(argv[1], str_addr, sizeof(str_addr), &addr, &mask);

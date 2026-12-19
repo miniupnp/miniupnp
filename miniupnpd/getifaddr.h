@@ -47,6 +47,18 @@ int
 getifaddr(const char * ifname, char * buf, int len,
           struct in_addr * addr, struct in_addr * mask);
 
+/*! \brief find the network interface which carries an IPv4 address
+ *
+ * The first interface found with this address wins. On Linux, an address
+ * label (e.g. "eth0:1") is cut at ':' so the device name is returned.
+ * \param[in] addr ip v4 address
+ * \param[out] ifname character buffer for the interface name
+ * \param[in] len ifname length
+ * \return GETIFADDR_OK, GETIFADDR_NO_ADDRESS when no interface carries the
+ *         address, or another negative value on failure */
+int
+getifaddr_ifname(const struct in_addr * addr, char * ifname, int len);
+
 /*! \brief get IPv4 or IPv6 address
  *
  * Filters out loopback and linklocal addresses

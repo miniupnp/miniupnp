@@ -3853,6 +3853,10 @@ def check_wan_exposure(agent, protocol, host, port, payload, timeout=1.0):
 
 OPTION_NAME_PATTERN = re.compile(r'\{\s*UPNP[A-Z0-9_]+\s*,\s*"([a-z0-9_]+)"\s*\}')
 PERMISSION_LINE = re.compile(r"(allow|deny) [0-9-]+ [0-9./]+ [0-9-]+")
+# A '#fixture=NAME' config line (a comment for miniupnpd) has the driver prepare the router before
+# the daemon starts: lan4-secondary-router makes the router's LAN address a secondary address, after
+# another one of its subnet (.253), as on a CARP or VRRP router.
+CONFIG_FIXTURES = ("lan4-secondary-router",)
 CASE_SIDES = ("lan", "wan")     # where a case sends from: the LAN client, or a host on the WAN
 UPNP_OUTCOMES = ("SUCCESS", "NO_LISTENER", "NO_REPLY")     # and UPNP_<errorCode>
 
@@ -3914,6 +3918,11 @@ def check_case_config(case, option_names=None):
         raise CorpusError(f"{case.get('name')}: config must be a list of key=value lines")
     for line in config:
         if isinstance(line, str) and PERMISSION_LINE.fullmatch(line):
+            continue
+        if isinstance(line, str) and line.startswith("#fixture="):
+            if line[len("#fixture="):] not in CONFIG_FIXTURES:
+                raise CorpusError(f"{case['name']}: unknown fixture line {line!r} "
+                                  f"(known: {', '.join(CONFIG_FIXTURES)})")
             continue
         if not isinstance(line, str) or not re.fullmatch(r"[a-z0-9_]+=[^\s=+]+", line):
             raise CorpusError(f"{case['name']}: config line {line!r} is not key=value (no blanks) "
@@ -4061,7 +4070,7 @@ def run_option_case(sock, address, case, call_dir=None, daemon_down=False):
 
 
 STEP_KINDS = frozenset({"natpmp_address", "natpmp_map", "pcp_map", "upnp_add", "upnp_get", "http_get", "soap",
-                        "router", "sleep", "ssdp"})
+                        "router", "sleep", "ssdp", "msearch"})
 
 
 def check_text(where, text, step):
@@ -4159,12 +4168,33 @@ def upnp_get_step(address, spec):
         assert isinstance(result, SoapFault) and result.code == 714, f"mapping {spec['port']} is not absent: {result!r}"
 
 
+def check_ssdp_messages(where, messages, spec, router):
+    """SSDP messages (receive_ssdp) against a step: between `min` and `max` of them, and with
+    location_host / source "@ROUTER_LAN4@", each one's LOCATION host and sender is the router's address."""
+    count = len(messages)
+    assert spec.get("min", 0) <= count <= spec.get("max", 10**6), f"{where}: {count} messages"
+    for message in messages:
+        if spec.get("location_host") == "@ROUTER_LAN4@":
+            host = urllib.parse.urlsplit(message["headers"].get("location", "")).hostname
+            assert host == router, f"{where}: LOCATION {message['headers'].get('location')!r}, not {router}"
+        if spec.get("source") == "@ROUTER_LAN4@":
+            assert message["source"] == router, f"{where}: sent from {message['source']}, not {router}"
+
+
 def ssdp_step(sock, address, spec):
-    """Count the ssdp:alive NOTIFYs seen on the IPv4 SSDP group on the client's LAN in `seconds`."""
+    """The ssdp:alive NOTIFYs seen on the IPv4 SSDP group on the client's LAN in `seconds`."""
     with ssdp_notify_listener(client_address(sock, address)) as listener:
         alive = receive_ssdp(listener, spec["seconds"], lambda _start, headers: headers.get("nts") == "ssdp:alive")
-    count = len(alive)
-    assert spec.get("min", 0) <= count <= spec.get("max", 10**6), f"{count} NOTIFYs in {spec['seconds']} s"
+    check_ssdp_messages(f"NOTIFYs in {spec['seconds']} s", alive, spec, address[0])
+
+
+def msearch_step(sock, address, spec):
+    """A unicast M-SEARCH from the client to the router's SSDP port and the responses to it."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as search:
+        search.bind((client_address(sock, address), 0))
+        replies = ssdp_msearch(search, (address[0], SSDP_PORT), spec.get("st", "upnp:rootdevice"),
+                               host=f"{address[0]}:{SSDP_PORT}")
+    check_ssdp_messages("M-SEARCH responses", replies, spec, address[0])
 
 
 def run_option_step(sock, address, step, call_dir, saved):
@@ -4194,6 +4224,8 @@ def run_option_step(sock, address, step, call_dir, saved):
         time.sleep(spec)
     elif kind == "ssdp":
         ssdp_step(sock, address, spec)
+    elif kind == "msearch":
+        msearch_step(sock, address, spec)
 
 
 def run_option_steps(sock, address, case, call_dir):

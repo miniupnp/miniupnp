@@ -2563,6 +2563,26 @@ class DaemonOptionTests(unittest.TestCase):
                 lib_test.check_case_config(bad, names)
         lib_test.check_case_config(option_case("a", ["unknown_option=1"]))     # no names: not checked
 
+    def test_ssdp_messages_are_checked_against_the_router(self):
+        def message(location, source="10.0.0.1"):
+            return {"start": "HTTP/1.1 200 OK", "headers": {"location": location}, "source": source}
+        good = [message("http://10.0.0.1:5000/rootDesc.xml")]
+        lib_test.check_ssdp_messages("m", good, {"min": 1, "location_host": "@ROUTER_LAN4@",
+                                                 "source": "@ROUTER_LAN4@"}, "10.0.0.1")
+        for messages, spec in (([], {"min": 1}),
+                               (good * 2, {"max": 1}),
+                               ([message("http://10.0.0.253:5000/rootDesc.xml")], {"location_host": "@ROUTER_LAN4@"}),
+                               ([message("http://10.0.0.1:5000/x", source="10.0.0.253")], {"source": "@ROUTER_LAN4@"})):
+            with self.subTest(spec=spec), self.assertRaises(AssertionError):
+                lib_test.check_ssdp_messages("m", messages, spec, "10.0.0.1")
+
+    def test_a_fixture_line_is_a_known_fixture(self):
+        names = {"listening_ip"}
+        lib_test.check_case_config(option_case("a", ["#fixture=lan4-secondary-router", "listening_ip=x"]), names)
+        for bad in (["#fixture=unknown"], ["#fixture=lan4-secondary-router x"], ["#other=1"]):
+            with self.subTest(config=bad), self.assertRaises(CorpusError):
+                lib_test.check_case_config(option_case("a", bad), names)
+
     def test_a_required_option_the_tree_lacks_skips_the_case(self):
         names = {"lease_file"}
         case = dict(option_case("a", ["lease_file6=/tmp/x"]), requires=["option:lease_file6"])

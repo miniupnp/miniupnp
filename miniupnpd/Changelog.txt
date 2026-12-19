@@ -2,6 +2,10 @@ $Id: Changelog.txt,v 1.535 2025/04/26 13:07:53 nanard Exp $
 
 2026/12/18:
   use arc4random_uniform() if available
+  listening_ip: an IPv4 address assigned to a local interface also selects
+    that interface, so IPv6 works with an address (CARP, VRRP). On Linux
+    with a single listening_ip, the HTTP and SSDP sockets are then bound to
+    that interface, as with an interface name.
 
 VERSION 2.3.14 : released on 2026/12/17
 
