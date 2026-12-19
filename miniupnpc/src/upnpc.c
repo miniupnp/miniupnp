@@ -24,6 +24,12 @@
 #include "upnperrors.h"
 #include "miniupnpcstrings.h"
 
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
+#define UNSIGNED_INTEGER_FMT "llu"
+#else
+#define UNSIGNED_INTEGER_FMT "u"
+#endif
+
 /* protofix() checks if protocol is "UDP" or "TCP"
  * returns NULL if not */
 const char * protofix(const char * proto)
@@ -121,14 +127,14 @@ static void DisplayInfos(struct UPNPUrls * urls,
 static void GetConnectionStatus(struct UPNPUrls * urls,
                                struct IGDdatas * data)
 {
-	unsigned int bytessent, bytesreceived, packetsreceived, packetssent;
+	UNSIGNED_INTEGER bytessent, bytesreceived, packetsreceived, packetssent;
 	DisplayInfos(urls, data);
 	bytessent = UPNP_GetTotalBytesSent(urls->controlURL_CIF, data->CIF.servicetype);
 	bytesreceived = UPNP_GetTotalBytesReceived(urls->controlURL_CIF, data->CIF.servicetype);
 	packetssent = UPNP_GetTotalPacketsSent(urls->controlURL_CIF, data->CIF.servicetype);
 	packetsreceived = UPNP_GetTotalPacketsReceived(urls->controlURL_CIF, data->CIF.servicetype);
-	printf("Bytes:   Sent: %8u\tRecv: %8u\n", bytessent, bytesreceived);
-	printf("Packets: Sent: %8u\tRecv: %8u\n", packetssent, packetsreceived);
+	printf("Bytes:   Sent: %8" UNSIGNED_INTEGER_FMT "\tRecv: %8" UNSIGNED_INTEGER_FMT "\n", bytessent, bytesreceived);
+	printf("Packets: Sent: %8" UNSIGNED_INTEGER_FMT "\tRecv: %8" UNSIGNED_INTEGER_FMT "\n", packetssent, packetsreceived);
 }
 
 static void ListRedirections(struct UPNPUrls * urls,
@@ -385,7 +391,7 @@ RemoveRedirectRange(struct UPNPUrls * urls,
 /* IGD:2, functions for service WANIPv6FirewallControl:1 */
 static void GetFirewallStatus(struct UPNPUrls * urls, struct IGDdatas * data)
 {
-	unsigned int bytessent, bytesreceived, packetsreceived, packetssent;
+	UNSIGNED_INTEGER bytessent, bytesreceived, packetsreceived, packetssent;
 	int firewallEnabled = 0, inboundPinholeAllowed = 0;
 
 	UPNP_GetFirewallStatus(urls->controlURL_6FC, data->IPv6FC.servicetype, &firewallEnabled, &inboundPinholeAllowed);
@@ -396,8 +402,8 @@ static void GetFirewallStatus(struct UPNPUrls * urls, struct IGDdatas * data)
 	bytesreceived = UPNP_GetTotalBytesReceived(urls->controlURL_CIF, data->CIF.servicetype);
 	packetssent = UPNP_GetTotalPacketsSent(urls->controlURL_CIF, data->CIF.servicetype);
 	packetsreceived = UPNP_GetTotalPacketsReceived(urls->controlURL_CIF, data->CIF.servicetype);
-	printf("Bytes:   Sent: %8u\tRecv: %8u\n", bytessent, bytesreceived);
-	printf("Packets: Sent: %8u\tRecv: %8u\n", packetssent, packetsreceived);
+	printf("Bytes:   Sent: %8" UNSIGNED_INTEGER_FMT "\tRecv: %8" UNSIGNED_INTEGER_FMT "\n", bytessent, bytesreceived);
+	printf("Packets: Sent: %8" UNSIGNED_INTEGER_FMT "\tRecv: %8" UNSIGNED_INTEGER_FMT "\n", packetssent, packetsreceived);
 }
 
 /* Test function
