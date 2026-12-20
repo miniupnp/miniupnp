@@ -20,6 +20,12 @@ on:
 permissions:
   contents: read
 
+# Each job builds every pair of these. getifaddr() reads the IPv4 address with
+# ioctl(), or with getifaddrs() when --getifaddrs is given; a build compiles one.
+env:
+  FIREWALLS: iptables nftables
+  GETIFADDR: ioctl getifaddrs
+
 # A newer run of the same pull request or branch cancels the one still running.
 concurrency:
   group: miniupnpd-${{ github.event.pull_request.number || github.ref }}
@@ -46,27 +52,27 @@ jobs:
       - name: install packages
         run: "sudo apt-get -qy update && sudo apt-get -qy install libiptc-dev libxtables-dev
           libnfnetlink-dev libnftnl-dev libmnl-dev libssl-dev uuid-dev libcap-dev
-          libcap-ng-dev libnetfilter-conntrack-dev"
+          libcap-ng-dev libnetfilter-conntrack-dev libsystemd-dev"
 
-      - name: build miniupnpd(iptables)
+      - name: build miniupnpd
         run: |
-          mkdir -p miniupnpd/build-ipt
-          cd miniupnpd/build-ipt
-          ../configure --ipv6 --igd2 --strict --portinuse --firewall=iptables
-          make all check 2>&1 | tee build.log
+          rc=0
+          for fw in $FIREWALLS; do
+            for g in $GETIFADDR; do
+              o=; [ $g = ioctl ] || o=--getifaddrs
+              d=miniupnpd/build-$fw-$g
+              mkdir -p $d
+              (cd $d && ../configure --all-features --systemd $o --firewall=$fw &&
+                make all check 2>&1 | tee build.log) || rc=1
+            done
+          done
+          exit $rc
 
-      - name: install miniupnpd(iptables)
-        run: cd miniupnpd/build-ipt && make DESTDIR=/tmp/miniupnpd_iptables install
-
-      - name: build miniupnpd(nftables)
+      - name: install miniupnpd
         run: |
-          mkdir -p miniupnpd/build-nft
-          cd miniupnpd/build-nft
-          ../configure --ipv6 --igd2 --strict --portinuse --firewall=nftables
-          make all check 2>&1 | tee build.log
-
-      - name: install miniupnpd(nftables)
-        run: cd miniupnpd/build-nft && make DESTDIR=/tmp/miniupnpd_nftables install
+          for fw in $FIREWALLS; do
+            make -C miniupnpd/build-$fw-ioctl DESTDIR=/tmp/miniupnpd_$fw install
+          done
 
       - name: build and check miniupnpd with sanitizers (iptables)
         run: |
@@ -93,21 +99,20 @@ jobs:
         with:
           packages: build-base linux-headers bsd-compat-headers pkgconf curl libmnl-dev libnftnl-dev libnfnetlink-dev iptables-dev libcap-ng-dev util-linux-dev openssl-dev libbsd-dev libnetfilter_conntrack-dev libcap-dev
 
-      - name: build miniupnpd(iptables)
+      - name: build miniupnpd
         shell: alpine.sh {0}
         run: |
-          mkdir -p miniupnpd/build-ipt
-          cd miniupnpd/build-ipt
-          ../configure --ipv6 --igd2 --strict --portinuse --firewall=iptables
-          make all check 2>&1 | tee build.log
-
-      - name: build miniupnpd(nftables)
-        shell: alpine.sh {0}
-        run: |
-          mkdir -p miniupnpd/build-nft
-          cd miniupnpd/build-nft
-          ../configure --ipv6 --igd2 --strict --portinuse --firewall=nftables
-          make all check 2>&1 | tee build.log
+          rc=0
+          for fw in $FIREWALLS; do
+            for g in $GETIFADDR; do
+              o=; [ $g = ioctl ] || o=--getifaddrs
+              d=miniupnpd/build-$fw-$g
+              mkdir -p $d
+              (cd $d && ../configure --all-features $o --firewall=$fw &&
+                make all check 2>&1 | tee build.log) || rc=1
+            done
+          done
+          exit $rc
 
       - name: summary
         if: always()

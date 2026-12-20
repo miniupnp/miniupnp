@@ -36,6 +36,8 @@ TESTS=1
 for argv; do
 case "$argv" in
 	--enable-udplite) ENABLE_UDPLITE=1 ;;
+	--all-features) IPV6=1 IGD2=1 STRICT=1 LEASEFILE=1 VENDORCFG=1
+		PORTINUSE=1 REGEX=1 HTTPS=1 ;;
 	--disable-tests) TESTS=0 ;;
 	--ipv6) IPV6=1 ;;
 	--igd2) IGD2=1 ;;
@@ -95,6 +97,8 @@ case "$argv" in
 		echo " --https-key=/path     Path to the HTTPS private key (default to ${HTTPS_KEYFILE})"
 		echo " --uda-version=x.x     Set advertised UPnP version (default to ${UPNP_VERSION_MAJOR}.${UPNP_VERSION_MINOR})"
 		echo " --enable-udplite      Enable UDPLITE (RFC 3828) support"
+		echo " --all-features        Enable --ipv6 --igd2 --strict --leasefile --vendorcfg"
+		echo "                       --portinuse --regex --https, for build coverage"
 		echo " --disable-pppconn     Disable WANPPPConnection"
 		echo " --firewall=<name>     Force firewall type (nftables, iptables, pf)"
 		echo " --libpfctl            Use libpfctl"
@@ -117,6 +121,11 @@ case "$argv" in
 		;;
 esac
 done
+
+if [ -n "$HTTPS" ] && [ -z "$IGD2" ] ; then
+	echo "Cannot build with HTTPS if IGDv2 is not enabled"
+	exit 1
+fi
 
 if [ -z "$GETIFADDRS" ] && [ -n "$IPV6" ] ; then
 	echo "IPv6 support requires use of getifaddrs()"
@@ -650,12 +659,6 @@ if [ "$OS_FAMILY" = "Linux" ] ; then
 	echo "SRCDIR = ${BASEDIR}" >> ${CONFIG_MK}
 	echo "CPPFLAGS += -I." >> ${CONFIG_MK}
 	echo "TESTS = ${TESTS}" >> ${CONFIG_MK}
-	if [ -n "$DEBUG" ] ; then
-		echo >> ${CONFIG_MK}
-		echo "ASANFLAGS = -fsanitize=address -fsanitize=undefined -fsanitize=leak" >> ${CONFIG_MK}
-		echo "CFLAGS += -g -ggdb -O0 \$(ASANFLAGS) -fno-omit-frame-pointer" >> ${CONFIG_MK}
-		echo "LDFLAGS += \$(ASANFLAGS)" >> ${CONFIG_MK}
-	fi
 fi
 
 # default value for UPnP description max length : 1024 bytes
@@ -792,6 +795,7 @@ if [ "$MAKEFILE" = "Makefile.bsd" ] || [ "$OS_NAME" = "Darwin" ] ; then
 		echo "LIBS += -lpfctl" >> bsdmake.inc
 	fi
 fi
+
 if [ "$MAKEFILE" ] ; then
 	cp "${BASEDIR}/${MAKEFILE}" Makefile && echo "${BASEDIR}/${MAKEFILE} -> Makefile"
 fi
@@ -881,6 +885,13 @@ elif [ -f /proc/sys/kernel/random/uuid ] ; then
 	echo "UUIDBIN = cat /proc/sys/kernel/random/uuid" >> ${CONFIG_MK}
 else
 	echo "Warning: genuuid/uuidgen/uuid not found!"
+fi
+
+if [ -n "$DEBUG" ] ; then
+	echo >> ${CONFIG_MK}
+	echo "ASANFLAGS = -fsanitize=address -fsanitize=undefined -fsanitize=leak" >> ${CONFIG_MK}
+	echo "CFLAGS += -g -ggdb -O0 \$(ASANFLAGS) -fno-omit-frame-pointer" >> ${CONFIG_MK}
+	echo "LDFLAGS += \$(ASANFLAGS)" >> ${CONFIG_MK}
 fi
 
 # set V6SOCKETS_ARE_V6ONLY to 0 if it was not set above

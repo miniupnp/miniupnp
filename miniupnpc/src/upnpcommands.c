@@ -40,7 +40,7 @@ UPNP_GetTotalBytesSent(const char * controlURL,
 	struct NameValueParserData pdata;
 	char * buffer;
 	int bufsize;
-	unsigned int r = 0;
+	UNSIGNED_INTEGER r = 0;
 	char * p;
 	if(!(buffer = simpleUPnPcommand(controlURL, servicetype,
 	                                "GetTotalBytesSent", 0, &bufsize))) {
@@ -64,7 +64,7 @@ UPNP_GetTotalBytesReceived(const char * controlURL,
 	struct NameValueParserData pdata;
 	char * buffer;
 	int bufsize;
-	unsigned int r = 0;
+	UNSIGNED_INTEGER r = 0;
 	char * p;
 	if(!(buffer = simpleUPnPcommand(controlURL, servicetype,
 	                                "GetTotalBytesReceived", 0, &bufsize))) {
@@ -88,7 +88,7 @@ UPNP_GetTotalPacketsSent(const char * controlURL,
 	struct NameValueParserData pdata;
 	char * buffer;
 	int bufsize;
-	unsigned int r = 0;
+	UNSIGNED_INTEGER r = 0;
 	char * p;
 	if(!(buffer = simpleUPnPcommand(controlURL, servicetype,
 	                                "GetTotalPacketsSent", 0, &bufsize))) {
@@ -112,7 +112,7 @@ UPNP_GetTotalPacketsReceived(const char * controlURL,
 	struct NameValueParserData pdata;
 	char * buffer;
 	int bufsize;
-	unsigned int r = 0;
+	UNSIGNED_INTEGER r = 0;
 	char * p;
 	if(!(buffer = simpleUPnPcommand(controlURL, servicetype,
 	                                "GetTotalPacketsReceived", 0, &bufsize))) {
