@@ -129,8 +129,15 @@ server.bind(sys.argv[1])
 server.listen(4)
 while True:
     connection = server.accept()[0]
+    # read until the daemon closes: it writes once per service, and a
+    # connection closed early makes its next write fail (EPIPE) and it exits
     with open("/tmp/minissdpd.received", "ab") as received:
-        received.write(connection.recv(4096))
+        while True:
+            data = connection.recv(4096)
+            if not data:
+                break
+            received.write(data)
+            received.flush()
     connection.close()
 ' "$minissdpd_socket" &
 	sleep 0.5
