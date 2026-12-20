@@ -654,12 +654,6 @@ if [ "$OS_FAMILY" = "Linux" ] ; then
 	echo "SRCDIR = ${BASEDIR}" >> ${CONFIG_MK}
 	echo "CPPFLAGS += -I." >> ${CONFIG_MK}
 	echo "TESTS = ${TESTS}" >> ${CONFIG_MK}
-	if [ -n "$DEBUG" ] ; then
-		echo >> ${CONFIG_MK}
-		echo "ASANFLAGS = -fsanitize=address -fsanitize=undefined -fsanitize=leak" >> ${CONFIG_MK}
-		echo "CFLAGS += -g -ggdb -O0 \$(ASANFLAGS) -fno-omit-frame-pointer" >> ${CONFIG_MK}
-		echo "LDFLAGS += \$(ASANFLAGS)" >> ${CONFIG_MK}
-	fi
 fi
 
 # default value for UPnP description max length : 1024 bytes
@@ -796,6 +790,7 @@ if [ "$MAKEFILE" = "Makefile.bsd" ] || [ "$OS_NAME" = "Darwin" ] ; then
 		echo "LIBS += -lpfctl" >> bsdmake.inc
 	fi
 fi
+
 if [ "$MAKEFILE" ] ; then
 	cp "${BASEDIR}/${MAKEFILE}" Makefile && echo "${BASEDIR}/${MAKEFILE} -> Makefile"
 fi
@@ -885,6 +880,13 @@ elif [ -f /proc/sys/kernel/random/uuid ] ; then
 	echo "UUIDBIN = cat /proc/sys/kernel/random/uuid" >> ${CONFIG_MK}
 else
 	echo "Warning: genuuid/uuidgen/uuid not found!"
+fi
+
+if [ -n "$DEBUG" ] ; then
+	echo >> ${CONFIG_MK}
+	echo "ASANFLAGS = -fsanitize=address -fsanitize=undefined -fsanitize=leak" >> ${CONFIG_MK}
+	echo "CFLAGS += -g -ggdb -O0 \$(ASANFLAGS) -fno-omit-frame-pointer" >> ${CONFIG_MK}
+	echo "LDFLAGS += \$(ASANFLAGS)" >> ${CONFIG_MK}
 fi
 
 # set V6SOCKETS_ARE_V6ONLY to 0 if it was not set above
