@@ -1263,6 +1263,16 @@ class StatusReportTests(unittest.TestCase):
         self.assertIn("(updated ", after.split("**linux**")[1].split("\n")[0])
         self.assertIn("ipv6: target `[::1]:5351`", after)
 
+    def test_the_report_shows_the_data_path_relative_to_the_repo(self):
+        data = {"version": 1, "platforms": {}}
+        inside = os.path.join(lib_test.repo_root(), ".tmp", "tests", "demo", "status-data.json")
+        self.assertIn("(raw results: `.tmp/tests/demo/status-data.json`)",
+                      lib_test.render_status("Demo", data, inside, self.sections))
+        outside = os.path.join(os.path.dirname(lib_test.repo_root()), "status-data.json")
+        report = lib_test.render_status("Demo", data, outside, self.sections)
+        self.assertIn("(raw results: `../status-data.json`)", report)
+        self.assertNotIn(f"`{outside}`", report)
+
     def test_render_status_merges_nothing(self):
         self.write("linux", "ipv4", {"pcp/a": ("FAIL", "late")})
         with open(self.report, "w", encoding="utf-8") as report:

@@ -1077,7 +1077,7 @@ def render_status(title, data, data_path, sections, extra_lines=(), runs=None):
             names.setdefault(split_platform(name)[1], []).append(name)
         order = list(runs) + sorted(set(names) - set(runs))
         groups = [(run, sorted(names[run], key=platform_sort_key)) for run in order if run in names]
-    shown = os.path.relpath(data_path, repo_root()) if os.path.abspath(data_path).startswith(repo_root()) else data_path
+    shown = os.path.relpath(os.path.abspath(data_path), repo_root())
     lines = [
         f"# {title} Test Status",
         "",
