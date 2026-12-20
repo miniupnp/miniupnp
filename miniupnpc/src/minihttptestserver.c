@@ -261,7 +261,8 @@ void build_favicon_content(unsigned char * p, size_t n)
 }
 
 enum modes {
-	MODE_INVALID, MODE_CHUNKED, MODE_ADDCRAP, MODE_NORMAL, MODE_FAVICON, MODE_MALFORMED
+	MODE_INVALID, MODE_CHUNKED, MODE_ADDCRAP, MODE_NORMAL, MODE_FAVICON, MODE_MALFORMED,
+	MODE_CTL
 };
 
 const struct {
@@ -273,8 +274,110 @@ const struct {
 	{MODE_NORMAL, "normal"},
 	{MODE_FAVICON, "favicon.ico"},
 	{MODE_MALFORMED, "malformed"},
+	{MODE_CTL, "ctl"},
 	{MODE_INVALID, NULL}
 };
+
+/**
+ * build the reply of a fake IGD control point to a SOAP request.
+ * The action comes from the SOAPAction header, the arguments
+ * that change the reply from the request body.
+ * return a malloc'ed buffer
+ */
+char * build_ctl_response(const char * request, size_t * response_len)
+{
+	char service[128];
+	char action[64];
+	const char * p;
+	const char * args = "";
+	int error = 0;
+	char body[1024];
+	int body_len;
+	char * response_buffer;
+	size_t buffer_length;
+
+	p = strstr(request, "SOAPAction: \"");
+	if(p == NULL ||
+	   sscanf(p + 13, "%127[^#]#%63[^\"]", service, action) != 2) {
+		strcpy(service, "");
+		strcpy(action, "");
+	}
+
+	if(0 == strcmp(action, "AddPortMapping")
+	   || 0 == strcmp(action, "DeletePortMappingRange")
+	   || 0 == strcmp(action, "UpdatePinhole")) {
+		/* no output argument */
+	} else if(0 == strcmp(action, "AddAnyPortMapping")) {
+		args = "<NewReservedPort>1001</NewReservedPort>";
+	} else if(0 == strcmp(action, "DeletePortMapping")) {
+		if(strstr(request, "<NewExternalPort>2000<"))
+			error = 714;
+	} else if(0 == strcmp(action, "GetSpecificPortMappingEntry")) {
+		if(strstr(request, "<NewExternalPort>2000<"))
+			error = 714;
+		else
+			args = "<NewInternalPort>1000</NewInternalPort>"
+			       "<NewInternalClient>192.168.1.10</NewInternalClient>"
+			       "<NewEnabled>1</NewEnabled>"
+			       "<NewPortMappingDescription>test</NewPortMappingDescription>"
+			       "<NewLeaseDuration>3000</NewLeaseDuration>";
+	} else if(0 == strcmp(action, "AddPinhole")) {
+		args = "<UniqueID>7</UniqueID>";
+	} else if(0 == strcmp(action, "DeletePinhole")) {
+		if(!strstr(request, "<UniqueID>7<"))
+			error = 704;
+	} else if(0 == strcmp(action, "CheckPinholeWorking")) {
+		if(strstr(request, "<UniqueID>7<"))
+			args = "<IsWorking>1</IsWorking>";
+		else
+			error = 704;
+	} else {
+		error = 401;
+	}
+
+	if(error) {
+		body_len = snprintf(body, sizeof(body),
+		                    "<?xml version=\"1.0\"?>\r\n"
+		                    "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+		                    "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">"
+		                    "<s:Body><s:Fault>"
+		                    "<faultcode>s:Client</faultcode>"
+		                    "<faultstring>UPnPError</faultstring>"
+		                    "<detail><UPnPError xmlns=\"urn:schemas-upnp-org:control-1-0\">"
+		                    "<errorCode>%d</errorCode>"
+		                    "<errorDescription>%s</errorDescription>"
+		                    "</UPnPError></detail>"
+		                    "</s:Fault></s:Body></s:Envelope>\r\n",
+		                    error,
+		                    error == 714 ? "NoSuchEntryInArray" :
+		                    error == 704 ? "NoSuchEntry" : "Invalid Action");
+	} else {
+		body_len = snprintf(body, sizeof(body),
+		                    "<?xml version=\"1.0\"?>\r\n"
+		                    "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+		                    "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">"
+		                    "<s:Body><u:%sResponse xmlns:u=\"%s\">%s</u:%sResponse>"
+		                    "</s:Body></s:Envelope>\r\n",
+		                    action, service, args, action);
+	}
+	if(body_len < 0 || (size_t)body_len >= sizeof(body))
+		return NULL;
+
+	buffer_length = body_len + 256;
+	response_buffer = malloc(buffer_length);
+	if(response_buffer == NULL)
+		return NULL;
+	*response_len = snprintf(response_buffer, buffer_length,
+	                         "HTTP/1.1 %s\r\n"
+	                         "Server: minihttptestserver\r\n"
+	                         "Content-Type: text/xml; charset=\"utf-8\"\r\n"
+	                         "Content-Length: %d\r\n"
+	                         "\r\n"
+	                         "%s",
+	                         error ? "500 Internal Server Error" : "200 OK",
+	                         body_len, body);
+	return response_buffer;
+}
 
 /**
  * write the response with random behaviour !
@@ -309,6 +412,7 @@ void handle_http_connection(int c)
 	char request_buffer[2048];
 	size_t request_len = 0;
 	int headers_found = 0;
+	size_t headers_len = 0;
 	ssize_t n, m;
 	size_t i;
 	char request_method[16];
@@ -339,6 +443,7 @@ void handle_http_connection(int c)
 				if(0 == memcmp(request_buffer + i, "\r\n\r\n", 4)) {
 					/* found the end of headers */
 					headers_found = 1;
+					headers_len = i + 4;
 					break;
 				}
 			}
@@ -379,8 +484,18 @@ void handle_http_connection(int c)
 	http_version[i] = '\0';
 	printf("Method = %s, URI = %s, %s\n",
 	       request_method, request_uri, http_version);
+
+	mode = MODE_INVALID;
+	/* use the request URI to know what to do */
+	for(i = 0; modes_array[i].mode != MODE_INVALID; i++) {
+		if(strstr(request_uri, modes_array[i].text)) {
+			mode = modes_array[i].mode; /* found */
+			break;
+		}
+	}
+
 	/* check if the request method is allowed */
-	if(0 != strcmp(request_method, "GET")) {
+	if(0 != strcmp(request_method, mode == MODE_CTL ? "POST" : "GET")) {
 		const char response405[] = "HTTP/1.1 405 Method Not Allowed\r\n"
 		                           "Allow: GET\r\n\r\n";
 		const char * pc;
@@ -404,16 +519,36 @@ void handle_http_connection(int c)
 		return;
 	}
 
-	mode = MODE_INVALID;
-	/* use the request URI to know what to do */
-	for(i = 0; modes_array[i].mode != MODE_INVALID; i++) {
-		if(strstr(request_uri, modes_array[i].text)) {
-			mode = modes_array[i].mode; /* found */
-			break;
-		}
-	}
-
 	switch(mode) {
+	case MODE_CTL:
+		/* read the body, keep one byte for the terminating '\0' */
+		if(request_len >= sizeof(request_buffer))
+			request_len = sizeof(request_buffer) - 1;
+		request_buffer[request_len] = '\0';
+		p = strstr(request_buffer, "Content-Length:");
+		if(p != NULL && p < request_buffer + headers_len)
+			content_length = strtoul(p + 15, NULL, 10);
+		else
+			content_length = 0;
+		if(content_length > sizeof(request_buffer) - 1 - headers_len)
+			content_length = sizeof(request_buffer) - 1 - headers_len;
+		while(request_len < headers_len + content_length
+		      && request_len < sizeof(request_buffer) - 1) {
+			n = read(c, request_buffer + request_len,
+			         sizeof(request_buffer) - 1 - request_len);
+			if(n < 0) {
+				if(errno == EINTR)
+					continue;
+				perror("read");
+				return;
+			} else if(n == 0) {
+				break;
+			}
+			request_len += n;
+		}
+		request_buffer[request_len] = '\0';
+		response_buffer = build_ctl_response(request_buffer, &response_len);
+		break;
 	case MODE_MALFORMED:
 		response_len = 2048;
 		response_buffer = malloc(response_len);
