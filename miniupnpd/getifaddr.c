@@ -2,7 +2,7 @@
 /* vim: tabstop=4 shiftwidth=4 noexpandtab
  * MiniUPnP project
  * http://miniupnp.free.fr/ or https://miniupnp.tuxfamily.org/
- * (c) 2006-2025 Thomas Bernard
+ * (c) 2006-2026 Thomas Bernard
  * This software is subject to the conditions detailed
  * in the LICENCE file provided within the distribution */
 
@@ -20,8 +20,10 @@
 
 #include "config.h"
 #include "getifaddr.h"
-#if defined(USE_GETIFADDRS) || defined(ENABLE_IPV6) || defined(ENABLE_PCP)
+#if defined(USE_GETIFADDRS)
 #include <ifaddrs.h>
+#else
+#include <stdlib.h>
 #endif
 
 int
@@ -158,7 +160,7 @@ getifaddr(const char * ifname, char * buf, int len,
 int
 getifaddr_ifname(const struct in_addr * addr, char * ifname, int len)
 {
-#if defined(USE_GETIFADDRS) || defined(ENABLE_IPV6) || defined(ENABLE_PCP)
+#if defined(USE_GETIFADDRS)
 	struct ifaddrs * ifap;
 	struct ifaddrs * ife;
 	int r = GETIFADDR_NO_ADDRESS;
@@ -189,9 +191,58 @@ getifaddr_ifname(const struct in_addr * addr, char * ifname, int len)
 	freeifaddrs(ifap);
 	return r;
 #else
-	/* without getifaddrs(), the interface is not looked up */
-	(void)addr; (void)ifname; (void)len;
-	return GETIFADDR_NO_ADDRESS;
+	/* use SIOCGIFCONF */
+	struct ifconf ifc;
+	int n;
+	int r = GETIFADDR_NO_ADDRESS;
+	int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	if(fd < 0) {
+		syslog(LOG_ERR, "socket(PF_INET, SOCK_DGRAM): %m");
+		return GETIFADDR_SOCKET_ERROR;
+	}
+	memset(&ifc, 0, sizeof(struct ifconf));
+	if(ioctl(fd, SIOCGIFCONF, &ifc) < 0) {
+		close(fd);
+		return GETIFADDR_IOCTL_ERROR;
+	}
+	n = ifc.ifc_len/(int)sizeof(struct ifreq);
+#ifdef DEBUG
+	syslog(LOG_DEBUG, "ioctl(SIOCGIFCONF): %d bytes needed (%d items)", ifc.ifc_len, n);
+#endif
+	if(ifc.ifc_len > 0) {
+		ifc.ifc_req = malloc(ifc.ifc_len);
+		if(ifc.ifc_req == NULL) {
+			syslog(LOG_ERR, "Failed to allocate %d bytes", ifc.ifc_len);
+		} else {
+			if(ioctl(fd, SIOCGIFCONF, &ifc) < 0) {
+				r = GETIFADDR_IOCTL_ERROR;
+		    } else {
+				int i;
+				for(i = 0; i < n; i++) {
+#ifdef DEBUG
+					syslog(LOG_DEBUG,"%d %s", ifc.ifc_req[i].ifr_addr.sa_family, ifc.ifc_req[i].ifr_name);
+#endif
+					if(ifc.ifc_req[i].ifr_addr.sa_family != AF_INET)
+						continue;
+					if(((struct sockaddr_in *)&ifc.ifc_req[i].ifr_addr)->sin_addr.s_addr == addr->s_addr) {
+						/* Linux address label "eth0:1" : keep the device name */
+						size_t l = strcspn(ifc.ifc_req[i].ifr_name, ":");
+						if(l >= (size_t)len) {
+							r = GETIFADDR_BAD_ARGS;
+						} else {
+							memcpy(ifname, ifc.ifc_req[i].ifr_name, l);
+							ifname[l] = '\0';
+							r = GETIFADDR_OK;
+						}
+						break;
+					}
+				}
+			}
+			free(ifc.ifc_req);
+		}
+	}
+	close(fd);
+	return r;
 #endif
 }
 
