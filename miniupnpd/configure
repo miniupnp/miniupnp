@@ -122,6 +122,11 @@ case "$argv" in
 esac
 done
 
+if [ -n "$HTTPS" ] && [ -z "$IGD2" ] ; then
+	echo "Cannot build with HTTPS if IGDv2 is not enabled"
+	exit 1
+fi
+
 echo $* > .configure.cache
 BASEDIR=`dirname "$0"`
 RM="rm -f"
