@@ -191,56 +191,71 @@ getifaddr_ifname(const struct in_addr * addr, char * ifname, int len)
 	freeifaddrs(ifap);
 	return r;
 #else
-	/* use SIOCGIFCONF */
+	/* use SIOCGIFCONF.
+	 * The kernel does not always tell the size it needs (FreeBSD refuses an
+	 * empty buffer), so grow the buffer until the list fits with room to
+	 * spare. On BSD the entries are not all sizeof(struct ifreq) long : the
+	 * address can be longer than struct sockaddr (sa_len). */
 	struct ifconf ifc;
-	int n;
+	char * buf = NULL;
+	char * p;
+	char * tmp;
+	int size = 4096;
 	int r = GETIFADDR_NO_ADDRESS;
 	int fd = socket(AF_INET, SOCK_DGRAM, 0);
 	if(fd < 0) {
 		syslog(LOG_ERR, "socket(PF_INET, SOCK_DGRAM): %m");
 		return GETIFADDR_SOCKET_ERROR;
 	}
-	memset(&ifc, 0, sizeof(struct ifconf));
-	if(ioctl(fd, SIOCGIFCONF, &ifc) < 0) {
-		close(fd);
-		return GETIFADDR_IOCTL_ERROR;
-	}
-	n = ifc.ifc_len/(int)sizeof(struct ifreq);
-#ifdef DEBUG
-	syslog(LOG_DEBUG, "ioctl(SIOCGIFCONF): %d bytes needed (%d items)", ifc.ifc_len, n);
-#endif
-	if(ifc.ifc_len > 0) {
-		ifc.ifc_req = malloc(ifc.ifc_len);
-		if(ifc.ifc_req == NULL) {
-			syslog(LOG_ERR, "Failed to allocate %d bytes", ifc.ifc_len);
-		} else {
-			if(ioctl(fd, SIOCGIFCONF, &ifc) < 0) {
-				r = GETIFADDR_IOCTL_ERROR;
-		    } else {
-				int i;
-				for(i = 0; i < n; i++) {
-#ifdef DEBUG
-					syslog(LOG_DEBUG,"%d %s", ifc.ifc_req[i].ifr_addr.sa_family, ifc.ifc_req[i].ifr_name);
-#endif
-					if(ifc.ifc_req[i].ifr_addr.sa_family != AF_INET)
-						continue;
-					if(((struct sockaddr_in *)&ifc.ifc_req[i].ifr_addr)->sin_addr.s_addr == addr->s_addr) {
-						/* Linux address label "eth0:1" : keep the device name */
-						size_t l = strcspn(ifc.ifc_req[i].ifr_name, ":");
-						if(l >= (size_t)len) {
-							r = GETIFADDR_BAD_ARGS;
-						} else {
-							memcpy(ifname, ifc.ifc_req[i].ifr_name, l);
-							ifname[l] = '\0';
-							r = GETIFADDR_OK;
-						}
-						break;
-					}
-				}
-			}
-			free(ifc.ifc_req);
+	for(;;) {
+		tmp = realloc(buf, size);
+		if(tmp == NULL) {
+			syslog(LOG_ERR, "Failed to allocate %d bytes", size);
+			free(buf);
+			close(fd);
+			return GETIFADDR_NO_ADDRESS;
 		}
+		buf = tmp;
+		memset(&ifc, 0, sizeof(struct ifconf));
+		ifc.ifc_len = size;
+		ifc.ifc_buf = buf;
+		if(ioctl(fd, SIOCGIFCONF, &ifc) < 0) {
+			syslog(LOG_ERR, "ioctl(SIOCGIFCONF): %m");
+			free(buf);
+			close(fd);
+			return GETIFADDR_IOCTL_ERROR;
+		}
+		/* a full buffer may have been truncated */
+		if(ifc.ifc_len + (int)sizeof(struct ifreq) < size)
+			break;
+		size *= 2;
 	}
+	for(p = buf; p < buf + ifc.ifc_len; ) {
+		const struct ifreq * ifr = (const struct ifreq *)p;
+		size_t entry_len = sizeof(struct ifreq);
+#if defined(_SIZEOF_ADDR_IFREQ)
+		entry_len = _SIZEOF_ADDR_IFREQ(*ifr);
+#elif defined(AF_LINK)
+		/* BSD without _SIZEOF_ADDR_IFREQ : struct sockaddr has sa_len */
+		if(ifr->ifr_addr.sa_len > sizeof(struct sockaddr))
+			entry_len = sizeof(ifr->ifr_name) + ifr->ifr_addr.sa_len;
+#endif
+		if(ifr->ifr_addr.sa_family == AF_INET
+		   && ((const struct sockaddr_in *)&ifr->ifr_addr)->sin_addr.s_addr == addr->s_addr) {
+			/* Linux address label "eth0:1" : keep the device name */
+			size_t l = strcspn(ifr->ifr_name, ":");
+			if(l >= (size_t)len || l >= sizeof(ifr->ifr_name)) {
+				r = GETIFADDR_BAD_ARGS;
+			} else {
+				memcpy(ifname, ifr->ifr_name, l);
+				ifname[l] = '\0';
+				r = GETIFADDR_OK;
+			}
+			break;
+		}
+		p += entry_len;
+	}
+	free(buf);
 	close(fd);
 	return r;
 #endif
