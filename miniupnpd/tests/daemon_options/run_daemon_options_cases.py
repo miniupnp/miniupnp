@@ -66,10 +66,10 @@ def read_corpus():
 
 
 def selection(args, cases, profiles, earlier_cases):
-    """The cases of this run: its configuration and side, the selected names and family."""
+    """The cases of this run: its configuration and side, the selected names, platform and family."""
     check_case_names(args.case, cases)
     run = [case for case in cases_of_run(cases, args.machine, args.config, args.side)
-           if not args.case or case["name"] in args.case]
+           if (not args.case or case["name"] in args.case) and on_platform(case, args.platform)]
     return select_cases(argparse.Namespace(**dict(vars(args), case=None)), run, profiles, earlier_cases)
 
 
@@ -115,18 +115,26 @@ def self_test():
     print(f"PASS corpus: {len(sections)} sections, {len(cases)} cases, {len(configs)} configurations, "
           f"{len(runs)} runs; config keys known to options.c")
 
-    # each case is in exactly one run per family, and a run selects only its own cases
+    # on each platform, each case of the platform is in exactly one run per family, and a run selects
+    # only its own cases
     args = build_parser().parse_args(["--side", "wan", "--family", "ipv4"])
-    seen = {}
-    for machine, config, side, family in runs:
-        args.machine, args.config, args.side, args.family = list(machine), list(config), side, family
-        for case in selection(args, cases, profiles, earlier_cases):
-            assert case_machine(case) == machine and case_config(case) == config and case.get("from", "lan") == side and family in case["families"]
-            seen.setdefault((case["name"], family), 0)
-            seen[(case["name"], family)] += 1
-    expected = {(case["name"], family) for case in cases for family in case["families"]}
-    assert set(seen) == expected and set(seen.values()) == {1}, "a case is not in exactly one run per family"
-    print("PASS selection: every case is in exactly one run per family")
+    platforms = {"linux"}
+    for case in cases:
+        wanted = case.get("platform", [])
+        platforms.update(wanted if isinstance(wanted, list) else [wanted])
+    for args.platform in sorted(platforms):
+        seen = {}
+        for machine, config, side, family in runs:
+            args.machine, args.config, args.side, args.family = list(machine), list(config), side, family
+            for case in selection(args, cases, profiles, earlier_cases):
+                assert case_machine(case) == machine and case_config(case) == config and case.get("from", "lan") == side and family in case["families"]
+                seen.setdefault((case["name"], family), 0)
+                seen[(case["name"], family)] += 1
+        expected = {(case["name"], family) for case in cases for family in case["families"]
+                    if on_platform(case, args.platform)}
+        assert set(seen) == expected and set(seen.values()) == {1}, \
+            f"{args.platform}: a case is not in exactly one run per family"
+    print(f"PASS selection: on {', '.join(sorted(platforms))}, every case is in exactly one run per family")
 
     # the report: a run of one configuration keeps the results of the others; the config shows
     # (the last case stands in for a second configuration while the corpus has one)
