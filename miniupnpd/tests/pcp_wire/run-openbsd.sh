@@ -71,8 +71,6 @@ runner() {
 		--status-file "$RESULTS_DIR/status.md" --status-data-file "$DATA_DIR/status-data.json" \
 		$CASES "$@"
 }
-# shellcheck source=/dev/null
-. "$SCRIPT_DIR/vm-machines.sh"
 status=0
 {
 	vm_runs --host "$LAN4.1" --family ipv4 --protocol both --mutating || status=1

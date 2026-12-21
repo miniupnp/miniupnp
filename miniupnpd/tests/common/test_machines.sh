@@ -34,3 +34,11 @@ w inet6 ${WAN6}8 -alias
 client ifconfig c inet $LAN4.9 -alias
 client ifconfig c inet6 ${LAN6}9 -alias" ]
 if (ifconfig() { return 1; }; bsd_machines "$plan" >/dev/null; true); then exit 1; fi
+runner() {
+  case "$*" in
+    *--list-machines*) printf '%s\n' "default $base" "two-clients $base,caller:lan:LAN.3" ;;
+    *) cat >/dev/null; echo "RUN $*" ;;
+  esac
+}
+[ "$(vm_runs --family ipv4 </dev/null | grep '^RUN')" = "RUN --machines default --family ipv4
+RUN --machines two-clients --second-client $LAN4.3 --family ipv4" ]

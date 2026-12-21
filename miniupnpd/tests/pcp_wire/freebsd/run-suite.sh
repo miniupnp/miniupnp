@@ -65,8 +65,6 @@ fi
 
 # shellcheck source=/dev/null
 . "$HERE/../common/e2e_lib.sh"
-# shellcheck source=/dev/null
-. "$HERE/vm-machines.sh"
 status=0
 vm_runs --host "$LAN4.1" --family ipv4 --mutating --platform freebsd --state-file "$LEASE_BASE" --state-file "$LEASE6" \
 	--status-file "$RESULTS/status.md" --status-data-file "$RESULTS/status-data.json" || status=1
