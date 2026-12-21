@@ -52,6 +52,7 @@ set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../../.." && pwd)
 DIR=$ROOT/miniupnpd/tests/pcp_e2e
+E2E_RUNNER=run_pcp_e2e_cases.py
 PMP=$ROOT/miniupnpd/tests/pcp_wire
 COMMON=$ROOT/miniupnpd/tests/common
 DOCKER=${DOCKER:-docker}

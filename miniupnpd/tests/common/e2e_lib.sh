@@ -280,9 +280,10 @@ e2e_output() {
   echo "Output: $E2E_OUTPUT_DIR (status.md, status-data.json, logs)"
 }
 
-# The suite of the functions below: E2E_RUNNER (default the pcp_e2e runner) in DIR, and
-# E2E_RUNNER_ARGS, a list of options for it (upnp_e2e: --build).
-E2E_RUNNER=${E2E_RUNNER:-run_pcp_e2e_cases.py}
+# The driver sets E2E_RUNNER to the runner in DIR and may set E2E_RUNNER_ARGS.
+e2e_require_runner() {
+  [ -n "${E2E_RUNNER:-}" ] || { echo "The driver must set E2E_RUNNER" >&2; exit 2; }
+}
 
 # e2e_compose ARGS: docker compose on common/compose.yaml, with the variables of the fixture. The
 # traffic agents have the profile "agents": a suite with peers sets COMPOSE_PROFILES=agents.
@@ -402,6 +403,7 @@ e2e_collect_runner() {
 # RUN_DIR/runner-FAMILYPART.log and its rows to results-FAMILYPART.tsv (e2e_end_family). Uses DIR,
 # E2E_RUNNER, E2E_RUNNER_ARGS, LAN, RUNNER; RUN_DIR is /out in the container.
 e2e_start_family() {
+  e2e_require_runner
   family=$1 part=$2; shift 2
   if [ "$family" = ipv4 ]; then router=$LAN4.1 client=$LAN4.2 ip4=$LAN4.2 ip6=${LAN6}4
   else router=${LAN6}1 client=${LAN6}2 ip4=$LAN4.4 ip6=${LAN6}2; fi
@@ -494,6 +496,7 @@ e2e_check_selection() {
 # the PCP tests share (one column per platform: E2E_PLATFORM), and print the summary.  The KEY=VALUEs
 # are added to what the report says about the run.  Needs python3 with PyYAML on the host.
 e2e_write_report() {
+  e2e_require_runner
   artifacts=$1; shift
   PASS_TOTAL=$(awk -F '\t' '$4 == "PASS" { n++ } END { print n+0 }' "$RESULTS_FILE")
   FAIL_TOTAL=$(awk -F '\t' '$4 == "FAIL" { n++ } END { print n+0 }' "$RESULTS_FILE")
