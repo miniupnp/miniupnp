@@ -75,6 +75,10 @@ engine: `run_case`), plus:
   default line of the same option (see below). `allow` / `deny` lines may be listed too; they
   replace all the default ones, and `--list-runs` and `--config` carry them with `+` for blanks.
 - `from: lan | wan` (default `lan`).
+- `requires:` may name a router setup (`lib_test.MACHINE_REQUIRES`), which the driver makes before
+  the daemon starts; cases with the same configuration and another setup get a daemon of their own.
+  `lan4-secondary-router` makes the router's LAN address a secondary address of its interface, after
+  another address of its subnet, as a CARP or VRRP address is.
 - request kind `upnp`: one SOAP `AddPortMapping` or `DeletePortMapping` to port 5000 (IPv4 only),
   with `expect: {kind: upnp, result: [...]}`, of `SUCCESS`, `UPNP_<errorCode>`, `NO_LISTENER`
   (the TCP connection is refused) or `NO_REPLY` (closed or timed out without an HTTP response).
@@ -82,7 +86,10 @@ engine: `run_case`), plus:
   `internal_client: neighbour` asks for the next address on the client's LAN instead of its own.
 
 - request kind `option_steps`: a list of steps (`natpmp_address`, `natpmp_map`, `pcp_map`,
-  `upnp_add`, `upnp_get`, `http_get`, `soap`, `router`, `sleep`, `ssdp`), with `expect: {kind: steps}`.
+  `upnp_add`, `upnp_get`, `http_get`, `soap`, `router`, `sleep`, `ssdp`, `msearch`), with `expect: {kind: steps}`.
+  `ssdp` counts the NOTIFYs on the client's LAN in `seconds` (`min`, `max`); `msearch` sends a unicast
+  M-SEARCH to the router and counts the answers. Both take `location_host: '@ROUTER_LAN4@'` and
+  `source: '@ROUTER_LAN4@'`: each message names the router's address in LOCATION / comes from it.
   A `router` step asks the driver for `ruleset`, `log`, `cat:PATH`, `restart`, `firewall-flush`,
   `wan-probe:PORT` or `wan-reserved`; on FreeBSD also `ruleset:ANCHOR`, the rules of one pf anchor. `firewall-flush` removes the rules behind the daemon's back, as
   a reload does. `wan-reserved` gives the WAN a reserved address and sends the daemon SIGUSR1 (the

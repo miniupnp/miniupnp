@@ -2,7 +2,7 @@
 /* vim: tabstop=4 shiftwidth=4 noexpandtab
  * MiniUPnP project
  * http://miniupnp.free.fr/ or https://miniupnp.tuxfamily.org/
- * (c) 2006-2025 Thomas Bernard
+ * (c) 2006-2026 Thomas Bernard
  * This software is subject to the conditions detailed
  * in the LICENCE file provided within the distribution */
 
@@ -20,8 +20,10 @@
 
 #include "config.h"
 #include "getifaddr.h"
-#if defined(USE_GETIFADDRS) || defined(ENABLE_IPV6) || defined(ENABLE_PCP)
+#if defined(USE_GETIFADDRS)
 #include <ifaddrs.h>
+#else
+#include <stdlib.h>
 #endif
 
 int
@@ -153,6 +155,110 @@ getifaddr(const char * ifname, char * buf, int len,
 	freeifaddrs(ifap);
 #endif
 	return GETIFADDR_OK;
+}
+
+int
+getifaddr_ifname(const struct in_addr * addr, char * ifname, int len)
+{
+#if defined(USE_GETIFADDRS)
+	struct ifaddrs * ifap;
+	struct ifaddrs * ife;
+	int r = GETIFADDR_NO_ADDRESS;
+	size_t n;
+
+	if(!addr || !ifname || len <= 0)
+		return GETIFADDR_BAD_ARGS;
+	if(getifaddrs(&ifap) < 0) {
+		syslog(LOG_ERR, "getifaddrs: %m");
+		return GETIFADDR_GETIFADDRS_ERROR;
+	}
+	for(ife = ifap; ife; ife = ife->ifa_next) {
+		if(ife->ifa_addr == NULL || ife->ifa_addr->sa_family != AF_INET)
+			continue;
+		if(((struct sockaddr_in *)ife->ifa_addr)->sin_addr.s_addr != addr->s_addr)
+			continue;
+		/* Linux address label "eth0:1" : keep the device name */
+		n = strcspn(ife->ifa_name, ":");
+		if(n >= (size_t)len) {
+			r = GETIFADDR_BAD_ARGS;
+		} else {
+			memcpy(ifname, ife->ifa_name, n);
+			ifname[n] = '\0';
+			r = GETIFADDR_OK;
+		}
+		break;
+	}
+	freeifaddrs(ifap);
+	return r;
+#else
+	/* use SIOCGIFCONF.
+	 * The kernel does not always tell the size it needs (FreeBSD refuses an
+	 * empty buffer), so grow the buffer until the list fits with room to
+	 * spare. On BSD the entries are not all sizeof(struct ifreq) long : the
+	 * address can be longer than struct sockaddr (sa_len). */
+	struct ifconf ifc;
+	char * buf = NULL;
+	char * p;
+	char * tmp;
+	int size = 4096;
+	int r = GETIFADDR_NO_ADDRESS;
+	int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	if(fd < 0) {
+		syslog(LOG_ERR, "socket(PF_INET, SOCK_DGRAM): %m");
+		return GETIFADDR_SOCKET_ERROR;
+	}
+	for(;;) {
+		tmp = realloc(buf, size);
+		if(tmp == NULL) {
+			syslog(LOG_ERR, "Failed to allocate %d bytes", size);
+			free(buf);
+			close(fd);
+			return GETIFADDR_NO_ADDRESS;
+		}
+		buf = tmp;
+		memset(&ifc, 0, sizeof(struct ifconf));
+		ifc.ifc_len = size;
+		ifc.ifc_buf = buf;
+		if(ioctl(fd, SIOCGIFCONF, &ifc) < 0) {
+			syslog(LOG_ERR, "ioctl(SIOCGIFCONF): %m");
+			free(buf);
+			close(fd);
+			return GETIFADDR_IOCTL_ERROR;
+		}
+		/* a full buffer may have been truncated */
+		if(ifc.ifc_len + (int)sizeof(struct ifreq) < size)
+			break;
+		size *= 2;
+	}
+	for(p = buf; p < buf + ifc.ifc_len; ) {
+		const struct ifreq * ifr = (const struct ifreq *)p;
+		size_t entry_len = sizeof(struct ifreq);
+#if defined(_SIZEOF_ADDR_IFREQ)
+		entry_len = _SIZEOF_ADDR_IFREQ(*ifr);
+#elif defined(AF_LINK)
+		/* BSD without _SIZEOF_ADDR_IFREQ : struct sockaddr has sa_len */
+		if(ifr->ifr_addr.sa_len > sizeof(struct sockaddr))
+			entry_len = sizeof(ifr->ifr_name) + ifr->ifr_addr.sa_len;
+#endif
+		if(ifr->ifr_addr.sa_family == AF_INET
+		   && ((const struct sockaddr_in *)&ifr->ifr_addr)->sin_addr.s_addr == addr->s_addr) {
+			/* Linux address label "eth0:1" : keep the device name */
+			size_t l = strcspn(ifr->ifr_name, ":");
+			if(l >= (size_t)len || l >= sizeof(ifr->ifr_name)) {
+				r = GETIFADDR_BAD_ARGS;
+			} else {
+				memcpy(ifname, ifr->ifr_name, l);
+				ifname[l] = '\0';
+				r = GETIFADDR_OK;
+			}
+			break;
+		}
+		p += entry_len;
+	}
+	free(buf);
+	close(fd);
+	return r;
+#endif
 }
 
 #ifdef ENABLE_PCP

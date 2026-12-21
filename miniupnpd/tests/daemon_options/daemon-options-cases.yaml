@@ -796,6 +796,150 @@ sections:
     expect:
       kind: steps
     description: listening_ip takes an address and mask instead of an interface.
+  - name: listening-ip-by-address-ipv6
+    protocol: daemon
+    families:
+    - ipv6
+    mutating: true
+    config:
+    - listening_ip=@LAN4@.1/24
+    request:
+      kind: option_steps
+      steps:
+      - pcp_map:
+          port: 46312
+    expect:
+      kind: steps
+    description: listening_ip by address keeps IPv6 on, as the address names its interface.
+  - name: listening-ip-secondary-address
+    protocol: daemon
+    requires:
+    - lan4-secondary-router
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - listening_ip=@LAN4@.1/24
+    request:
+      kind: option_steps
+      steps:
+      - natpmp_address: {}
+    expect:
+      kind: steps
+    description: listening_ip by address binds that address when it is not the interface's first one
+      (a CARP or VRRP address).
+  - name: listening-ip-secondary-address-ipv6
+    protocol: daemon
+    requires:
+    - lan4-secondary-router
+    families:
+    - ipv6
+    mutating: true
+    config:
+    - listening_ip=@LAN4@.1/24
+    request:
+      kind: option_steps
+      steps:
+      - pcp_map:
+          port: 46313
+    expect:
+      kind: steps
+    description: IPv6 works on the interface of a secondary listening_ip address.
+  - name: listening-ip-secondary-address-ssdp-notify
+    protocol: daemon
+    requires:
+    - lan4-secondary-router
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - listening_ip=@LAN4@.1/24
+    - enable_upnp=yes
+    - http_port=5000
+    - notify_interval=2
+    request:
+      kind: option_steps
+      steps:
+      - ssdp:
+          seconds: 6
+          min: 1
+          location_host: '@ROUTER_LAN4@'
+    expect:
+      kind: steps
+    description: With a secondary listening_ip address, the SSDP NOTIFYs reach the LAN and name that
+      address in LOCATION.
+  - name: listening-ip-secondary-address-msearch
+    protocol: daemon
+    requires:
+    - lan4-secondary-router
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - listening_ip=@LAN4@.1/24
+    - enable_upnp=yes
+    - http_port=5000
+    - notify_interval=2
+    request:
+      kind: option_steps
+      steps:
+      - msearch:
+          min: 1
+          location_host: '@ROUTER_LAN4@'
+    expect:
+      kind: steps
+    description: A unicast M-SEARCH to a secondary listening_ip address is answered, with that address
+      in LOCATION.
+  - name: listening-ip-secondary-address-msearch-source
+    protocol: daemon
+    requires:
+    - lan4-secondary-router
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - listening_ip=@LAN4@.1/24
+    - enable_upnp=yes
+    - http_port=5000
+    - notify_interval=2
+    request:
+      kind: option_steps
+      steps:
+      - msearch:
+          min: 1
+          source: '@ROUTER_LAN4@'
+    expect:
+      kind: steps
+    description: The answer to a unicast M-SEARCH to a secondary listening_ip address comes from that
+      address.
+  - name: listening-ip-interface-secondary-address-silent
+    protocol: natpmp
+    requires:
+    - lan4-secondary-router
+    families:
+    - ipv4
+    config:
+    - listening_ip=eth0
+    request:
+      use: natpmp-public-address
+    expect:
+      kind: silence
+    description: listening_ip by interface binds its first address, so a request to its secondary
+      address (a CARP or VRRP address) gets no reply.
+  - name: listening-ip-network-form-ipv6-exits
+    protocol: daemon
+    families:
+    - ipv4
+    mutating: true
+    config:
+    - listening_ip=@LAN4@.0/24
+    request:
+      kind: option_steps
+      steps:
+      - router: {command: log, contains: ['please specify LAN network interface by name']}
+    expect:
+      kind: daemon_exits
+    description: A network in listening_ip, which no interface carries, still needs ipv6_disable.
   - name: ipv6-listening-ip
     protocol: daemon
     families:

@@ -917,6 +917,8 @@ struct runtime_vars {
  * ex : 192.168.1.1/24 81.21.41.11
  *
  * Can also use the interface name (ie eth0)
+ * An address assigned to a local interface also selects that interface
+ * (ifname and index are set), while the address is kept as given.
  *
  * return value :
  *    0 : ok
@@ -986,6 +988,15 @@ parselanaddr(struct lan_addr_s * lan_addr, const char * str, int debug_flag)
 		lan_addr->str[n] = '\0';
 		if(!inet_aton(lan_addr->str, &lan_addr->addr))
 			goto parselan_error;
+		/* an address of a local interface also selects that interface
+		 * (needed for IPv6). The address itself is kept as given : it may
+		 * not be the first one of the interface (CARP, VRRP) */
+		if(getifaddr_ifname(&lan_addr->addr, lan_addr->ifname, sizeof(lan_addr->ifname)) == GETIFADDR_OK) {
+			syslog(LOG_INFO, "LAN address %s is on interface %s",
+			       lan_addr->str, lan_addr->ifname);
+		} else {
+			lan_addr->ifname[0] = '\0';
+		}
 	}
 	if(!addr_is_reserved(&lan_addr->addr)) {
 		INIT_PRINT_ERR("Error: LAN address contains public IP address : %s\n", lan_addr->str);

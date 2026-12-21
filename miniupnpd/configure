@@ -127,6 +127,11 @@ if [ -n "$HTTPS" ] && [ -z "$IGD2" ] ; then
 	exit 1
 fi
 
+if [ -z "$GETIFADDRS" ] && [ -n "$IPV6" ] ; then
+	echo "IPv6 support requires use of getifaddrs()"
+	GETIFADDRS=1
+fi
+
 echo $* > .configure.cache
 BASEDIR=`dirname "$0"`
 RM="rm -f"

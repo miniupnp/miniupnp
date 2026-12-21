@@ -1310,7 +1310,11 @@ EXPECT_KINDS = {"response", "silence", "lifecycle", "auth_sequence", "unsolicite
 
 
 REQUIRES = {"wan-peer", "daemon-restart", "pcp-peer", "wan-renumber", "lease-restart", "lease-file",
-            "second-client", "scale"}
+            "second-client", "scale", "lan4-secondary-router"}
+# the required fixtures that are a setup of the router, which its driver makes before the daemon starts:
+# lan4-secondary-router makes the router's LAN address a secondary address of its interface, after
+# another address of the subnet, as a CARP or VRRP address is
+MACHINE_REQUIRES = ("lan4-secondary-router",)
 
 
 def load_corpus(data):
@@ -3971,6 +3975,11 @@ def case_config(case):
     return tuple(case.get("config", ()))
 
 
+def case_machine(case):
+    """The router setup of a case: its required fixtures of MACHINE_REQUIRES, in that order."""
+    return tuple(item for item in MACHINE_REQUIRES if item in case.get("requires", ()))
+
+
 def case_side(case):
     return case.get("from", "lan")
 
@@ -4065,19 +4074,21 @@ def validate_option_cases(cases, profiles, option_names=None):
 
 
 def config_runs(cases):
-    """(config, side, family) of every run a driver makes, in corpus order of the configurations: one
-    daemon per configuration, then a run from each side and family that has cases."""
+    """(machine, config, side, family) of every run a driver makes, in corpus order of the router setups
+    and configurations: one daemon per setup and configuration, then a run from each side and family
+    that has cases."""
     runs = {}
     for case in cases:
         for family in case["families"]:
-            runs.setdefault(case_config(case), {}).setdefault((case_side(case), family), None)
-    return [(config, side, family) for config, sides in runs.items()
+            runs.setdefault((case_machine(case), case_config(case)), {}).setdefault((case_side(case), family), None)
+    return [(machine, config, side, family) for (machine, config), sides in runs.items()
             for side, family in sorted(sides, key=lambda key: (CASE_SIDES.index(key[0]), key[1]))]
 
 
-def cases_of_run(cases, config, side):
-    """The cases a daemon with this configuration runs from this side."""
-    return [case for case in cases if case_config(case) == tuple(config) and case_side(case) == side]
+def cases_of_run(cases, machine, config, side):
+    """The cases a daemon with this router setup and configuration runs from this side."""
+    return [case for case in cases if case_machine(case) == tuple(machine) and case_config(case) == tuple(config)
+            and case_side(case) == side]
 
 
 def option_status_sections(sections):
@@ -4149,7 +4160,7 @@ def run_option_case(sock, address, case, call_dir=None, daemon_down=False):
 
 
 STEP_KINDS = frozenset({"natpmp_address", "natpmp_map", "pcp_map", "upnp_add", "upnp_get", "http_get", "soap",
-                        "router", "sleep", "ssdp"})
+                        "router", "sleep", "ssdp", "msearch"})
 
 
 def check_text(where, text, step):
@@ -4247,12 +4258,33 @@ def upnp_get_step(address, spec):
         assert isinstance(result, SoapFault) and result.code == 714, f"mapping {spec['port']} is not absent: {result!r}"
 
 
+def check_ssdp_messages(where, messages, spec, router):
+    """SSDP messages (receive_ssdp) against a step: between `min` and `max` of them, and with
+    location_host / source "@ROUTER_LAN4@", each one's LOCATION host and sender is the router's address."""
+    count = len(messages)
+    assert spec.get("min", 0) <= count <= spec.get("max", 10**6), f"{where}: {count} messages"
+    for message in messages:
+        if spec.get("location_host") == "@ROUTER_LAN4@":
+            host = urllib.parse.urlsplit(message["headers"].get("location", "")).hostname
+            assert host == router, f"{where}: LOCATION {message['headers'].get('location')!r}, not {router}"
+        if spec.get("source") == "@ROUTER_LAN4@":
+            assert message["source"] == router, f"{where}: sent from {message['source']}, not {router}"
+
+
 def ssdp_step(sock, address, spec):
-    """Count the ssdp:alive NOTIFYs seen on the IPv4 SSDP group on the client's LAN in `seconds`."""
+    """The ssdp:alive NOTIFYs seen on the IPv4 SSDP group on the client's LAN in `seconds`."""
     with ssdp_notify_listener(client_address(sock, address)) as listener:
         alive = receive_ssdp(listener, spec["seconds"], lambda _start, headers: headers.get("nts") == "ssdp:alive")
-    count = len(alive)
-    assert spec.get("min", 0) <= count <= spec.get("max", 10**6), f"{count} NOTIFYs in {spec['seconds']} s"
+    check_ssdp_messages(f"NOTIFYs in {spec['seconds']} s", alive, spec, address[0])
+
+
+def msearch_step(sock, address, spec):
+    """A unicast M-SEARCH from the client to the router's SSDP port and the responses to it."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as search:
+        search.bind((client_address(sock, address), 0))
+        replies = ssdp_msearch(search, (address[0], SSDP_PORT), spec.get("st", "upnp:rootdevice"),
+                               host=f"{address[0]}:{SSDP_PORT}")
+    check_ssdp_messages("M-SEARCH responses", replies, spec, address[0])
 
 
 def run_option_step(sock, address, step, call_dir, saved):
@@ -4282,6 +4314,8 @@ def run_option_step(sock, address, step, call_dir, saved):
         time.sleep(spec)
     elif kind == "ssdp":
         ssdp_step(sock, address, spec)
+    elif kind == "msearch":
+        msearch_step(sock, address, spec)
 
 
 def run_option_steps(sock, address, case, call_dir):
