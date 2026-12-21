@@ -221,6 +221,7 @@ int reload_from_lease_file(void)
 	current_unix_time = time(NULL);
 #endif
 	while(fgets(line, sizeof(line), fd)) {
+		int noeol = 0;
 		syslog(LOG_DEBUG, "parsing lease file line '%s'", line);
 		proto = line;
 		p = strchr(line, ':');
@@ -270,6 +271,10 @@ int reload_from_lease_file(void)
 		p = desc;
 		while(*(p+1))
 			p++;
+		/* we are at the last character. if it is not a '\n' it means that
+		 * either we are at the end of the file, or the line was too long */
+		if(*p != '\n')
+		    noeol = 1;
 		while(isspace(*p) && (p > desc))
 			*(p--) = '\0';
 
@@ -298,6 +303,15 @@ int reload_from_lease_file(void)
 			/* Add the redirection again to the lease file */
 			lease_file_add(rhost, eport, iaddr, iport, proto_atoi(proto),
 			               desc, timestamp);
+		}
+		if(noeol) {
+			/* discard the end of the line */
+			int c;
+			do {
+				c = fgetc(fd);
+			} while(c != '\n' && c != EOF);
+			if(c == EOF)
+				break;
 		}
 	}
 	fclose(fd);
