@@ -980,6 +980,7 @@ class DriverSuiteTests(unittest.TestCase):
     def main(self, argv, extra=(), **overrides):
         parser = argparse.ArgumentParser()
         lib_test.add_corpus_arguments(parser, "corpus.yaml")
+        lib_test.add_status_arguments(parser, ".", "demo")
         parser.add_argument("--case", action="append")
         for option in extra:
             parser.add_argument(option)
@@ -1010,6 +1011,7 @@ class DriverSuiteTests(unittest.TestCase):
     def test_self_test_and_report_read_only_the_corpus(self):
         self.assertEqual(self.main(["--self-test"])[:2], (0, ["self-test"]))
         self.assertEqual(self.main(["--write-status", "r.tsv"])[:2], (0, ["report r.tsv"]))
+        self.assertEqual(self.main(["--render-status"])[:2], (0, ["report None"]))
 
     def test_the_list_needs_no_validation_and_has_the_flag(self):
         status, calls, output, _errors = self.main(["--list-cases"], flag=lambda _corpus: lambda _case: False)
@@ -1084,6 +1086,76 @@ class CaseSelectionTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), "S\ta\ttrue\nS\ta\n")
 
 
+class E2EOptionTests(unittest.TestCase):
+    """The options every run-*.sh takes (e2e_parse_args) and where a run writes (e2e_output)."""
+    LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e_lib.sh")
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+        self.script = os.path.join(self.directory, "run-demo.sh")
+        with open(self.script, "w", encoding="utf-8") as script:
+            script.write("#!/bin/sh\n# The demo suite.\n#\n#   run-demo.sh [--case NAME]... [--output DIR]\nset -eu\n")
+        # a committed report (e2e_output: */miniupnpd/tests/*/status.md)
+        self.report = os.path.join(self.directory, "miniupnpd", "tests", "demo", "status.md")
+        os.makedirs(os.path.dirname(self.report))
+        with open(self.report, "w", encoding="utf-8") as report:
+            report.write("the committed report\n")
+
+    def run_lib(self, *args, report=None, **env):
+        """e2e_parse_args ARGS, then e2e_output LOGS; prints STATUS_FILE, E2E_STATUS_DATA_FILE."""
+        script = f""". "{self.LIB}"
+STATUS_FILE="$1" E2E_STATUS_DATA_FILE="$2/status-data.json"; shift 2
+e2e_parse_args "$@"
+e2e_output "$LOGS" >/dev/null
+echo "$STATUS_FILE $E2E_STATUS_DATA_FILE"
+"""
+        env = dict(os.environ, E2E_SCRIPT=self.script, LOGS=os.path.join(self.directory, "logs"), **env)
+        env.pop("E2E_OUTPUT_DIR", None)
+        return subprocess.run(["sh", "-c", script, "sh", report or self.report, self.directory, *args], env=env,
+                              capture_output=True, text=True, check=False)
+
+    def test_an_unknown_option_prints_the_usage_of_the_script_called(self):
+        result = self.run_lib("--bogus")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "unsupported option: --bogus\n"
+                                        "usage: run-demo.sh [--case NAME]... [--output DIR]\n(--help for more)\n")
+
+    def test_help_prints_the_header(self):
+        result = self.run_lib("--help")
+        self.assertEqual((result.returncode, result.stdout),
+                         (0, "The demo suite.\n\n  run-demo.sh [--case NAME]... [--output DIR]\n"))
+
+    def test_a_full_run_writes_where_the_script_says(self):
+        result = self.run_lib()
+        self.assertEqual(result.stdout.split(), [self.report, os.path.join(self.directory, "status-data.json")])
+
+    def test_a_case_run_leaves_the_report_alone(self):
+        result = self.run_lib("--case", "a")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        status_file, data_file = result.stdout.split()
+        self.assertRegex(status_file, r"/logs/cases-[0-9T:-]+Z/status\.md$")
+        self.assertEqual(os.path.dirname(data_file), os.path.dirname(status_file))
+        with open(status_file, encoding="utf-8") as report:
+            self.assertEqual(report.read(), "the committed report\n")
+
+    def test_a_case_run_keeps_a_report_the_caller_chose(self):
+        chosen = os.path.join(self.directory, "chosen", "status.md")
+        for report, env in ((chosen, {}), (self.report, {"E2E_CASES_TO_REPORT": "1"})):
+            with self.subTest(report=report):
+                result = self.run_lib("--case", "a", report=report, **env)
+                self.assertEqual(result.stdout.split()[0], report)
+        self.assertFalse(os.path.exists(os.path.join(self.directory, "logs")))
+
+    def test_output_takes_the_report_its_data_and_the_logs(self):
+        output = os.path.join(self.directory, "out")
+        result = self.run_lib("--case", "a", "--output", output)
+        self.assertEqual(result.stdout.split(), [os.path.join(output, "status.md"),
+                                                 os.path.join(output, "status-data.json")])
+        self.assertFalse(os.path.exists(os.path.join(self.directory, "logs")))
+
+
 class RouterCallTests(unittest.TestCase):
     LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e_lib.sh")
 
@@ -1154,10 +1226,62 @@ class StatusReportTests(unittest.TestCase):
                  "freebsd-igd2", "linux-igd1", "linux", "linux-igd2-strict", "openbsd", "freebsd",
                  "linux-igd1-light-strict", "linux-igd1-light"]
         self.assertEqual(sorted(names, key=lib_test.platform_sort_key),
-                         ["linux", "linux-igd2", "linux-igd1-light", "linux-igd1", "linux-igd2-strict",
-                          "linux-igd1-light-strict", "linux-igd1-strict",
-                          "freebsd", "freebsd-igd2", "freebsd-igd1", "debian-iptables", "openbsd",
+                         ["linux", "linux-igd1", "linux-igd1-light", "linux-igd1-light-strict", "linux-igd1-strict",
+                          "linux-igd2", "linux-igd2-strict",
+                          "freebsd", "freebsd-igd1", "freebsd-igd2", "debian-iptables", "openbsd",
                           "openbsd-igd2"])
+        self.assertEqual(lib_test.split_platform("debian-iptables-igd2-strict"), ("debian-iptables", "igd2-strict"))
+
+    def test_report_by_run(self):
+        # a suite with runs: a part per run in the order given, a column per platform in it
+        self.write("freebsd-igd2", "ipv4", {"pcp/a": ("FAIL", "late")}, runs=("igd2", "igd1"))
+        self.write("linux-igd1", "ipv4", {"pcp/a": ("PASS", "")}, runs=("igd2", "igd1"))
+        before = self.write("linux-igd2", "ipv4", {"pcp/a": ("FAIL", "gap"), "pcp/c": ("PASS", "")},
+                            runs=("igd2", "igd1"))
+        self.assertLess(before.index("\n## igd2\n"), before.index("\n## igd1\n"))
+        self.assertNotIn("## Results by section", before)
+        self.assertIn("| a | pcp | ipv4 | FAIL | FAIL | linux: gap; freebsd: late |", before)
+        self.assertIn("| a | pcp | ipv4 | PASS | Case a. |", before.split("## igd1")[1])
+        self.assertLess(before.index("**linux-igd2**"), before.index("**freebsd-igd2**"))
+        self.assertLess(before.index("**freebsd-igd2**"), before.index("**linux-igd1**"))
+        # the round trip of a worktree without the data
+        os.unlink(self.data)
+        self.assertEqual(lib_test.render_status("Demo", lib_test.read_status_report(self.report), self.data,
+                                                self.sections, runs=("igd2", "igd1")), before)
+
+    def test_report_without_data_keeps_other_platforms(self):
+        # a new worktree has the committed report but no data: the report is the start
+        self.write("linux", "ipv4", {"pcp/a": ("FAIL", "got 1 | want 2"), "natpmp/b": ("PASS", "ok")})
+        self.write("linux", "ipv6", {"pcp/a": ("XFAIL", "known")}, run={"target": "[::1]:5351"})
+        before = self.write("freebsd", "ipv4", {"pcp/a": ("SKIP", "no fixture"), "pcp/c": ("FAIL", "late")})
+        os.unlink(self.data)
+        self.assertEqual(lib_test.render_status("Demo", lib_test.read_status_report(self.report), self.data,
+                                                self.sections), before)
+        after = self.write("openbsd", "ipv4", {"pcp/c": ("PASS", "")})
+        self.assertIn("| c | pcp | ipv4 | — | FAIL | PASS | freebsd: late |", after)
+        self.assertIn("| a | pcp | ipv4 | FAIL | SKIP | — | linux: got 1 \\| want 2; freebsd: no fixture |", after)
+        self.assertIn("(updated ", after.split("**linux**")[1].split("\n")[0])
+        self.assertIn("ipv6: target `[::1]:5351`", after)
+
+    def test_the_report_shows_the_data_path_relative_to_the_repo(self):
+        data = {"version": 1, "platforms": {}}
+        inside = os.path.join(lib_test.repo_root(), ".tmp", "tests", "demo", "status-data.json")
+        self.assertIn("(raw results: `.tmp/tests/demo/status-data.json`)",
+                      lib_test.render_status("Demo", data, inside, self.sections))
+        outside = os.path.join(os.path.dirname(lib_test.repo_root()), "status-data.json")
+        report = lib_test.render_status("Demo", data, outside, self.sections)
+        self.assertIn("(raw results: `../status-data.json`)", report)
+        self.assertNotIn(f"`{outside}`", report)
+
+    def test_render_status_merges_nothing(self):
+        self.write("linux", "ipv4", {"pcp/a": ("FAIL", "late")})
+        with open(self.report, "w", encoding="utf-8") as report:
+            report.write("stale\n")
+        args = argparse.Namespace(render_status=True, status_file=self.report, status_data_file=self.data)
+        with contextlib.redirect_stdout(io.StringIO()):
+            lib_test.write_suite_report(args, "Demo", "demo", "ipv4", self.sections, {("pcp", "a"): ("PASS", "")})
+        with open(self.report, encoding="utf-8") as report:
+            self.assertIn("| a | pcp | ipv4 | FAIL | late |", report.read())
 
     def test_runs_ending_together_lose_no_result(self):
         names = [f"case-{number}" for number in range(8)]
@@ -1197,7 +1321,7 @@ class StatusReportTests(unittest.TestCase):
         with open(results, "w", encoding="utf-8") as handle:
             handle.write("ipv4\tFirst\ta\tPASS\tok\tfile\nipv6\tFirst\ta\tFAIL\tboom\tfile\n"
                          "ipv4\tFirst\tgone\tPASS\tok\tfile\nshort\tline\n")
-        args = SimpleNamespace(status_file=self.report, status_data_file=self.data, platform="linux",
+        args = SimpleNamespace(status_file=self.report, status_data_file=self.data, platform="linux", render_status=False,
                                run_info=["router=x"])
         lib_test.write_driver_status(results, args, "Demo", "demo", self.sections)
         with open(self.report, encoding="utf-8") as handle:
@@ -1210,7 +1334,7 @@ class StatusReportTests(unittest.TestCase):
         results = os.path.join(os.path.dirname(self.report), "results.tsv")
         cases = [{"protocol": "pcp", "name": "a", "section": "First"}, {"protocol": "pcp", "name": "c", "section": "Second"}]
         lib_test.write_results_tsv(results, "ipv4", cases, {("pcp", "a"): ("FAIL", "one\ttwo\nthree")})
-        args = SimpleNamespace(status_file=self.report, status_data_file=self.data, platform="linux", run_info=[])
+        args = SimpleNamespace(status_file=self.report, status_data_file=self.data, platform="linux", run_info=[], render_status=False)
         lib_test.write_driver_status(results, args, "Demo", "demo", self.sections)
         with open(self.report, encoding="utf-8") as handle:
             self.assertIn("| a | pcp | ipv4 | FAIL | one two three |", handle.read())

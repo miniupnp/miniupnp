@@ -191,6 +191,9 @@ def main():
     if args.self_test:
         return self_test()
     corpus_path, sections, cases, profiles, selected = load_selection(parser, args)
+    if args.render_status:
+        write_suite_report(args, "PCP/NAT-PMP", "pcp_wire", None, sections, {})
+        return 0
     if args.list_lease_ports:
         print_lease_ports(selected)
         return 0

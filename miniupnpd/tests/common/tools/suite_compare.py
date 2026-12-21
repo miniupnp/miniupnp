@@ -47,6 +47,8 @@ def run_driver(label, tree, folder, command, env):
     """Run a driver in `tree` with its output in folder/run.log; return its exit code."""
     folder.mkdir(parents=True, exist_ok=True)
     print(f'Running {label}; log: {folder / "run.log"}', flush=True)
+    # a --case run writes the report the comparison reads, as a full run does (e2e_output)
+    env = dict(env, E2E_CASES_TO_REPORT='1')
     with (folder / 'run.log').open('w') as log:
         return subprocess.run(command, cwd=tree, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
 

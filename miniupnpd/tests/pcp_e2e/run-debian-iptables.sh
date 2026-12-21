@@ -5,4 +5,5 @@
 # the modules of the legacy iptables tables, which miniupnpd uses through libiptc.
 PCP_E2E_ROUTER=debian-iptables
 export PCP_E2E_ROUTER
+export E2E_SCRIPT="${E2E_SCRIPT:-$0}"   # the usage and --help of e2e_parse_args
 exec sh "$(dirname -- "$0")/run-freebsd.sh" "$@"

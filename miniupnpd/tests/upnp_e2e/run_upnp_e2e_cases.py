@@ -106,7 +106,8 @@ def run_exposure(case, args, agents):
 
 
 def write_report(corpus, results_path, args):
-    write_driver_status(results_path, args, TITLE, SUITE, status_sections(corpus, protocol_of))
+    write_driver_status(results_path, args, TITLE, SUITE, status_sections(corpus, protocol_of),
+                        runs=[run[0] for run in upnp_runs(corpus)])
 
 
 def self_test(corpus):
@@ -114,7 +115,7 @@ def self_test(corpus):
     print_build_runs(corpus, count)
     first = flatten_cases(corpus)[0]
     check_report_columns(lambda path, args: write_report(corpus, path, args), first, protocol_of(first),
-                         ("linux-igd2", "linux-igd1-light", "linux-igd1"))
+                         ("linux-igd2", "freebsd-igd2"))
 
 
 def run_selected(_corpus, args, cases):

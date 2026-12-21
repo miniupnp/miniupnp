@@ -6,7 +6,7 @@
 # force_igd_desc_v1=yes) on request. The cases of a family run in one runner container; the results go into status.md (a part per
 # run, e.g. linux-igd2), the raw data and the logs into .tmp/tests/upnp_e2e/.
 #
-#   run-docker.sh [--case NAME]...   UPNP_E2E_BUILDS="igd2 igd1" selects the runs (default igd2 igd1-light)
+#   run-docker.sh [--case NAME]... [--output DIR]   UPNP_E2E_BUILDS="igd2 igd1" selects the runs (default igd2 igd1-light)
 #
 # The fixture is common/compose.yaml. UPNP_E2E_SLOT=N picks a slot of e2e_address_plan; by default the
 # first free one, so it runs beside the other suites.
@@ -29,6 +29,7 @@ upnp_list_runs "$DIR/run_upnp_e2e_cases.py"
 BUILDS=${UPNP_E2E_BUILDS:-$(upnp_default_builds)}
 e2e_timestamp_output "$@"
 e2e_parse_args "$@"
+e2e_output "$DATA_DIR"
 e2e_self_test
 
 E2E_RUNNER=run_upnp_e2e_cases.py
@@ -39,7 +40,7 @@ ROUTER=pcp-e2e-router-$SLOT
 ALLOW=pcp-e2e-allow-$SLOT
 RUNNER=pcp-e2e-runner-$SLOT
 e2e_tools_image
-RUN_ROOT=$DATA_DIR/runs/$RUN_ID
+RUN_ROOT=${E2E_OUTPUT_DIR:-$DATA_DIR/runs/$RUN_ID}
 RUN_DIR=$RUN_ROOT
 export COMPOSE_PROFILES=agents PCP_TEST_ENABLE_UPNP=yes
 
