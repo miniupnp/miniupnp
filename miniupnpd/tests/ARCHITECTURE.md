@@ -83,6 +83,7 @@ A lower part returns a result, and its caller decides what to do next. The route
 | Short forms of packets and steps | `common/pcp_corpus_expander.py` |
 | PCP and NAT-PMP names, encoding and decoding, without I/O | `common/pcp_packet_encoding.py` |
 | pcap files | `common/pcap_reader.py` |
+| Machine configuration inheritance and address lists | `common/lib_test.py` (`machine_plans`) |
 | Corpus checks, case selection, steps, result lines, the report | `common/lib_test.py` |
 | Traffic from a WAN peer | `common/traffic_agent.py` |
 | Command line of a suite, and checks that only this suite has | The runner |

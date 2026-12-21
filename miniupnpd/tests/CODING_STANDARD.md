@@ -108,7 +108,10 @@ The machines are the caller, the router and the endpoints.
 - Use a router call only for a change while the daemon runs.
 - If a platform cannot build the machines of a case, the result is `SKIP`.
 
-The corpora do not have a section for this yet. Until they do, describe a necessary setup with `requires:`.
+Use a top-level `machines:` mapping. A case selects a name with `machines:` and uses `default` if omitted.
+Use `extends:` to inherit a configuration. Replace the complete address list of each changed interface.
+Use `LAN.2` or `WAN.2` for host 2 on both address families. Host numbers range from 1 to 254.
+Suites without this section keep their `requires:` labels.
 
 ## Python
 

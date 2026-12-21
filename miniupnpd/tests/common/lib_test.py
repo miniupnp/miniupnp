@@ -1362,11 +1362,79 @@ def load_corpus(data):
     return corpus, profiles
 
 
+MACHINE_LINKS = {"caller": ("lan",), "router": ("lan", "wan"), "endpoint": ("wan",)}
+
+
+def machine_address(link, item):
+    """Check one slot address, such as LAN.2."""
+    if not isinstance(item, str) or not re.fullmatch(link.upper() + r"\.[1-9][0-9]{0,2}", item):
+        raise CorpusError(f"invalid {link} address: {item}")
+    if int(item.split(".")[1]) > 254:
+        raise CorpusError(f"invalid host number: {item}")
+    return item
+
+
+def machine_plans(machines):
+    """Resolve each configuration to role:link:address words in fixture order."""
+    if not isinstance(machines, dict) or "default" not in machines:
+        raise CorpusError("machines needs a default configuration")
+    for name in machines:
+        if not isinstance(name, str) or not re.fullmatch("[a-zA-Z0-9_][a-zA-Z0-9_-]*", name):
+            raise CorpusError(f"invalid machine configuration name: {name}")
+
+    resolved = {}
+    visiting = set()
+
+    def resolve(name):
+        if not isinstance(name, str) or name not in machines:
+            raise CorpusError(f"unknown machine configuration: {name}")
+        if name in visiting:
+            raise CorpusError(f"machines: cyclic extends at {name}")
+        if name in resolved:
+            return resolved[name]
+        visiting.add(name)
+        spec = machines[name]
+        if not isinstance(spec, dict) or spec.keys() - MACHINE_LINKS.keys() - {"extends"}:
+            raise CorpusError(f"invalid machines configuration: {name}")
+        plan = resolve(spec["extends"]).copy() if "extends" in spec else {}
+        for role, links in MACHINE_LINKS.items():
+            if role in spec:
+                host = spec[role]
+                if not isinstance(host, dict) or set(host) != {"interfaces"}:
+                    raise CorpusError(f"{name}: expected interfaces for {role}")
+                interfaces = host["interfaces"]
+                if not isinstance(interfaces, dict) or not interfaces or interfaces.keys() - set(links):
+                    raise CorpusError(f"{name}: invalid interfaces for {role}")
+                for link, interface in interfaces.items():
+                    if not isinstance(interface, dict) or set(interface) != {"addresses"}:
+                        raise CorpusError(f"{name}: expected addresses for {role}.{link}")
+                    addresses = interface["addresses"]
+                    if not isinstance(addresses, list) or not addresses:
+                        raise CorpusError(f"{name}: expected a nonempty address list for {role}.{link}")
+                    plan[role, link] = [machine_address(link, item) for item in addresses]
+            for link in links:
+                if (role, link) not in plan:
+                    raise CorpusError(f"{name}: missing {role}.{link}")
+        visiting.remove(name)
+        resolved[name] = plan
+        return plan
+
+    return {name: [f"{role}:{link}:{address}" for role, links in MACHINE_LINKS.items()
+                   for link in links for address in resolve(name)[role, link]] for name in machines}
+
+
 def read_checked_corpus(path, check):
     """(sections, cases, profiles, earlier cases) of a corpus; check(cases, profiles) is validate_cases or
     a suite's own, and returns the cases by protocol/name."""
     corpus, profiles = load_corpus(load_yaml(path))
     sections, cases = read_cases(corpus)
+    if "machines" in corpus or any("machines" in case for case in cases):
+        plans = machine_plans(corpus.get("machines"))
+        for case in cases:
+            name = case.setdefault("machines", "default")
+            if not isinstance(name, str) or name not in plans:
+                raise CorpusError(f"{case.get('name')}: unknown machines: {name}")
+            case["machine_plan"] = plans[name]
     return sections, cases, profiles, check(cases, profiles)
 
 
