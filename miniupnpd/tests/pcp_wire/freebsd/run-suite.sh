@@ -15,7 +15,10 @@ set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 RESULTS=$(CDPATH='' cd -- "$1" && pwd)
 WORK=/tmp/pcp-fixture
-JAIL=pcpclient
+JAIL=client # bsd_exec client
+# the LAN of setup.sh, for vm_runs (machine_extras, bsd_machines)
+LAN4=192.168.1 LAN6=fd42:1::
+CLIENT_IF=epair0b
 . "$HERE/../common/guest_lib.sh"
 
 daemon=
@@ -36,7 +39,7 @@ rm -f "$LEASE_BASE" "$LEASE6"
 miniupnpd/miniupnpd -d -f "$WORK/suite.conf" >"$RESULTS/suite-miniupnpd.log" 2>&1 &
 daemon=$!
 
-freebsd_make_jail "$JAIL" epair0b 192.168.1.2 fd42:1::2
+freebsd_make_jail "$JAIL" "$CLIENT_IF" "$LAN4.2" "${LAN6}2"
 sleep 3 # let IPv6 DAD finish
 
 runner() { jexec "$JAIL" python3 "$HERE/run_pcp_wire_cases.py" --port 5351 "$@"; }
@@ -44,7 +47,7 @@ runner() { jexec "$JAIL" python3 "$HERE/run_pcp_wire_cases.py" --port 5351 "$@";
 ready=0
 attempt=0
 while [ "$attempt" -lt 20 ]; do
-	if runner --host 192.168.1.1 --protocol natpmp --case public-address \
+	if runner --host "$LAN4.1" --protocol natpmp --case public-address \
 	    --status-file "$WORK/readiness.md" >/dev/null 2>&1; then
 		ready=1
 		break
@@ -54,7 +57,7 @@ while [ "$attempt" -lt 20 ]; do
 	sleep 1
 done
 if [ "$ready" -ne 1 ]; then
-	echo "miniupnpd did not answer on 192.168.1.1:5351" >&2
+	echo "miniupnpd did not answer on $LAN4.1:5351" >&2
 	cat "$RESULTS/suite-miniupnpd.log" >&2
 	exit 1
 fi
@@ -64,9 +67,9 @@ fi
 # shellcheck source=/dev/null
 . "$HERE/vm-machines.sh"
 status=0
-vm_runs --host 192.168.1.1 --family ipv4 --mutating --platform freebsd --state-file "$LEASE_BASE" --state-file "$LEASE6" \
+vm_runs --host "$LAN4.1" --family ipv4 --mutating --platform freebsd --state-file "$LEASE_BASE" --state-file "$LEASE6" \
 	--status-file "$RESULTS/status.md" --status-data-file "$RESULTS/status-data.json" || status=1
-vm_runs --host fd42:1::1 --family ipv6 --protocol pcp --allow-empty-selection --platform freebsd \
+vm_runs --host "${LAN6}1" --family ipv6 --protocol pcp --allow-empty-selection --platform freebsd \
 	--state-file "$LEASE_BASE" --state-file "$LEASE6" \
 	--status-file "$RESULTS/status.md" --status-data-file "$RESULTS/status-data.json" || status=1
 exit "$status"

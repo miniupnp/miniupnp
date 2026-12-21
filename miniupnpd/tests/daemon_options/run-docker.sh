@@ -225,7 +225,7 @@ run_cases() {
 }
 
 # shellcheck source=/dev/null
-. "$DIR/../common/machines.sh"
+. "$DIR/docker-machines.sh"
 
 case_args=
 for selected in $SELECTED_CASES; do case_args="$case_args --case $selected"; done

@@ -423,12 +423,40 @@ e2e_collect_runner() {
   "$DOCKER" rm "$container" >/dev/null
 }
 
-# The wire fixtures support one extra caller. Traffic fixtures have three WAN peers.
+# machine_extras PLAN [ENTRY ...]: the addresses that PLAN needs beyond the fixture, one "LINK IPV4 IPV6"
+# line each; false for a plan the fixture cannot build. The fixture has the caller LAN.2, the router LAN.1
+# and WAN.1, the endpoint WAN.2 and each ENTRY; PLAN must have them all. Reads LAN4, LAN6, WAN4, WAN6.
+machine_extras() {
+  machine_plan=$1; shift
+  set -- caller:lan:LAN.2 router:lan:LAN.1 router:wan:WAN.1 endpoint:wan:WAN.2 "$@"
+  for fixture in "$@"; do
+    case ",$machine_plan," in *,"$fixture",*) ;; *) return 1 ;; esac
+  done
+  for word in $(printf '%s' "$machine_plan" | tr , ' '); do
+    case " $* " in *" $word "*) continue ;; esac
+    host=${word##*.}
+    case "$word" in
+      caller:lan:LAN.*|router:lan:LAN.*) echo "${word%:*} $LAN4.$host ${LAN6}$host" ;;
+      router:wan:WAN.*) echo "router:wan $WAN4.$host ${WAN6}$host" ;;
+      *) return 1 ;;
+    esac
+  done
+  return 0
+}
+
+# wire_machines PLAN: true for a plan of the wire fixtures, which add at most one caller; sets second to
+# its host number (empty for none). Reads what machine_extras reads.
 wire_machines() {
   second=
-  case "$1" in
-    caller:lan:LAN.2,router:lan:LAN.1,router:wan:WAN.1,endpoint:wan:WAN.2) ;;
-    caller:lan:LAN.2,caller:lan:LAN.3,router:lan:LAN.1,router:wan:WAN.1,endpoint:wan:WAN.2) second=3 ;;
+  extras=$(machine_extras "$1") || return 1
+  case "$extras" in
+    '') ;;
+    *"
+"*) return 1 ;;
+    "caller:lan "*)
+      second=${extras#caller:lan }
+      second=${second%% *}
+      second=${second##*.} ;;
     *) return 1 ;;
   esac
 }
@@ -492,7 +520,8 @@ e2e_run_family() {
   while read -r machines plan <&3; do  # fd 3: a command in the loop, as ssh, may read stdin
     [ -n "$machines" ] || continue
     skip=
-    [ "$plan" = caller:lan:LAN.2,router:lan:LAN.1,router:wan:WAN.1,endpoint:wan:WAN.2,endpoint:wan:WAN.130,endpoint:wan:WAN.200 ] || skip=--skip-machines
+    # the traffic fixtures add the WAN peers .130 and .200 (e2e_traffic), and no machine
+    extras=$(machine_extras "$plan" endpoint:wan:WAN.130 endpoint:wan:WAN.200) && [ -z "$extras" ] || skip=--skip-machines
     E2E_ROUTE=1 e2e_start_family "$family" "-$machines" --machines "$machines" ${skip:+"$skip"} ${E2E_UPNP:+--enable-upnp} \
       --external-address "$external" \
       --agent "allowed-peer=$allow_url" --agent "denied-peer=$deny_url" --agent "third-peer=$third_url" \

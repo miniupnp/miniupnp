@@ -36,6 +36,7 @@ check "daemon cache" common sh test_daemon_cache.sh
 check "run result" common sh test_e2e_result.sh
 check "missing runner" common sh test_runner.sh
 check "machine addresses" common sh test_machines.sh
+check "Docker machines" daemon_options sh test_docker_machines.sh
 check "traffic agent" common python3 traffic_agent.py --self-test
 check "pcp_wire runner" pcp_wire python3 run_pcp_wire_cases.py --self-test
 check "common tools" common/tools python3 -m unittest discover -p 'test_*.py'

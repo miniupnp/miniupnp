@@ -207,7 +207,6 @@ start_daemon() {
 }
 
 # shellcheck source=/dev/null
-. "$HERE/../common/machines.sh"
 
 case_args=
 for selected in ${DAEMON_OPTIONS_CASES:-}; do case_args="$case_args --case $selected"; done

@@ -143,3 +143,33 @@ freebsd_peer_option() {
 known_option() {
 	if grep -q "\"${1%%=*}\"" miniupnpd/options.c; then echo "$1"; fi
 }
+
+# bsd_machines PLAN: add the extra addresses of PLAN (machine_extras in e2e_lib.sh) to the client host
+# (CLIENT_IF) and the router (LAN_IF, WAN_IF), after it removes those of the plan before, in
+# machine_aliases; false for a plan the fixture cannot build.
+bsd_machines() {
+  extras=$(machine_extras "$1") || return 1
+  for alias in ${machine_aliases:-}; do
+    set -- "${alias%%,*}" "${alias#*,}"
+    set -- "$1" "${2%,*}" "${2#*,}"
+    if [ "$1" = "$CLIENT_IF" ]; then set -- bsd_exec client ifconfig "$@"
+    else set -- ifconfig "$@"; fi
+    "$@" -alias || exit 1
+  done
+  machine_aliases=
+  while read -r link v4 v6; do
+    case "$link" in
+      caller:lan) dev=$CLIENT_IF; set -- bsd_exec client ifconfig ;;
+      router:lan) dev=$LAN_IF; set -- ifconfig ;;
+      router:wan) dev=$WAN_IF; set -- ifconfig ;;
+      '') continue ;;
+    esac
+    "$@" "$dev" inet "$v4/32" alias || exit 1
+    machine_aliases="$machine_aliases $dev,inet,$v4"
+    "$@" "$dev" inet6 "$v6/64" alias || exit 1
+    machine_aliases="$machine_aliases $dev,inet6,$v6"
+  done <<END
+$extras
+END
+  if [ -n "$machine_aliases" ]; then sleep 3; fi # IPv6 DAD
+}
