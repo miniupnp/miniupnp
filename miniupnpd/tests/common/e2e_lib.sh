@@ -524,6 +524,19 @@ e2e_end_family() {
   fi
 }
 
+# e2e_each_group PLANS FUNCTION [ARGUMENT ...]: FUNCTION MACHINES PLAN [ARGUMENT ...] for each machine
+# group of PLANS, the "MACHINES PLAN" lines of a runner's --list-machines. A FUNCTION records its own
+# failures: called in a condition, it would run without set -e.
+e2e_each_group() {
+  each_plans=$1 each_function=$2; shift 2
+  while read -r each_machines each_plan <&3; do  # fd 3: a command of FUNCTION, as ssh, may read stdin
+    [ -n "$each_machines" ] || continue
+    "$each_function" "$each_machines" "$each_plan" "$@"
+  done 3<<EOF
+$each_plans
+EOF
+}
+
 # e2e_run_family FAMILY [RUNNER OPTION ...]: the selected cases of FAMILY of an e2e corpus (pcp_e2e,
 # upnp_e2e) in one runner, with its router calls answered: the router's external address, the traffic
 # agents and the peer addresses come from the driver's external, unowned_ip, lanip, *_url and *_ip. The
@@ -533,22 +546,23 @@ e2e_run_family() {
   family=$1; shift
   # shellcheck disable=SC2086
   plans=$(python3 "$DIR/$E2E_RUNNER" --list-machines --family "$family" ${E2E_RUNNER_ARGS:-} ${E2E_UPNP:+--enable-upnp})
-  while read -r machines plan <&3; do  # fd 3: a command in the loop, as ssh, may read stdin
-    [ -n "$machines" ] || continue
-    skip=
-    # the traffic fixtures add the WAN peers .130 and .200 (e2e_traffic), and no machine
-    extras=$(machine_extras "$plan" endpoint:wan:WAN.130 endpoint:wan:WAN.200) && [ -z "$extras" ] || skip=--skip-machines
-    E2E_ROUTE=1 e2e_start_family "$family" "-$machines" --machines "$machines" ${skip:+"$skip"} ${E2E_UPNP:+--enable-upnp} \
-      --external-address "$external" \
-      --agent "allowed-peer=$allow_url" --agent "denied-peer=$deny_url" --agent "third-peer=$third_url" \
-      --peer-address "allowed-peer=$allow_ip" --peer-address "denied-peer=$deny_ip" \
-      --peer-address "third-peer=$third_ip" --peer-address "client=$lanip" \
-      --peer-address "router-wan=$external" --peer-address "unowned-wan=$unowned_ip" "$@"
-    e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-$family"
-    e2e_end_family "$family" "-$machines"
-  done 3<<EOF
-$plans
-EOF
+  e2e_each_group "$plans" e2e_family_group "$@"
+}
+
+# e2e_family_group MACHINES PLAN [RUNNER OPTION ...]: one machine group of e2e_run_family.
+e2e_family_group() {
+  machines=$1 plan=$2; shift 2
+  skip=
+  # the traffic fixtures add the WAN peers .130 and .200 (e2e_traffic), and no machine
+  extras=$(machine_extras "$plan" endpoint:wan:WAN.130 endpoint:wan:WAN.200) && [ -z "$extras" ] || skip=--skip-machines
+  E2E_ROUTE=1 e2e_start_family "$family" "-$machines" --machines "$machines" ${skip:+"$skip"} ${E2E_UPNP:+--enable-upnp} \
+    --external-address "$external" \
+    --agent "allowed-peer=$allow_url" --agent "denied-peer=$deny_url" --agent "third-peer=$third_url" \
+    --peer-address "allowed-peer=$allow_ip" --peer-address "denied-peer=$deny_ip" \
+    --peer-address "third-peer=$third_ip" --peer-address "client=$lanip" \
+    --peer-address "router-wan=$external" --peer-address "unowned-wan=$unowned_ip" "$@"
+  e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-$family"
+  e2e_end_family "$family" "-$machines"
 }
 
 # e2e_run_families [RUNNER OPTION ...]: the selected cases of both families, with their router calls
@@ -559,14 +573,15 @@ e2e_run_families() {
   e2e_require_runner
   # shellcheck disable=SC2086
   plans=$(python3 "$DIR/$E2E_RUNNER" --list-machines ${E2E_RUNNER_ARGS:-})
-  while read -r machines plan <&3; do  # fd 3: a command in the loop, as ssh, may read stdin
-    [ -n "$machines" ] || continue
-    skip=
-    wire_machines "$plan" || skip=--skip-machines
-    e2e_wire_group --machines "$machines" ${skip:+"$skip"} --interface eth0 --lan4 "$LAN4" --lan6 "$LAN6" "$@"
-  done 3<<EOF
-$plans
-EOF
+  e2e_each_group "$plans" e2e_families_group "$@"
+}
+
+# e2e_families_group MACHINES PLAN [RUNNER OPTION ...]: one machine group of e2e_run_families.
+e2e_families_group() {
+  machines=$1 plan=$2; shift 2
+  skip=
+  wire_machines "$plan" || skip=--skip-machines
+  e2e_wire_group --machines "$machines" ${skip:+"$skip"} --interface eth0 --lan4 "$LAN4" --lan6 "$LAN6" "$@"
 }
 
 # vm_runs RUNNER_OPTION ...: the wire runner (the driver's runner function) of a VM driver for each machine group. Only a
@@ -575,18 +590,19 @@ EOF
 vm_runs() {
 	group_status=0
 	plans=$(runner --list-machines "$@") || return 1
-	while read -r machines plan <&3; do  # fd 3: a command in the loop, as ssh, may read stdin
-		[ -n "$machines" ] || continue
-		if ! wire_machines "$plan" || { [ -n "$second" ] && [ -z "${CLIENT_IF:-}" ]; }; then
-			runner --machines "$machines" --skip-machines "$@" || group_status=1
-			continue
-		fi
-		[ -z "${CLIENT_IF:-}" ] || bsd_machines "$plan" || exit 1
-		runner --machines "$machines" ${second:+--second-client "$LAN4.$second"} "$@" || group_status=1
-	done 3<<END
-$plans
-END
+	e2e_each_group "$plans" vm_group "$@"
 	return "$group_status"
+}
+
+# vm_group MACHINES PLAN RUNNER_OPTION ...: one machine group of vm_runs; a failed runner sets group_status.
+vm_group() {
+	machines=$1 plan=$2; shift 2
+	if ! wire_machines "$plan" || { [ -n "$second" ] && [ -z "${CLIENT_IF:-}" ]; }; then
+		runner --machines "$machines" --skip-machines "$@" || group_status=1
+		return 0
+	fi
+	[ -z "${CLIENT_IF:-}" ] || bsd_machines "$plan" || exit 1
+	runner --machines "$machines" ${second:+--second-client "$LAN4.$second"} "$@" || group_status=1
 }
 
 # e2e_wire_group RUNNER OPTION ...: the runners of one machine group of the wire suites, named by

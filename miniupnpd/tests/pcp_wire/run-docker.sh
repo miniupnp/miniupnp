@@ -175,19 +175,22 @@ run_tests() {
 	plans=$(python3 "$SCRIPT_DIR/run_pcp_wire_cases.py" --list-machines --family "$test_family" --platform linux "$@") || return 1
 	group_status=0
 	resume=
-	while read -r machines plan <&3; do  # fd 3: a command in the loop, as ssh, may read stdin
-		[ -n "$machines" ] || continue
-		skip=
-		if ! wire_machines "$plan" || { [ -n "$second" ] && [ "$SECOND_CLIENT" = 0 ]; }; then
-			second=
-			skip=--skip-machines
-		fi
-		run_group "$test_family" --machines "$machines" ${skip:+"$skip"} ${resume:+"$resume"} "$@" || group_status=1
-		resume=--continue-results
-	done 3<<EOF
-$plans
-EOF
+	e2e_each_group "$plans" docker_group "$@"
 	return "$group_status"
+}
+
+# docker_group MACHINES PLAN RUNNER_OPTION ...: one machine group of run_tests; the groups after the first
+# add to its results. A failed run sets group_status.
+docker_group() {
+	machines=$1 plan=$2; shift 2
+	skip=
+	if ! wire_machines "$plan" || { [ -n "$second" ] && [ "$SECOND_CLIENT" = 0 ]; }; then
+		second=
+		skip=--skip-machines
+	fi
+	set -- --machines "$machines" ${skip:+"$skip"} ${resume:+"$resume"} "$@"
+	resume=--continue-results
+	run_group "$test_family" "$@" || group_status=1
 }
 
 run_group() {
