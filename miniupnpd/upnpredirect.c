@@ -46,6 +46,9 @@
 #endif
 
 #ifdef ENABLE_LEASEFILE
+
+#define LEASEFILE_LINE_MAXLEN 320
+
 static int
 lease_file_add(const char * rhost,
                unsigned short eport,
@@ -56,6 +59,8 @@ lease_file_add(const char * rhost,
                unsigned int timestamp)
 {
 	FILE * fd;
+	int r;
+	int linelen = 0;
 
 	if (lease_file == NULL) return 0;
 
@@ -76,34 +81,48 @@ lease_file_add(const char * rhost,
 
 #ifdef SUPPORT_REMOTEHOST
 	/* PROTO:eport:rhost:iaddr:iport:timestamp:desc */
-	fprintf(fd, "%s:%hu:",
-	        proto_itoa(proto), eport);
+	r = fprintf(fd, "%s:%hu:",
+	            proto_itoa(proto), eport);
+	if(r < 0) goto write_error;
+	linelen += r;
 	if(rhost != NULL) {
 		while(*rhost) {
-			if(*rhost >= ' ' && *rhost != ':')
-				fputc(*rhost, fd);
+			if(*rhost >= ' ' && *rhost != ':') {
+				if(fputc(*rhost, fd) == EOF) goto write_error;
+				linelen++;
+			}
 			rhost++;
 		}
 	}
-	fprintf(fd, ":%s:%hu:%u:",
-	        iaddr, iport,
-	        timestamp);
+	r = fprintf(fd, ":%s:%hu:%u:",
+	            iaddr, iport,
+	            timestamp);
+	if(r < 0) goto write_error;
+	linelen += r;
 #else
 	/* PROTO:eport:iaddr:iport:timestamp:desc */
-	fprintf(fd, "%s:%hu:%s:%hu:%u:",
-	        proto_itoa(proto), eport, iaddr, iport,
-	        timestamp);
+	r = fprintf(fd, "%s:%hu:%s:%hu:%u:",
+	            proto_itoa(proto), eport, iaddr, iport,
+	            timestamp);
+	if(r < 0) goto write_error;
+	linelen += r;
 #endif /* SUPPORT_REMOTEHOST */
-	while(*desc) {
+	while(*desc && linelen < (LEASEFILE_LINE_MAXLEN - 1)) {
 		/* skip non-printable characters, including CR and LF */
-		if (*desc >= ' ')
-			fputc(*desc, fd);
+		if (*desc >= ' ') {
+			if(fputc(*desc, fd) == EOF) goto write_error;
+			linelen++;
+		}
 		desc++;
 	}
-	fputc('\n', fd);
+	if(fputc('\n', fd) == EOF) goto write_error;
 	fclose(fd);
-
 	return 0;
+
+write_error:
+	syslog(LOG_ERR, "failed to write to %s. %d characters written", lease_file, linelen);
+	fclose(fd);
+	return -1;
 }
 
 static int
@@ -111,7 +130,7 @@ lease_file_remove(unsigned short eport, int proto)
 {
 	FILE* fd, *fdt;
 	int tmp;
-	char buf[512];
+	char buf[LEASEFILE_LINE_MAXLEN + 2];	/* +2 for \n and \0 */
 	char str[32];
 	char tmpfilename[128];
 	int str_size, buf_size;
@@ -184,7 +203,7 @@ int reload_from_lease_file(void)
 #ifndef LEASEFILE_USE_REMAINING_TIME
 	time_t current_unix_time;
 #endif
-	char line[320];
+	char line[LEASEFILE_LINE_MAXLEN + 2];	/* +2 for \n and \0 */
 	int r;
 
 	if(!lease_file) return -1;

@@ -1,5 +1,8 @@
 $Id: Changelog.txt,v 1.535 2025/04/26 13:07:53 nanard Exp $
 
+2026/12/21:
+  limit the length of each line of the leasefile
+
 2026/12/18:
   use arc4random_uniform() if available
   BSD: do not open a second IPv4 HTTPS socket when ipv6_disable=yes
