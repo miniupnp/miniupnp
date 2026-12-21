@@ -195,6 +195,7 @@ run_tests() {
 print(f"{n.network_address + 200}/{n.prefixlen}")' "$LAN_SUBNET4")
 		set -- --second-client "${second%/*}" "$@"
 	fi
+	set -- /pcp-tests/pcp_wire/run_pcp_wire_cases.py "$@"
 	if [ "$WAN_PEER" = 1 ] || [ "$SECOND_CLIENT" = 1 ]; then
 		set -- --cap-add NET_ADMIN --env "PCP_TEST_SECOND_CLIENT_CIDR=$second" \
 			--entrypoint sh "$IMAGE" /pcp-tests/common/docker/client-entrypoint.sh "$@"
@@ -203,7 +204,7 @@ print(f"{n.network_address + 200}/{n.prefixlen}")' "$LAN_SUBNET4")
 				--env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" "$@"
 		fi
 	else
-		set -- --entrypoint python3 "$IMAGE" /pcp-tests/pcp_wire/run_pcp_wire_cases.py "$@"
+		set -- --entrypoint python3 "$IMAGE" "$@"
 	fi
 	set -- --volume "$TESTS_MOUNT" \
 		--volume "$SCRIPT_DIR:/pcp-tests/pcp_wire:rw" \

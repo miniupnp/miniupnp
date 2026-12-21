@@ -12,4 +12,4 @@ if [ -n "${PCP_TEST_SECOND_CLIENT_CIDR:-}" ]; then
 	*) ip address add "$PCP_TEST_SECOND_CLIENT_CIDR" dev eth0 ;;
 	esac
 fi
-exec python3 /pcp-tests/pcp_wire/run_pcp_wire_cases.py "$@"
+exec python3 "$@"
