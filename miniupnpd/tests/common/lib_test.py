@@ -832,7 +832,7 @@ class LeaseSource:
 
     @classmethod
     def from_args(cls, args):
-        return cls(args.state_file, args.state_command, args.snapshot_dir)
+        return cls(args.state_file, args.state_command, args.snapshot_dir, getattr(args, "router_call_dir", None))
 
     @property
     def file(self):
@@ -1587,8 +1587,8 @@ def skip_reason(case, args, outcomes):
         return "requires wan-renumber fixture (--fixture that supports wan-renumber)"
     if "lease-file" in requires and not (getattr(args, "state_file", None) or getattr(args, "state_command", None)):
         return "requires the daemon's lease files (--state-file or --state-command)"
-    if "lease-restart" in requires and not getattr(args, "phase", None):
-        return "requires lease-restart driver (--phase)"
+    if "lease-restart" in requires and not (getattr(args, "phase", None) or getattr(args, "router_call_dir", None)):
+        return "requires lease-restart driver (--phase or --router-call-dir)"
     if "daemon-restart" in requires and not getattr(args, "fixture", None):
         return "requires daemon-restart fixture (--fixture)"
     blocked = []
@@ -2205,12 +2205,22 @@ def run_case(sock, address, case, mutating=False, peer_url=None, args=None):
             run_protocol_sequence(sock, address, case, peer_url, lease, clients)
         return
     if request_spec["kind"] == "lease_restart":
-        # the driver restarts the daemon between the two phases
-        phase = args.phase
-        run_protocol_sequence(sock, address, {
-            "name": case["name"],
-            "request": {"steps": request_spec["phases"][phase],
-                        "cleanup": request_spec.get("cleanup", []) if phase == "verify" else []}}, peer_url, lease)
+        def run_phase(phase):
+            run_protocol_sequence(sock, address, {
+                "name": case["name"],
+                "request": {"steps": request_spec["phases"][phase]}}, peer_url, lease)
+
+        if args.phase == "create":
+            run_phase("create")
+            return
+        try:
+            if not args.phase:
+                run_phase("create")
+                restart_with_rules(args.router_call_dir, lease_ports(case))
+            run_phase("verify")
+        finally:
+            run_cleanup(request_spec.get("cleanup", []), lambda step: run_protocol_step(
+                sock, address, step, {"case_name": case["name"]}, peer_url, lease))
         return
     if expect["kind"] == "lifecycle":
         if not mutating:
@@ -2750,6 +2760,15 @@ def router_call(directory, command, timeout=ROUTER_CALL_TIMEOUT):
             return text
         time.sleep(0.05)
     raise AssertionError(f"the driver did not answer {command!r}")
+
+
+def restart_with_rules(directory, ports):
+    command = "rules:" + "|".join(map(str, ports))
+    before = router_call(directory, command)
+    run_restart({"router_call_dir": directory})
+    after = router_call(directory, command)
+    if not before.strip() or before != after:
+        raise AssertionError(f"empty or changed firewall rules: before={before!r}, after={after!r}")
 
 
 def lose_firewall_rules(directory):
@@ -3724,7 +3743,7 @@ def run_ssdp_step(step, variables):
 def run_restart(variables, timeout=120):
     """Have the driver restart the daemon (its router_call command restart answers "restarted")."""
     answer = router_call(variables.get("router_call_dir"), "restart", timeout)
-    if "restarted" not in answer:
+    if answer.splitlines()[-1:] != ["restarted"]:
         raise AssertionError(f"the driver did not restart the daemon: {answer}")
 
 

@@ -75,6 +75,7 @@ def build_parser():
                         help="a lease file of the daemon (lease_file, and again for lease_file6), shared with this "
                              "runner; the lifecycle steps "
                              "with a 'state' check then verify the mapping is added to it and removed again")
+    parser.add_argument("--router-call-dir", help="directory for requests to the router driver")
     parser.add_argument("--phase", choices=("create", "verify"),
                         help="run one phase of the cases that require lease-restart: the driver restarts the daemon "
                              "between create and verify")

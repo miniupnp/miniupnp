@@ -1114,6 +1114,43 @@ class RouterCallTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "router-call-dir"):
             lib_test.router_call(None, "restart")
 
+    def test_lease_restart(self):
+        args = SimpleNamespace(router_call_dir=self.directory, phase=None, state_file=None,
+                               state_command=None, snapshot_dir=None)
+        create = {"lines": [{"internal_port": 42}, {"internal_port": 21}]}
+        case = {"name": "lease", "expect": {"kind": "lease_restart"},
+                "request": {"kind": "lease_restart", "phases": {"create": [create], "verify": [{"kind": "verify"}]},
+                            "cleanup": ["delete"]}}
+
+        def serve():
+            for answer in answers:
+                while not (request := next(Path(self.directory).glob("*.req"), None)):
+                    if stop.wait(0.01):
+                        return
+                events.append(request.read_text())
+                request.unlink()
+                request.with_suffix(".part").write_text(answer)
+                request.with_suffix(".part").rename(request.with_suffix(".resp"))
+
+        for answers, error in ((["a", "restarted", "a"], None),
+                               (["", "restarted", ""], "before='', after=''"),
+                               (["a", "restarted", "b"], "before='a', after='b'"),
+                               (["a", "not restarted"], "did not restart")):
+            events = []
+            stop = threading.Event()
+            server = threading.Thread(target=serve)
+            server.start()
+            try:
+                with self.subTest(answers=answers), patch.object(
+                        lib_test, "run_protocol_step", lambda sock, address, step, *rest: events.append(step)):
+                    with self.assertRaisesRegex(AssertionError, error) if error else contextlib.nullcontext():
+                        lib_test.run_case(None, None, case, args=args)
+                    expected = [create, "rules:21|42", "restart", "rules:21|42"][:1 + len(answers)]
+                    self.assertEqual(events, expected + ([] if error else [{"kind": "verify"}]) + ["delete"])
+            finally:
+                stop.set()
+                server.join()
+
     def test_an_unanswered_call_ends(self):
         with self.assertRaisesRegex(AssertionError, "did not answer 'restart'"):
             lib_test.router_call(self.directory, "restart", timeout=0.1)
@@ -1872,7 +1909,8 @@ class CorpusTests(unittest.TestCase):
                          "requires pcp-peer, unsupported on this platform")
         self.assertIn("wan-renumber", skip_reason(corpus_case("a", requires=["wan-renumber"]), selection_args(), outcomes))
         lease = corpus_case("a", requires=["lease-restart"])
-        self.assertEqual(skip_reason(lease, selection_args(), outcomes), "requires lease-restart driver (--phase)")
+        self.assertIn("--router-call-dir", skip_reason(lease, selection_args(), outcomes))
+        self.assertIsNone(skip_reason(lease, selection_args(router_call_dir="calls"), outcomes))
         self.assertIsNone(skip_reason(lease, selection_args(phase="create"), outcomes))
         restart = corpus_case("a", requires=["daemon-restart"])
         self.assertEqual(skip_reason(restart, selection_args(), outcomes), "requires daemon-restart fixture (--fixture)")
