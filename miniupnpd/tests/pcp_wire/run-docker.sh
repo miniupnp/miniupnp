@@ -17,6 +17,7 @@ CONTAINER=${PCP_TEST_CONTAINER:-miniupnpd-pcp-test-$$}
 NETWORK=${PCP_TEST_NETWORK:-miniupnpd-pcp-net-$$}
 WAN_NETWORK=$NETWORK-wan
 PEER_CONTAINER=$CONTAINER-peer
+RUNNER_CONTAINER=$CONTAINER-runner
 WAN_PEER=${PCP_TEST_WAN_PEER:-0}
 KEEP_CONTAINER=${PCP_TEST_KEEP_CONTAINER:-0}
 SECOND_CLIENT=${PCP_TEST_SECOND_CLIENT:-1}
@@ -40,6 +41,7 @@ TESTS_MOUNT=$SCRIPT_DIR/..:/pcp-tests:ro
 cleanup() {
 	status=$?
 	trap - EXIT HUP INT TERM
+	"$DOCKER_BIN" rm -f "$RUNNER_CONTAINER" >/dev/null 2>&1 || true
 	if [ "$KEEP_CONTAINER" = 1 ]; then
 		echo "Keeping Docker container $CONTAINER" >&2
 	else
@@ -214,7 +216,7 @@ print(f"{n.network_address + 200}/{n.prefixlen}")' "$LAN_SUBNET4")
 			--env "PCP_TEST_CAPTURE_TIMESTAMP=$CAPTURE_TIMESTAMP" \
 			--volume "$CAPTURE_DIR:/pcp-wire-captures:rw" "$@"
 	fi
-	"$DOCKER_BIN" run --rm --network "$NETWORK" "$@"
+	"$DOCKER_BIN" run --rm --name "$RUNNER_CONTAINER" --network "$NETWORK" "$@"
 }
 
 test_status=0
