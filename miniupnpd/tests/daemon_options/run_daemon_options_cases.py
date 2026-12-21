@@ -35,6 +35,7 @@ from lib_test import (  # noqa: E402
     add_target_arguments,
     build_map_packet,
     check_case_names,
+    machine_groups,
     cleanup_request,
     client_address,
     exchange,
@@ -491,11 +492,7 @@ def read_corpus():
 
 
 def machine_runs(cases):
-    groups = {}
-    for case in cases:
-        groups.setdefault(case["machines"], []).append(case)
-    for name, group in groups.items():
-        plan = ",".join(group[0]["machine_plan"])
+    for name, plan, group in machine_groups(cases):
         for config, side, family in config_runs(group):
             yield name, plan, config, side, family
 

@@ -3,6 +3,11 @@
 version: 1
 description: End-to-end checks for PCP mappings installed by miniupnpd. A passing case requires observing
   the expected packet delivery behavior through the daemon's forwarding path.
+machines:
+  default:
+    caller: { interfaces: { lan: { addresses: [LAN.2] } } }
+    router: { interfaces: { lan: { addresses: [LAN.1] }, wan: { addresses: [WAN.1] } } }
+    endpoint: { interfaces: { wan: { addresses: [WAN.2, WAN.130, WAN.200] } } }
 sections:
   - name: MAP
     description: PCP MAP mapping lifecycle and protocol scenarios.

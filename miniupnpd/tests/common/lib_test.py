@@ -1346,7 +1346,7 @@ EXPECT_KINDS = {"response", "silence", "lifecycle", "auth_sequence", "unsolicite
 
 
 REQUIRES = {"wan-peer", "daemon-restart", "pcp-peer", "wan-renumber", "lease-restart", "lease-file",
-            "second-client", "scale"}
+            "scale"}
 
 
 def load_corpus(data):
@@ -1419,11 +1419,20 @@ def machine_plans(machines):
                    for link in links for address in resolve(name)[role, link]] for name in machines}
 
 
-def read_checked_corpus(path, check):
-    """(sections, cases, profiles, earlier cases) of a corpus; check(cases, profiles) is validate_cases or
-    a suite's own, and returns the cases by protocol/name."""
-    corpus, profiles = load_corpus(load_yaml(path))
-    sections, cases = read_cases(corpus)
+def second_caller(case):
+    return sum(word.startswith("caller:lan:") for word in case.get("machine_plan", [])) > 1
+
+
+def machine_groups(cases):
+    groups = {}
+    for case in cases:
+        groups.setdefault(case["machines"], []).append(case)
+    for name, group in groups.items():
+        plan = ",".join(group[0]["machine_plan"])
+        yield name, plan, group
+
+
+def resolve_machines(corpus, cases):
     if "machines" in corpus or any("machines" in case for case in cases):
         plans = machine_plans(corpus.get("machines"))
         for case in cases:
@@ -1431,6 +1440,38 @@ def read_checked_corpus(path, check):
             if not isinstance(name, str) or name not in plans:
                 raise CorpusError(f"{case.get('name')}: unknown machines: {name}")
             case["machine_plan"] = plans[name]
+    for case in cases:
+        request = case.get("request")
+        steps = (request.get("steps", []) if isinstance(request, dict) else []) + case.get("cleanup", [])
+        if any(isinstance(step, dict) and "from" in step for step in steps) and not second_caller(case):
+            raise CorpusError(f"{case.get('name')}: a step sends from another caller, which its machines do not have")
+
+
+def add_machine_arguments(parser):
+    parser.add_argument("--list-machines", action="store_true")
+    parser.add_argument("--machines")
+    parser.add_argument("--skip-machines", action="store_true")
+
+
+def machine_selection(args, cases):
+    groups = list(machine_groups(cases))
+    if args.list_machines:
+        for name, plan, group in groups:
+            print(name, plan)
+        return []
+    return [case for name, plan, group in groups if not args.machines or name == args.machines for case in group]
+
+
+def skip_machines(cases):
+    return run_cases(cases, None, skip=lambda case, outcomes: f"unsupported machines: {case['machines']}")
+
+
+def read_checked_corpus(path, check):
+    """(sections, cases, profiles, earlier cases) of a corpus; check(cases, profiles) is validate_cases or
+    a suite's own, and returns the cases by protocol/name."""
+    corpus, profiles = load_corpus(load_yaml(path))
+    sections, cases = read_cases(corpus)
+    resolve_machines(corpus, cases)
     return sections, cases, profiles, check(cases, profiles)
 
 
@@ -1581,7 +1622,7 @@ def skip_reason(case, args, outcomes):
         return f"requires {unsupported[0]}, unsupported on this platform"
     if "scale" in requires and not getattr(args, "scale", False):
         return "requires --scale (a long run, not part of the default runs)"
-    if "second-client" in requires and not getattr(args, "second_client", None):
+    if second_caller(case) and not getattr(args, "second_client", None):
         return "requires second-client address (--second-client)"
     if "wan-renumber" in requires and not fixture_supports(args, "wan-renumber"):
         return "requires wan-renumber fixture (--fixture that supports wan-renumber)"
@@ -2198,7 +2239,7 @@ def run_case(sock, address, case, mutating=False, peer_url=None, args=None):
         run_auth_sequence(sock, address, case)
         return
     if request_spec["kind"] == "protocol_sequence":
-        if "second-client" not in case.get("requires", []):
+        if not second_caller(case):
             run_protocol_sequence(sock, address, case, peer_url, lease)
             return
         with client_sockets(args) as clients:
@@ -2308,6 +2349,7 @@ def run_driver_suite(parser, load, write_report, self_test, select, validate, ru
     starts per family runs nothing for a --case of the other family, or for an opt_in build without a case
     in that family. runs(corpus): the runs --list-runs
     prints (upnp_runs), one per line, its fields separated by tabs."""
+    add_machine_arguments(parser)
     args = parser.parse_args()
     corpus = load(args)
     if runs and args.list_runs:
@@ -2321,16 +2363,24 @@ def run_driver_suite(parser, load, write_report, self_test, select, validate, ru
         write_report(corpus, args.write_status, args)
         return 0
     try:
-        cases = select(corpus, args)
+        if args.list_machines:
+            machine_selection(args, flatten_cases(corpus))
+            return 0
+        cases = machine_selection(args, select(corpus, args))
         if args.list_cases:
             print_case_rows(cases, flag(corpus) if flag else None)
             return 0
         validate(corpus)
         # an opt_in build may have no case in a family or restart phase the driver runs on its own
         opt_in = ((corpus.get("builds") or {}).get(getattr(args, "build", None)) or {}).get("opt_in")
-        if not cases and not (empty_case_ok and (args.case or opt_in)):
+        if not cases and not args.machines and not (empty_case_ok and (args.case or opt_in)):
             raise CorpusError("no matching cases")
-        outcomes = run(corpus, args, cases)
+        if args.skip_machines:
+            outcomes = skip_machines(cases)
+            if args.results:
+                write_results_tsv(args.results, args.family, cases, outcomes)
+        else:
+            outcomes = run(corpus, args, cases)
     except CorpusError as error:
         parser.error(str(error))
     return print_summary(outcomes)
@@ -2365,6 +2415,7 @@ def flatten_cases(corpus):
             case_copy = copy.deepcopy(case)
             case_copy["section"] = name
             cases.append(case_copy)
+    resolve_machines(corpus, cases)
     return cases
 
 

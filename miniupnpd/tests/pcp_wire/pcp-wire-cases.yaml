@@ -216,6 +216,14 @@ defs:
       request:
         pcp: MAP
 # Sections document protocol scope; each case declares its request and expected behavior.
+machines:
+  default:
+    caller: { interfaces: { lan: { addresses: [LAN.2] } } }
+    router: { interfaces: { lan: { addresses: [LAN.1] }, wan: { addresses: [WAN.1] } } }
+    endpoint: { interfaces: { wan: { addresses: [WAN.2] } } }
+  two-clients:
+    extends: default
+    caller: { interfaces: { lan: { addresses: [LAN.2, LAN.3] } } }
 sections:
 - title: 'RFC 6887 PCP: Base protocol and malformed packets'
   description: Header handling, core opcodes, error responses, address-family behavior, and malformed datagrams.
@@ -14194,7 +14202,7 @@ sections:
   - name: pcp-two-clients-same-suggested-port
     protocol: pcp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14228,7 +14236,7 @@ sections:
   - name: pcp-two-clients-delete-is-isolated
     protocol: pcp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14264,7 +14272,7 @@ sections:
   - name: natpmp-two-clients-same-public-port
     protocol: natpmp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14294,7 +14302,7 @@ sections:
   - name: natpmp-two-clients-delete-all-isolated
     protocol: natpmp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14331,7 +14339,7 @@ sections:
   - name: natpmp-two-clients-companion-port-reserved
     protocol: natpmp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14391,7 +14399,7 @@ sections:
   - name: pcp-two-clients-companion-port-reserved
     protocol: pcp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14461,7 +14469,7 @@ sections:
   - name: natpmp-holder-blocks-pcp-other-client
     protocol: pcp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence

@@ -938,7 +938,7 @@ class DriverSuiteTests(unittest.TestCase):
         hooks = dict(load=lambda args: {"path": args.cases},
                      write_report=lambda _corpus, path, _args: calls.append(f"report {path}"),
                      self_test=lambda _corpus: calls.append("self-test"),
-                     select=lambda _corpus, _args: [{"section": "S", "name": "a"}],
+                     select=lambda _corpus, _args: [{"section": "S", "name": "a", "machines": "default", "machine_plan": []}],
                      validate=lambda _corpus: calls.append("validate"), run=run)
         hooks.update(overrides)
         with patch.object(sys, "argv", ["runner"] + argv), contextlib.redirect_stdout(io.StringIO()) as output, \
@@ -1664,7 +1664,7 @@ class SecondClientTests(unittest.TestCase):
         self.assertIsNone(skip_reason(case, selection_args(scale=True), {}))
 
     def test_skip_without_a_second_client(self):
-        case = corpus_case("a", requires=["second-client"])
+        case = corpus_case("a", machine_plan=["caller:lan:LAN.2", "caller:lan:LAN.3"])
         self.assertIn("--second-client", skip_reason(case, selection_args(), {}))
         self.assertIsNone(skip_reason(case, selection_args(second_client="192.0.2.200"), {}))
 

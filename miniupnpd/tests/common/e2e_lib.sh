@@ -419,6 +419,16 @@ e2e_collect_runner() {
   "$DOCKER" rm "$container" >/dev/null
 }
 
+# The wire fixtures support one extra caller. Traffic fixtures have three WAN peers.
+wire_machines() {
+  second=
+  case "$1" in
+    caller:lan:LAN.2,router:lan:LAN.1,router:wan:WAN.1,endpoint:wan:WAN.2) ;;
+    caller:lan:LAN.2,caller:lan:LAN.3,router:lan:LAN.1,router:wan:WAN.1,endpoint:wan:WAN.2) second=3 ;;
+    *) return 1 ;;
+  esac
+}
+
 # e2e_start_family FAMILY PART [RUNNER OPTION ...]: start the runner of FAMILY in the LAN container
 # RUNNER-FAMILY. It takes the selected cases of FAMILY, as the client .2 (::2); the container's address of
 # the other family is .4 (::4), so the runners of both families can run at once. Its log goes to
@@ -433,8 +443,11 @@ e2e_start_family() {
   if [ -n "${E2E_ROUTE:-}" ]; then
     if [ "$family" = ipv4 ]; then route=$WAN4.0/24
     else route=${WAN6}/64 extra=${E2E_CLIENT6:+$E2E_CLIENT6/64}; fi
-  elif [ "$family" = ipv4 ]; then extra=$LAN4.3/24
-  else extra=${LAN6}3/64; fi
+  elif [ -n "$second" ]; then
+    if [ "$family" = ipv4 ]; then extra=$LAN4.$second/24
+    else extra=$LAN6$second/64; fi
+    set -- "$@" --second-client "${extra%/*}"
+  fi
   mkdir -p "$RUN_DIR/calls"
   chmod 777 "$RUN_DIR" "$RUN_DIR/calls"   # the runner may be another user
   for selected in $SELECTED_CASES; do set -- "$@" --case "$selected"; done
@@ -470,20 +483,23 @@ e2e_end_family() {
 # driver's e2e_case_start and e2e_case_end take its steps around each case (router_call).
 e2e_run_family() {
   family=$1; shift
-  E2E_ROUTE=1 e2e_start_family "$family" "" ${E2E_UPNP:+--enable-upnp} \
-    --external-address "$external" \
-    --agent "allowed-peer=$allow_url" --agent "denied-peer=$deny_url" --agent "third-peer=$third_url" \
-    --peer-address "allowed-peer=$allow_ip" --peer-address "denied-peer=$deny_ip" \
-    --peer-address "third-peer=$third_ip" --peer-address "client=$lanip" \
-    --peer-address "router-wan=$external" --peer-address "unowned-wan=$unowned_ip" "$@"
-  e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-$family"
-  e2e_end_family "$family" ""
-}
-
-# e2e_wire_options FAMILY: the options of the upnp_wire runner: a second client address .3 (::3), and the LAN prefixes.
-e2e_wire_options() {
-  if [ "$1" = ipv4 ]; then second=$LAN4.3; else second=${LAN6}3; fi
-  echo "--second-client $second --interface eth0 --lan4 $LAN4 --lan6 $LAN6"
+  # shellcheck disable=SC2086
+  plans=$(python3 "$DIR/$E2E_RUNNER" --list-machines --family "$family" ${E2E_RUNNER_ARGS:-} ${E2E_UPNP:+--enable-upnp})
+  while read -r machines plan <&3; do  # fd 3: a command in the loop, as ssh, may read stdin
+    [ -n "$machines" ] || continue
+    skip=
+    [ "$plan" = caller:lan:LAN.2,router:lan:LAN.1,router:wan:WAN.1,endpoint:wan:WAN.2,endpoint:wan:WAN.130,endpoint:wan:WAN.200 ] || skip=--skip-machines
+    E2E_ROUTE=1 e2e_start_family "$family" "-$machines" --machines "$machines" ${skip:+"$skip"} ${E2E_UPNP:+--enable-upnp} \
+      --external-address "$external" \
+      --agent "allowed-peer=$allow_url" --agent "denied-peer=$deny_url" --agent "third-peer=$third_url" \
+      --peer-address "allowed-peer=$allow_ip" --peer-address "denied-peer=$deny_ip" \
+      --peer-address "third-peer=$third_ip" --peer-address "client=$lanip" \
+      --peer-address "router-wan=$external" --peer-address "unowned-wan=$unowned_ip" "$@"
+    e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-$family"
+    e2e_end_family "$family" "-$machines"
+  done 3<<EOF
+$plans
+EOF
 }
 
 # e2e_run_families [RUNNER OPTION ...]: the selected cases of both families, with their router calls
@@ -491,19 +507,29 @@ e2e_wire_options() {
 # runs at that moment, so these run first, one family after the other (--restart-cases only); then the
 # other cases of both families at once (--restart-cases skip).
 e2e_run_families() {
+  # shellcheck disable=SC2086
+  plans=$(python3 "$DIR/$E2E_RUNNER" --list-machines ${E2E_RUNNER_ARGS:-})
+  while read -r machines plan <&3; do  # fd 3: a command in the loop, as ssh, may read stdin
+    [ -n "$machines" ] || continue
+    skip=
+    wire_machines "$plan" || skip=--skip-machines
+    e2e_wire_group --machines "$machines" ${skip:+"$skip"} --interface eth0 --lan4 "$LAN4" --lan6 "$LAN6" "$@"
+  done 3<<EOF
+$plans
+EOF
+}
+
+e2e_wire_group() {
   for family in ipv4 ipv6; do
-    # shellcheck disable=SC2046 # e2e_wire_options is a list of options
-    e2e_start_family "$family" -restart --restart-cases only $(e2e_wire_options "$family") "$@"
+    e2e_start_family "$family" "-$machines-restart" --restart-cases only "$@"
     e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-$family"
-    e2e_end_family "$family" -restart
+    e2e_end_family "$family" "-$machines-restart"
   done
-  # shellcheck disable=SC2046 # e2e_wire_options is a list of options
-  e2e_start_family ipv4 "" --restart-cases skip $(e2e_wire_options ipv4) "$@"
-  # shellcheck disable=SC2046
-  e2e_start_family ipv6 "" --restart-cases skip $(e2e_wire_options ipv6) "$@"
+  e2e_start_family ipv4 "-$machines" --restart-cases skip "$@"
+  e2e_start_family ipv6 "-$machines" --restart-cases skip "$@"
   e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-ipv4" "$RUNNER-ipv6"
-  e2e_end_family ipv4 ""
-  e2e_end_family ipv6 ""
+  e2e_end_family ipv4 "-$machines"
+  e2e_end_family ipv6 "-$machines"
 }
 
 # e2e_check_selection RESULTS: a run that ran no case, or not a selected one, failed.

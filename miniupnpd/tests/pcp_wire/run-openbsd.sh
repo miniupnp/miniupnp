@@ -70,10 +70,12 @@ runner() {
 		--status-file "$RESULTS_DIR/status.md" --status-data-file "$DATA_DIR/status-data.json" \
 		$CASES "$@"
 }
+# shellcheck source=/dev/null
+. "$SCRIPT_DIR/vm-machines.sh"
 status=0
 {
-	runner --host "$LAN4.1" --family ipv4 --protocol both --mutating || status=1
-	runner --host "${LAN6}1" --family ipv6 --protocol pcp --mutating --allow-empty-selection || status=1
+	vm_runs --host "$LAN4.1" --family ipv4 --protocol both --mutating || status=1
+	vm_runs --host "${LAN6}1" --family ipv6 --protocol pcp --mutating --allow-empty-selection || status=1
 	echo "exit status $status"
 } 2>&1 | tee "$OUT_DIR/run.log"
 $VM_SSH "doas cat /tmp/pcp-e2e/miniupnpd.log" >"$OUT_DIR/miniupnpd.log" 2>&1 || true

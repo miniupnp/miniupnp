@@ -1,6 +1,6 @@
 import unittest
 
-from lib_test import CorpusError, machine_plans
+from lib_test import CorpusError, machine_groups, machine_plans, resolve_machines
 
 
 class MachineTest(unittest.TestCase):
@@ -10,6 +10,22 @@ class MachineTest(unittest.TestCase):
             "router": {"interfaces": {"wan": {"addresses": ["WAN.1"]}, "lan": {"addresses": ["LAN.1"]}}},
             "endpoint": {"interfaces": {"wan": {"addresses": ["WAN.2"]}}},
         }
+
+    def test_groups_keep_case_order(self):
+        cases = [{}, {"machines": "other"}, {}]
+        resolve_machines({"machines": {"default": self.default, "other": {"extends": "default"}}}, cases)
+        groups = list(machine_groups(cases))
+        self.assertEqual([name for name, plan, group in groups], ["default", "other"])
+        self.assertEqual(groups[0][2], [cases[0], cases[2]])
+        self.assertEqual(groups[1][1], ",".join(cases[1]["machine_plan"]))
+
+    def test_a_step_from_another_caller_needs_two_callers(self):
+        two = {"extends": "default", "caller": {"interfaces": {"lan": {"addresses": ["LAN.2", "LAN.3"]}}}}
+        corpus = {"machines": {"default": self.default, "two": two}}
+        resolve_machines(corpus, [{"machines": "two", "request": {"steps": [{"from": "second-client"}]}}])
+        for case in ({"request": {"steps": [{"from": "second-client"}]}}, {"cleanup": [{"from": "second-client"}]}):
+            with self.subTest(case=case), self.assertRaisesRegex(CorpusError, "another caller"):
+                resolve_machines(corpus, [case])
 
     def test_replace_one_link(self):
         addresses = ["LAN.253", "LAN.1"]

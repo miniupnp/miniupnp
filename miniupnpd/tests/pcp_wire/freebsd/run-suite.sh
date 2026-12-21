@@ -59,10 +59,14 @@ if [ "$ready" -ne 1 ]; then
 	exit 1
 fi
 
+# shellcheck source=/dev/null
+. "$HERE/../common/e2e_lib.sh"
+# shellcheck source=/dev/null
+. "$HERE/vm-machines.sh"
 status=0
-runner --host 192.168.1.1 --family ipv4 --mutating --platform freebsd --state-file "$LEASE_BASE" --state-file "$LEASE6" \
+vm_runs --host 192.168.1.1 --family ipv4 --mutating --platform freebsd --state-file "$LEASE_BASE" --state-file "$LEASE6" \
 	--status-file "$RESULTS/status.md" --status-data-file "$RESULTS/status-data.json" || status=1
-runner --host fd42:1::1 --family ipv6 --protocol pcp --allow-empty-selection --platform freebsd \
+vm_runs --host fd42:1::1 --family ipv6 --protocol pcp --allow-empty-selection --platform freebsd \
 	--state-file "$LEASE_BASE" --state-file "$LEASE6" \
 	--status-file "$RESULTS/status.md" --status-data-file "$RESULTS/status-data.json" || status=1
 exit "$status"

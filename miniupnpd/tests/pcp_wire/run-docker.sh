@@ -92,12 +92,11 @@ if [ "$WAN_PEER" = 1 ]; then
 	# IPv6 is routed through the fixture firewall, not translated by Docker.
 	"$DOCKER_BIN" network create --driver bridge --ipv6 \
 		--opt com.docker.network.bridge.gateway_mode_ipv6=routed \
-		--subnet "$LAN4.0/24" --gateway "$LAN4.254" --subnet "$LAN6_PREFIX::/64" "$NETWORK" >/dev/null
+		--subnet "$LAN4.0/24" --gateway "$LAN4.254" --subnet "$LAN6_PREFIX::/64" --gateway "$LAN6_PREFIX::ffff" "$NETWORK" >/dev/null
 else
 	"$DOCKER_BIN" network create --driver bridge --ipv6 \
-		--subnet "$LAN4.0/24" --gateway "$LAN4.254" --subnet "$LAN6_PREFIX::/64" "$NETWORK" >/dev/null
+		--subnet "$LAN4.0/24" --gateway "$LAN4.254" --subnet "$LAN6_PREFIX::/64" --gateway "$LAN6_PREFIX::ffff" "$NETWORK" >/dev/null
 fi
-LAN_SUBNET4=$LAN4.0/24
 
 if [ "$WAN_PEER" = 1 ]; then
 	"$DOCKER_BIN" network create --driver bridge --ipv6 \
@@ -105,12 +104,12 @@ if [ "$WAN_PEER" = 1 ]; then
 		--subnet $WAN4.0/24 --gateway $WAN4.254 \
 		--subnet $WAN6_PREFIX::/64 --gateway $WAN6_PREFIX::ff "$WAN_NETWORK" >/dev/null
 	"$DOCKER_BIN" create --name "$CONTAINER" --network "$NETWORK" \
-		--network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" --cap-add NET_ADMIN --env PCP_TEST_REAL_WAN=1 \
+		--ip "$LAN4.1" --ip6 "${LAN6}1" --network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" --cap-add NET_ADMIN --env PCP_TEST_REAL_WAN=1 \
 		--volume "$STATE_DIR:/var/lib/miniupnpd" --volume "$DAEMON_MOUNT" \
 		--sysctl net.ipv4.ip_forward=1 --sysctl net.ipv6.conf.all.forwarding=1 "$IMAGE" >/dev/null
 	"$DOCKER_BIN" network connect --ip $WAN4.1 --ip6 $WAN6_PREFIX::1 "$WAN_NETWORK" "$CONTAINER"
 	"$DOCKER_BIN" start "$CONTAINER" >/dev/null
-	"$DOCKER_BIN" create --name "$PEER_CONTAINER" --network "$NETWORK" \
+	"$DOCKER_BIN" create --name "$PEER_CONTAINER" --network "$NETWORK" --ip "$LAN4.12" --ip6 "${LAN6}12" \
 		--cap-add NET_ADMIN --volume "$TESTS_MOUNT" --entrypoint python3 "$IMAGE" \
 		/pcp-tests/common/traffic_agent.py --host 0.0.0.0 \
 		--source4 $WAN4.2 --source6 $WAN6_PREFIX::2 \
@@ -137,7 +136,7 @@ else
 	"$DOCKER_BIN" run --detach \
 	--name "$CONTAINER" \
 	--network "$NETWORK" \
-	--network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" \
+	--ip "$LAN4.1" --ip6 "${LAN6}1" --network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" \
 	--cap-add NET_ADMIN --env MINIUPNPD_LOG_LEVEL \
 	--volume "$STATE_DIR:/var/lib/miniupnpd" --volume "$DAEMON_MOUNT" \
 	"$IMAGE"
@@ -171,17 +170,35 @@ fi
 run_tests() {
 	test_family=$1
 	shift
+	if [ "$test_family" = ipv6 ]; then set -- --protocol pcp --allow-empty-selection "$@"
+	else set -- --mutating "$@"; fi
+	plans=$(python3 "$SCRIPT_DIR/run_pcp_wire_cases.py" --list-machines --family "$test_family" --platform linux "$@") || return 1
+	group_status=0
+	resume=
+	while read -r machines plan <&3; do  # fd 3: a command in the loop, as ssh, may read stdin
+		[ -n "$machines" ] || continue
+		skip=
+		if ! wire_machines "$plan" || { [ -n "$second" ] && [ "$SECOND_CLIENT" = 0 ]; }; then
+			second=
+			skip=--skip-machines
+		fi
+		run_group "$test_family" --machines "$machines" ${skip:+"$skip"} ${resume:+"$resume"} "$@" || group_status=1
+		resume=--continue-results
+	done 3<<EOF
+$plans
+EOF
+	return "$group_status"
+}
+
+run_group() {
+	test_family=$1
+	shift
 	set -- --host pcp-router --port 5351 --family "$test_family" --platform linux \
 		--state-file /pcp-wire-daemon-state/miniupnpd.leases --state-file /pcp-wire-daemon-state/miniupnpd.leases6 \
 		--status-file /pcp-wire-results/status.md \
 		--status-data-file /pcp-wire-data/status-data.json "$@"
 	if [ -n "$CALL_DIR" ]; then
 		set -- --router-call-dir "/pcp-wire-data/${CALL_DIR##*/}" --snapshot-dir /pcp-wire-data "$@"
-	fi
-	if [ "$test_family" = ipv6 ]; then
-		set -- --protocol pcp --allow-empty-selection "$@"
-	else
-		set -- --mutating "$@"
 	fi
 	if [ "$WAN_PEER" = 1 ]; then
 		set -- --peer-url "http://$PEER4:18080" "$@"
@@ -192,11 +209,9 @@ run_tests() {
 	if [ "$CAPTURE" = 1 ]; then
 		set -- --capture-dir /pcp-wire-captures --capture-interface eth0 "$@"
 	fi
-	# the second LAN client: one more address of the client container (.200); its cases are IPv4
-	second=
-	if [ "$SECOND_CLIENT" = 1 ] && [ "$test_family" = ipv4 ]; then
-		second=$(python3 -c 'import ipaddress, sys; n = ipaddress.ip_network(sys.argv[1])
-print(f"{n.network_address + 200}/{n.prefixlen}")' "$LAN_SUBNET4")
+	if [ -n "$second" ]; then
+		if [ "$test_family" = ipv4 ]; then second=$LAN4.$second/24
+		else second=$LAN6$second/64; fi
 		set -- --second-client "${second%/*}" "$@"
 	fi
 	set -- /pcp-tests/pcp_wire/run_pcp_wire_cases.py "$@"
@@ -222,10 +237,10 @@ print(f"{n.network_address + 200}/{n.prefixlen}")' "$LAN_SUBNET4")
 			--volume "$CAPTURE_DIR:/pcp-wire-captures:rw" "$@"
 	fi
 	if [ -z "$CALL_DIR" ]; then
-		"$DOCKER_BIN" run --rm --name "$RUNNER_CONTAINER" --network "$NETWORK" "$@"
+		"$DOCKER_BIN" run --rm --name "$RUNNER_CONTAINER" --network "$NETWORK" --ip "$LAN4.2" --ip6 "${LAN6}2" "$@"
 		return
 	fi
-	"$DOCKER_BIN" run --rm --name "$RUNNER_CONTAINER" --network "$NETWORK" "$@" &
+	"$DOCKER_BIN" run --rm --name "$RUNNER_CONTAINER" --network "$NETWORK" --ip "$LAN4.2" --ip6 "${LAN6}2" "$@" &
 	runner_pid=$!
 	while kill -0 "$runner_pid" 2>/dev/null; do
 		e2e_serve_router_calls "$CALL_DIR" || sleep 0.05
@@ -288,7 +303,7 @@ run_profile() {
 	"$DOCKER_BIN" rm -f "$CONTAINER" >/dev/null 2>&1 || true
 	"$DOCKER_BIN" run --rm --volume "$STATE_DIR:/state" --entrypoint sh "$IMAGE" \
 		-c 'rm -rf /state/* /state/.[!.]*' >/dev/null 2>&1 || true
-	"$DOCKER_BIN" run --detach --name "$CONTAINER" --network "$NETWORK" --network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" \
+	"$DOCKER_BIN" run --detach --name "$CONTAINER" --network "$NETWORK" --ip "$LAN4.1" --ip6 "${LAN6}1" --network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" \
 		--cap-add NET_ADMIN --env "PCP_TEST_EXTRA_CONF=$extra_conf" --env MINIUPNPD_LOG_LEVEL \
 		--volume "$STATE_DIR:/var/lib/miniupnpd" --volume "$DAEMON_MOUNT" "$IMAGE" >/dev/null
 	wait_for_daemon || return 1

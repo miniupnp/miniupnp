@@ -25,6 +25,7 @@ from lib_test import (  # noqa: E402
     check_report_columns,
     fill_placeholders,
     flatten_cases,
+    second_caller,
     host_literal,
     load_yaml,
     print_build_runs,
@@ -92,7 +93,7 @@ def validate(corpus):
         for step in case["steps"] + case.get("cleanup", []):
             assert step.get("kind") in ("ssdp", "ssdp-listen", "http", "soap", "subscribe", "notify-wait",
                                         "restart", "upnp-lease", "wait"), f"{where}: unknown step kind {step.get('kind')}"
-        assert set(case.get("requires", [])) <= {"restart", "lease-file", "strict", "second-client",
+        assert set(case.get("requires", [])) <= {"restart", "lease-file", "strict",
                                                  "remote-host-name"}, f"{where}: unknown requires"
         assert case.get("strict_path", True) is True, f"{where}: strict_path is true or absent"
         assert not ("strict_path" in case and "strict" in case.get("requires", [])), (
@@ -156,7 +157,7 @@ def selected_cases(corpus, args):
 
 def missing_requirement(args):
     def reason(case, _outcomes):
-        if "second-client" in case.get("requires", []) and not args.second_client:
+        if second_caller(case) and not args.second_client:
             return "requires a second LAN address (--second-client)"
         if "strict" in case.get("requires", []) and not args.strict:
             return "requires a build with UPNP_STRICT (configure --strict)"

@@ -31,6 +31,11 @@ builds:
   igd2-desc-v1: {wanipc: "urn:schemas-upnp-org:service:WANIPConnection:1", configure: --igd2,
                  conf: force_igd_desc_v1=yes, like: igd1, opt_in: true, extra: true}
 
+machines:
+  default:
+    caller: { interfaces: { lan: { addresses: [LAN.2] } } }
+    router: { interfaces: { lan: { addresses: [LAN.1] }, wan: { addresses: [WAN.1] } } }
+    endpoint: { interfaces: { wan: { addresses: [WAN.2, WAN.130, WAN.200] } } }
 sections:
   - name: PortMapping
     description: IPv4 port mappings made with AddPortMapping / AddAnyPortMapping (WANIPC1 §2.4.16, WANIPC2
