@@ -17,6 +17,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "common"))
 
 from lib_test import (  # noqa: E402
+    ROUTER_CALL_TIMEOUT,
     LeaseSource,
     UPNP_HTTP_PORT,
     add_corpus_arguments,
@@ -221,7 +222,8 @@ def run_selected(corpus, args, cases):
         prefix = "/64" if ":" in args.second_client else "/24"
         subprocess.run(["ip", "address", "add", args.second_client + prefix, "dev", args.interface,
                         # deprecated: only a step that binds it uses it, not the default source of the runner
-                        *(["nodad", "preferred_lft", "0"] if ":" in args.second_client else [])], check=True)
+                        *(["nodad", "preferred_lft", "0"] if ":" in args.second_client else [])],
+                       check=True, timeout=ROUTER_CALL_TIMEOUT)
     outcomes = run_cases(cases, lambda case: run_case(case, variables, lease), skip=missing_requirement(args),
                          failures=(Exception,), timestamps=True)
     if args.results:

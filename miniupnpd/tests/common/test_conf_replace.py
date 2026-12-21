@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 
+AWK_TIMEOUT = 5  # Each input has only a few lines.
 AWK_COMMAND = os.environ.get("PCP_TEST_AWK", "awk")     # FreeBSD runs it with its own awk
 AWK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docker", "conf_replace.awk")
 DEFAULT = """ext_ifname=wan0
@@ -22,7 +23,7 @@ def kept(extra):
         default.write(DEFAULT)
         default.flush()
         output = subprocess.run([AWK_COMMAND, "-f", AWK, "-", default.name], input=extra + "\n", text=True,
-                                capture_output=True, check=True).stdout
+                                capture_output=True, check=True, timeout=AWK_TIMEOUT).stdout
     return output.splitlines()
 
 

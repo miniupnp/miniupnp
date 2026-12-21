@@ -602,6 +602,14 @@ class LeaseFileStepTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "--state-command failed"):
             failing.lines()
 
+    def test_state_command_timeout(self):
+        command = lib_test.LeaseSource(None, "sleep 60")
+        start = time.monotonic()
+        with patch.object(lib_test, "STEP_COMMAND_TIMEOUT", 0.1):
+            with self.assertRaisesRegex(AssertionError, r"sleep.*timed out after 0\.1 seconds"):
+                command.lines()
+        self.assertLess(time.monotonic() - start, 5)
+
     def test_router_call_replaces_the_file(self):
         calls = []
         answer = lambda directory, command: calls.append((directory, command)) or LEASE_MAP4 + "\n" + LEASE_MAP6 + "\n"
@@ -848,7 +856,7 @@ class FieldCheckTests(unittest.TestCase):
     def test_python_dash_o_is_refused(self):
         here = os.path.dirname(os.path.abspath(__file__))
         result = subprocess.run([sys.executable, "-O", "-c", "import lib_test"], cwd=here,
-                                capture_output=True, text=True, check=False)
+                                capture_output=True, text=True, check=False, timeout=lib_test.ROUTER_CALL_TIMEOUT)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("without python -O", result.stderr)
 
@@ -1115,7 +1123,7 @@ echo "$STATUS_FILE $E2E_STATUS_DATA_FILE"
         env = dict(os.environ, E2E_SCRIPT=self.script, LOGS=os.path.join(self.directory, "logs"), **env)
         env.pop("E2E_OUTPUT_DIR", None)
         return subprocess.run(["sh", "-c", script, "sh", report or self.report, self.directory, *args], env=env,
-                              capture_output=True, text=True, check=False)
+                              capture_output=True, text=True, check=False, timeout=lib_test.ROUTER_CALL_TIMEOUT)
 
     def test_an_unknown_option_prints_the_usage_of_the_script_called(self):
         result = self.run_lib("--bogus")
@@ -1180,7 +1188,7 @@ for _try in $(seq 1 100); do e2e_serve_router_calls "$1" && exit 0; sleep 0.05; 
 exit 1
 """
         server = subprocess.Popen(["sh", "-c", script, "sh", self.directory])
-        self.addCleanup(server.wait)
+        self.addCleanup(server.wait, timeout=lib_test.ROUTER_CALL_TIMEOUT)
         self.assertEqual(lib_test.router_call(self.directory, "restart", timeout=10), "did restart\n")
         self.assertEqual(os.listdir(self.directory), [])
 
@@ -1197,7 +1205,8 @@ exit 1
         script = f""". "{self.LIB}"; e2e_serve_router_calls "$1"; echo "served $?"; for f in "$1"/*.resp; do cat "$f"; done"""
         with open(os.path.join(self.directory, "1.req"), "w", encoding="utf-8") as request:
             request.write("nonsense")
-        output = subprocess.run(["sh", "-c", script, "sh", self.directory], capture_output=True, text=True, check=True).stdout
+        output = subprocess.run(["sh", "-c", script, "sh", self.directory], capture_output=True,
+                                text=True, check=True, timeout=lib_test.ROUTER_CALL_TIMEOUT).stdout
         self.assertEqual(output, "served 0\nunknown router command: nonsense\n")
 
 

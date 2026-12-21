@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.p
 
 import pcp_corpus_expander  # noqa: E402
 from lib_test import (  # noqa: E402
+    ROUTER_CALL_TIMEOUT,
     CaseRun,
     CorpusError,
     add_corpus_arguments,
@@ -98,7 +99,7 @@ def nat66_options(args, cases, nat66):
     if args.family != "ipv6" or not args.nat66_client or not any(nat66(case) for case in cases):
         return None
     subprocess.run(["ip", "-6", "address", "replace", args.nat66_client + "/64", "dev", args.interface, "nodad"],
-                   check=True)
+                   check=True, timeout=ROUTER_CALL_TIMEOUT)
     return argparse.Namespace(**dict(vars(args), client_address=args.nat66_client, router=args.nat66_router))
 
 

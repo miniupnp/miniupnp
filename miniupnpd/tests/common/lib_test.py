@@ -109,6 +109,7 @@ class LanEcho:
 
 
 TIMEOUT = 2.0
+ROUTER_CALL_TIMEOUT = 60
 
 
 def drop_waiting(sock):
@@ -718,10 +719,17 @@ class PacketCapture:
         ready, _, _ = select.select([process.stderr], [], [], cls.START_TIMEOUT)
         ready_line = process.stderr.readline() if ready else ""
         if "listening on" not in ready_line:
-            process.kill()
-            details = ready_line + process.communicate()[1]
+            details = ready_line + cls.kill_and_read(process)
             raise SystemExit(f"tcpdump failed to start for case {name}: {details.strip() or 'no output'}")
         return cls(process, pcap_path, log_path, stop_timeout, ready_line)
+
+    @classmethod
+    def kill_and_read(cls, process):
+        process.kill()
+        try:
+            return process.communicate(timeout=cls.START_TIMEOUT)[1]
+        except subprocess.TimeoutExpired as error:
+            raise SystemExit(str(error)) from error
 
     def stop(self):
         process = self.process
@@ -733,8 +741,7 @@ class PacketCapture:
             try:
                 _, details = process.communicate(timeout=3)
             except subprocess.TimeoutExpired:
-                process.kill()
-                _, details = process.communicate()
+                details = self.kill_and_read(process)
         with open(self.log_path, "w", encoding="utf-8") as log_file:
             log_file.write(self.ready_line + details)
         print(f"PCAP {self.pcap_path}")
@@ -798,6 +805,17 @@ def stop_packet_capture(capture):
 # The daemon's lease files: where to read them, and the lease_file / state checks of the corpora
 
 
+# A fixture command can restart the daemon; run_restart gives that 120 s too.
+STEP_COMMAND_TIMEOUT = 120
+
+
+def run_step_command(command):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, check=False, timeout=STEP_COMMAND_TIMEOUT)
+    except subprocess.TimeoutExpired as error:
+        raise AssertionError(str(error)) from error
+
+
 class LeaseSource:
     """Where the lease_file steps and the state checks read the daemon's lease files, as lease records.
 
@@ -840,7 +858,7 @@ class LeaseSource:
         if self.call_dir:
             return router_call(self.call_dir, "lease-file").splitlines()
         if self.command:
-            result = subprocess.run(shlex.split(self.command), capture_output=True, text=True, check=False)
+            result = run_step_command(shlex.split(self.command))
             if result.returncode != 0:
                 raise AssertionError(f"--state-command failed: {(result.stderr or result.stdout).strip()}")
             return result.stdout.splitlines()
@@ -1753,10 +1771,7 @@ def run_daemon_restart(case, args):
     try:
         # The fixture contract: restart the daemon from a cold start while recording its outgoing
         # packets, then leave lan-N.pcap and wan-N.pcap (one per interface) in DIRECTORY.
-        result = subprocess.run(shlex.split(args.fixture) + ["daemon-restart", directory, args.family],
-                                capture_output=True, text=True, check=False)
-        if result.returncode != 0:
-            raise AssertionError("fixture daemon-restart failed: " + (result.stderr or result.stdout).strip())
+        run_fixture(args, "daemon-restart", directory, args.family)
         lan = sorted(name for name in os.listdir(directory) if re.fullmatch(r"lan-\d+\.pcap", name))
         wan = sorted(name for name in os.listdir(directory) if re.fullmatch(r"wan-\d+\.pcap", name))
         if not lan or not wan:
@@ -1783,14 +1798,13 @@ def fixture_supports(args, capability):
     """Whether the fixture command of the run provides `capability` (`FIXTURE supports NAME` exits 0)."""
     if not getattr(args, "fixture", None):
         return False
-    result = subprocess.run(shlex.split(args.fixture) + ["supports", capability],
-                            capture_output=True, text=True, check=False)
+    result = run_step_command(shlex.split(args.fixture) + ["supports", capability])
     return result.returncode == 0
 
 
 def run_fixture(args, *arguments):
     """Run one fixture command; returns its standard output, fails the case when it fails."""
-    result = subprocess.run(shlex.split(args.fixture) + list(arguments), capture_output=True, text=True, check=False)
+    result = run_step_command(shlex.split(args.fixture) + list(arguments))
     if result.returncode != 0:
         raise AssertionError(f"fixture {arguments[0]} failed: " + (result.stderr or result.stdout).strip())
     return result.stdout
@@ -2613,7 +2627,7 @@ def prepare_e2e_run(args):
     if args.route_through_router:
         wan = wan_network(args.external_address)
         subprocess.run(["ip"] + (["-6"] if wan.version == 6 else []) + ["route", "replace", str(wan),
-                        "via", args.router], check=True)
+                        "via", args.router], check=True, timeout=ROUTER_CALL_TIMEOUT)
     args.peer_addresses = key_value_pairs(args.peer_address)
     args.socket_family = socket_family(args.family)
     return key_value_pairs(args.agent)
@@ -2647,9 +2661,6 @@ def run_e2e_cases(args, cases, run, flag=None):
     if args.results:
         write_results_tsv(args.results, args.family, cases, outcomes)
     return outcomes
-
-
-ROUTER_CALL_TIMEOUT = 60
 
 
 def router_call(directory, command, timeout=ROUTER_CALL_TIMEOUT):
