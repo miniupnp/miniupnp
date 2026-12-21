@@ -118,6 +118,55 @@ bsd_remove() {
 	rm -f "$BSD_HOSTS/host-$1"
 }
 
+# bsd_router GATEWAY: the router of an in-VM topology. The switches lan and wan with host 1 of the
+# address plan (LAN_IF, WAN_IF), pf loaded, and the default routes out of the WAN, to its host
+# GATEWAY ("$WAN4.GATEWAY"). The VM's own default routes would win over the WAN; SSH keeps the
+# connected route.
+bsd_router() {
+	[ "$(uname)" = OpenBSD ] || { kldload -n if_epair if_bridge pf || true; }
+	bsd_switch lan "$LAN4.1" "${LAN6}1"
+	LAN_IF=$SWITCH_IF
+	bsd_switch wan "$WAN4.1" "${WAN6}1"
+	WAN_IF=$SWITCH_IF
+	# pf sees the bridge, where the rules of the daemon are, not its members (OpenBSD: the vport)
+	[ "$(uname)" = OpenBSD ] || sysctl net.link.bridge.pfil_member=0 net.link.bridge.pfil_bridge=1 >/dev/null
+	freebsd_clear_default_routes
+	route -n add -net default "$WAN4.$1" >/dev/null
+	route -n add -inet6 default "${WAN6}$1" >/dev/null
+}
+
+# bsd_pf FILE: write the pf ruleset of standard input to FILE, after the translation anchors of
+# miniupnpd, and load it. OpenBSD translates in its filter rules: it has no nat-anchor and no
+# rdr-anchor.
+bsd_pf() {
+	{
+		[ "$(uname)" = OpenBSD ] || printf 'nat-anchor "miniupnpd"\nrdr-anchor "miniupnpd"\n'
+		cat
+	} >"$1"
+	pfctl -F all >/dev/null 2>&1 || true
+	pfctl -e >/dev/null 2>&1 || true
+	pfctl -f "$1"
+}
+
+# bsd_build LOG CONFIGURE_OPTION...: build miniupnpd with pf, IPv6, the lease file, PCP PEER when the
+# daemon has it on pf (freebsd_peer_option) and CONFIGURE_OPTIONs, into LOG; BSD_CPPFLAGS goes to
+# make. Run from the root of the tree. bsdmake.inc of --https has no TLS libraries.
+bsd_build() {
+	build_log=$1
+	shift
+	build_peer=$(freebsd_peer_option)
+	(cd miniupnpd && ./configure --firewall=pf --ipv6 --leasefile $build_peer "$@" --disable-tests >/dev/null \
+		&& freebsd_link_pfctl \
+		&& case " $* " in
+			*" --https "*) grep -q lssl bsdmake.inc || echo 'LIBS += -lssl -lcrypto' >>bsdmake.inc ;;
+		esac \
+		&& CPPFLAGS="${BSD_CPPFLAGS:-}" make -f Makefile.bsd >"$build_log" 2>&1) || {
+		tail -40 "$build_log" >&2
+		echo "FAIL: build" >&2
+		exit 1
+	}
+}
+
 # bsd_fetch URL: exit 0 when an HTTP GET of URL succeeds within a second
 bsd_fetch() {
 	if [ "$(uname)" = OpenBSD ]; then ftp -M -V -w 1 -o /dev/null "$1" >/dev/null 2>&1

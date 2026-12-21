@@ -9,7 +9,6 @@
 #   WAN $WAN4.1: host wan (.3, the runner; .5, the STUN server)
 # (the slot plan of common/address-plan.yaml, for the slot of freebsd_vm.sh)
 # The runner cannot run on the router: the daemon ignores a sender it routes through lo0.
-# OpenBSD translates in its filter rules: its main ruleset has no rdr-anchor and no nat-anchor.
 set -eu
 
 [ "$#" -eq 1 ] || { echo "usage: $0 RESULTS_DIR" >&2; exit 2; }
@@ -34,15 +33,7 @@ mkdir -p "$CALLS"
 # the build of run-docker.sh, as pcp_e2e builds it: PCP PEER only where pf supports it, and no
 # PF_ENABLE_FILTER_RULES (pf/obsdrdr.c does not compile with it, so queue, quickrules and the
 # STUN filter test fail)
-peer=$(freebsd_peer_option)     # reads miniupnpd/pcpserver.c, so before the cd
-(cd miniupnpd && ./configure --firewall=pf --ipv6 --leasefile $peer --igd2 --vendorcfg --https --disable-tests >/dev/null \
-	&& freebsd_link_pfctl \
-	&& { grep -q lssl bsdmake.inc || echo 'LIBS += -lssl -lcrypto' >> bsdmake.inc; } \
-	&& make -f Makefile.bsd >"$WORK/build.log" 2>&1) || {
-	tail -40 "$WORK/build.log" >&2
-	echo "FAIL: build" >&2
-	exit 1
-}
+bsd_build "$WORK/build.log" --igd2 --vendorcfg --https
 mkdir -p /etc/miniupnpd
 openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=router -days 2 \
 	-keyout /etc/miniupnpd/private-key.pem -out /etc/miniupnpd/certificate.pem 2>/dev/null
@@ -60,15 +51,9 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-[ "$OS" = OpenBSD ] || kldload -n if_epair if_bridge pf || true
-bsd_switch lan "$LAN4.1" "${LAN6}1"
-LAN_IF=$SWITCH_IF
-bsd_switch wan "$WAN4.1" "${WAN6}1"
-WAN_IF=$SWITCH_IF
+bsd_router 3
 sysctl net.inet.ip.forwarding=1 >/dev/null
 sysctl net.inet6.ip6.forwarding=1 >/dev/null
-# pf sees the bridge, where the rules of the daemon are, not its members (OpenBSD: the vport)
-[ "$OS" = OpenBSD ] || sysctl net.link.bridge.pfil_member=0 net.link.bridge.pfil_bridge=1 >/dev/null
 bsd_host client lan "$LAN4.2" "${LAN6}2" "$LAN4.1" "${LAN6}1"
 # shellcheck disable=SC2034 # bsd_machines
 CLIENT_IF=$HOST_IF
@@ -76,11 +61,6 @@ bsd_host neighbour lan "$LAN4.3" "${LAN6}3" "$LAN4.1" "${LAN6}1"
 bsd_host wan wan "$WAN4.3" "${WAN6}3" "$WAN4.1" "${WAN6}1"
 bsd_exec wan ifconfig "$HOST_IF" inet "$WAN4.5/32" alias
 sleep 3 # let IPv6 DAD finish
-
-# the VM's own default routes would win over the WAN; SSH keeps the connected route
-freebsd_clear_default_routes
-route -n add -net default "$WAN4.3" >/dev/null
-route -n add -inet6 default "${WAN6}3" >/dev/null
 
 mkdir -p "$WORK/srv"
 echo neighbour-served >"$WORK/srv/index.html"
@@ -96,22 +76,13 @@ until bsd_exec client sh -c ". '$HERE/../common/guest_lib.sh' && bsd_fetch http:
 	sleep 0.1
 done
 
-{
-	if [ "$OS" != OpenBSD ]; then
-		echo 'nat-anchor "miniupnpd"'
-		echo 'rdr-anchor "miniupnpd"'
-	fi
-	cat <<PF
+bsd_pf "$WORK/pf.conf" <<PF
 block in on $WAN_IF all
 pass in quick on $WAN_IF inet6 proto icmp6 icmp6-type { neighbrsol, neighbradv }
 anchor "miniupnpd"
 pass in on $LAN_IF all keep state
 pass out all keep state
 PF
-} >"$WORK/pf.conf"
-pfctl -F all >/dev/null 2>&1 || true
-pfctl -e >/dev/null 2>&1 || true
-pfctl -f "$WORK/pf.conf"
 
 cat >"$WORK/base.conf" <<CONF
 ext_ifname=$WAN_IF
