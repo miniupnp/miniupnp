@@ -821,18 +821,17 @@ class LeaseSource:
 
     files: their paths when the fixture shares them (--state-file, once for lease_file, once for lease_file6);
     command: prints them when the daemon runs elsewhere, a VM (--state-command);
-    call_dir: or the driver prints them (router_call lease-file), for a runner in a container beside a VM;
-    snapshot_dir: where the create and verify phases keep the lease-file snapshots (--snapshot-dir)."""
+    call_dir: the driver prints them in reply to a lease-file router call (upnp_wire --lease-file-call)."""
 
-    def __init__(self, files=None, command=None, snapshot_dir=None, call_dir=None):
+    def __init__(self, files=None, command=None, call_dir=None):
         self.files = [files] if isinstance(files, str) else list(files or [])
         self.command = command
-        self.snapshot_dir = snapshot_dir
+        self.snapshots = {}
         self.call_dir = call_dir
 
     @classmethod
     def from_args(cls, args):
-        return cls(args.state_file, args.state_command, args.snapshot_dir, getattr(args, "router_call_dir", None))
+        return cls(args.state_file, args.state_command)
 
     @property
     def file(self):
@@ -914,7 +913,7 @@ def run_lease_file_step(step, variables, lease):
     lines: [{kind, family?, internal_port?, nonce?, label?, count?}]; without count, at least one line.
     wait_seconds: keep checking for that long, at least LEASE_SAVE_WAIT (the daemon expires mappings by itself).
     expiry_tolerance: seconds the expiry of a line may differ from the saved one (same_as).
-    save: NAME / same_as: NAME keep the matching lines in the snapshot directory and compare them
+    save: NAME / same_as: NAME keep the matching lines in memory and compare them
     after the daemon restart (nonce, created time and expiry have to survive)."""
     deadline = time.monotonic() + max(step.get("wait_seconds", 0), LEASE_SAVE_WAIT)
     while True:
@@ -928,15 +927,10 @@ def run_lease_file_step(step, variables, lease):
     for key in ("save", "same_as"):
         if key not in step:
             continue
-        if lease.snapshot_dir is None:
-            raise AssertionError(f"lease_file {key} needs --snapshot-dir")
-        path = os.path.join(lease.snapshot_dir, f"lease-{variables['case_name']}-{step[key]}.txt")
         if key == "save":
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("\n".join(matched) + "\n")
+            lease.snapshots[step[key]] = matched
         else:
-            with open(path, encoding="utf-8") as handle:
-                saved = handle.read().splitlines()
+            saved = lease.snapshots[step[key]]
             assert same_lease_lines(saved, matched, step.get("expiry_tolerance", 0)), (
                 "lease file changed over the restart:\n  before: "
                 + "\n  before: ".join(saved) + "\n  after:  " + "\n  after:  ".join(matched))
@@ -1628,8 +1622,8 @@ def skip_reason(case, args, outcomes):
         return "requires wan-renumber fixture (--fixture that supports wan-renumber)"
     if "lease-file" in requires and not (getattr(args, "state_file", None) or getattr(args, "state_command", None)):
         return "requires the daemon's lease files (--state-file or --state-command)"
-    if "lease-restart" in requires and not (getattr(args, "phase", None) or getattr(args, "router_call_dir", None)):
-        return "requires lease-restart driver (--phase or --router-call-dir)"
+    if "lease-restart" in requires and not getattr(args, "router_call_dir", None):
+        return "requires lease-restart driver (--router-call-dir)"
     if "daemon-restart" in requires and not getattr(args, "fixture", None):
         return "requires daemon-restart fixture (--fixture)"
     blocked = []
@@ -2251,13 +2245,9 @@ def run_case(sock, address, case, mutating=False, peer_url=None, args=None):
                 "name": case["name"],
                 "request": {"steps": request_spec["phases"][phase]}}, peer_url, lease)
 
-        if args.phase == "create":
-            run_phase("create")
-            return
         try:
-            if not args.phase:
-                run_phase("create")
-                restart_with_rules(args.router_call_dir, lease_ports(case))
+            run_phase("create")
+            restart_with_rules(args.router_call_dir, lease_ports(case))
             run_phase("verify")
         finally:
             run_cleanup(request_spec.get("cleanup", []), lambda step: run_protocol_step(
@@ -2371,7 +2361,7 @@ def run_driver_suite(parser, load, write_report, self_test, select, validate, ru
             print_case_rows(cases, flag(corpus) if flag else None)
             return 0
         validate(corpus)
-        # an opt_in build may have no case in a family or restart phase the driver runs on its own
+        # an opt_in build may have no case in a family
         opt_in = ((corpus.get("builds") or {}).get(getattr(args, "build", None)) or {}).get("opt_in")
         if not cases and not args.machines and not (empty_case_ok and (args.case or opt_in)):
             raise CorpusError("no matching cases")

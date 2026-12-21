@@ -245,6 +245,10 @@ only built with the netfilter backend.
 
 ### Cases that restart the daemon
 
+For lease restarts, Docker and FreeBSD use `--router-call-dir`. The runner saves the lease lines
+in memory and compares the firewall rules and lease lines across the restart. The short-lifetime
+profile checks expiry in one sequence without a restart.
+
 Some behavior, such as the unsolicited multicast ANNOUNCE at startup, cannot be
 observed by a client talking to a running daemon. YAML cases with
 `requires: [daemon-restart]` and `request: {kind: daemon_restart}` run only when

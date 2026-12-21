@@ -198,7 +198,7 @@ run_group() {
 		--status-file /pcp-wire-results/status.md \
 		--status-data-file /pcp-wire-data/status-data.json "$@"
 	if [ -n "$CALL_DIR" ]; then
-		set -- --router-call-dir "/pcp-wire-data/${CALL_DIR##*/}" --snapshot-dir /pcp-wire-data "$@"
+		set -- --router-call-dir "/pcp-wire-data/${CALL_DIR##*/}" "$@"
 	fi
 	if [ "$WAN_PEER" = 1 ]; then
 		set -- --peer-url "http://$PEER4:18080" "$@"
@@ -263,13 +263,6 @@ wait_for_daemon() {
 	return 1
 }
 read_rules() { e2e_nft_rules "$CONTAINER" "$1"; }
-
-read_lease_files() {
-	"$DOCKER_BIN" exec "$CONTAINER" sh -c '
-		for file in /var/lib/miniupnpd/miniupnpd.leases /var/lib/miniupnpd/miniupnpd.leases6; do
-			[ ! -f "$file" ] || cat "$file"
-		done'
-}
 
 restart_daemon() {
 	if [ "${PCP_TEST_BREAK:-0}" = 1 ]; then

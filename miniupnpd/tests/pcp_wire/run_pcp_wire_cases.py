@@ -24,7 +24,6 @@ from lib_test import (  # noqa: E402
     second_caller,
     add_target_arguments,
     capture_name,
-    lease_ports,
     packet_capture,
     prepare_capture_directory,
     print_summary,
@@ -96,16 +95,9 @@ def build_parser():
                              "runner; the lifecycle steps "
                              "with a 'state' check then verify the mapping is added to it and removed again")
     parser.add_argument("--router-call-dir", help="directory for requests to the router driver")
-    parser.add_argument("--phase", choices=("create", "verify"),
-                        help="run one phase of the cases that require lease-restart: the driver restarts the daemon "
-                             "between create and verify")
     parser.add_argument("--state-command", metavar="COMMAND",
                         help="a command which prints the daemon's lease files, instead of --state-file, "
                              "for a daemon in a VM (only the lease_file steps use it)")
-    parser.add_argument("--snapshot-dir", metavar="DIR",
-                        help="where the create phase keeps the lease-file lines the verify phase compares")
-    parser.add_argument("--list-lease-ports", action="store_true",
-                        help="print the internal ports the selected lease-restart cases look at, and exit")
     parser.add_argument("--allow-empty-selection", action="store_true",
                         help="write SKIP results if selection excludes this profile/family/protocol")
     parser.add_argument("--mutating", action="store_true", default=True,
@@ -148,12 +140,6 @@ def load_selection(parser, args):
     except CorpusError as error:
         parser.error(str(error))
     return corpus_path, sections, cases, profiles, selected
-
-
-def print_lease_ports(selected):
-    for case in selected:
-        if case["request"]["kind"] == "lease_restart":
-            print(" ".join(str(port) for port in lease_ports(case)))
 
 
 def run_selected(args, selected):
@@ -223,9 +209,6 @@ def main():
     selected = machine_selection(args, selected)
     if args.render_status:
         write_suite_report(args, "PCP/NAT-PMP", "pcp_wire", None, sections, {})
-        return 0
-    if args.list_lease_ports:
-        print_lease_ports(selected)
         return 0
     prepare_capture_directory(args)
     try:

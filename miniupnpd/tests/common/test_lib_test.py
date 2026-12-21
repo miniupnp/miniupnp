@@ -470,7 +470,7 @@ class LeaseFileStepTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.lease = os.path.join(self.directory.name, "miniupnpd.leases")
         self.lease6 = os.path.join(self.directory.name, "miniupnpd.leases6")
-        self.source = lib_test.LeaseSource([self.lease, self.lease6], None, self.directory.name)
+        self.source = lib_test.LeaseSource([self.lease, self.lease6])
 
     def write(self, *lines, path=None):
         with open(path or self.lease, "w", encoding="utf-8") as handle:
@@ -484,6 +484,7 @@ class LeaseFileStepTests(unittest.TestCase):
         lib_test.run_lease_file_step({"lines": selectors, "save": "before"}, variables, self.source)
         # after the restart the expiry moved by one second
         self.write(LEASE_MAP4.replace(":200:", ":201:"), LEASE_PMP4)
+        variables = {"case_name": "restart-demo"}
         lib_test.run_lease_file_step({"lines": selectors, "same_as": "before", "expiry_tolerance": 1}, variables, self.source)
         with self.assertRaisesRegex(AssertionError, "changed over the restart"):
             lib_test.run_lease_file_step({"lines": selectors, "same_as": "before"}, variables, self.source)
@@ -999,7 +1000,7 @@ class SelectionOptionTests(unittest.TestCase):
         self.assertEqual([case["name"] for case in lib_test.select_cases(args, self.cases, {"baseline": {}},
                                                                                {"pcp/a": self.cases[0]})], ["a"])
         self.assertIsNone(lib_test.skip_reason(self.cases[0], args, {}))
-        self.assertIn("--phase", lib_test.skip_reason({"requires": ["lease-restart"]}, args, {}))
+        self.assertIn("--router-call-dir", lib_test.skip_reason({"requires": ["lease-restart"]}, args, {}))
 
     def test_target_options_and_a_checked_corpus(self):
         parser = argparse.ArgumentParser()
@@ -1102,7 +1103,7 @@ echo "$STATUS_FILE $E2E_STATUS_DATA_FILE"
         self.assertFalse(os.path.exists(os.path.join(self.directory, "logs")))
 
 
-class RouterCallTests(unittest.TestCase):
+class RouterDriverTests(unittest.TestCase):
     LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e_lib.sh")
 
     def setUp(self):
@@ -1115,8 +1116,8 @@ class RouterCallTests(unittest.TestCase):
             lib_test.router_call(None, "restart")
 
     def test_lease_restart(self):
-        args = SimpleNamespace(router_call_dir=self.directory, phase=None, state_file=None,
-                               state_command=None, snapshot_dir=None)
+        args = SimpleNamespace(router_call_dir=self.directory, state_file=None,
+                               state_command=None)
         create = {"lines": [{"internal_port": 42}, {"internal_port": 21}]}
         case = {"name": "lease", "expect": {"kind": "lease_restart"},
                 "request": {"kind": "lease_restart", "phases": {"create": [create], "verify": [{"kind": "verify"}]},
@@ -1835,7 +1836,7 @@ def corpus_case(name, protocol="pcp", families=("ipv4",), **extra):
 
 def selection_args(**overrides):
     values = dict(profile="baseline", protocol="both", family="ipv4", fixture_only=False, case=None,
-                  allow_empty_selection=False, mutating=False, peer_url=None, unsupported=[], phase=None,
+                  allow_empty_selection=False, mutating=False, peer_url=None, unsupported=[],
                   fixture=None)
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -1911,7 +1912,6 @@ class CorpusTests(unittest.TestCase):
         lease = corpus_case("a", requires=["lease-restart"])
         self.assertIn("--router-call-dir", skip_reason(lease, selection_args(), outcomes))
         self.assertIsNone(skip_reason(lease, selection_args(router_call_dir="calls"), outcomes))
-        self.assertIsNone(skip_reason(lease, selection_args(phase="create"), outcomes))
         restart = corpus_case("a", requires=["daemon-restart"])
         self.assertEqual(skip_reason(restart, selection_args(), outcomes), "requires daemon-restart fixture (--fixture)")
         self.assertIsNone(skip_reason(restart, selection_args(fixture="x"), outcomes))

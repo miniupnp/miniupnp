@@ -90,19 +90,13 @@ stop_daemon() {
 }
 read_rules() { freebsd_rules_normalised "$1"; }
 
-read_lease_files() {
-	for file in "$LEASE_BASE" "$LEASE6"; do
-		[ ! -f "$file" ] || cat "$file"
-	done
-}
-
 restart_daemon() {
 	stop_daemon
 	start_daemon ""
 }
 
 run_tests() {
-	runner "$@" --router-call-dir "$CALLS" --snapshot-dir "$CALLS" &
+	runner "$@" --router-call-dir "$CALLS" &
 	runner_pid=$!
 	while kill -0 "$runner_pid" 2>/dev/null; do
 		e2e_serve_router_calls "$CALLS" || sleep 0.05
