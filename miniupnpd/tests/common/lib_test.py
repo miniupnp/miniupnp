@@ -984,15 +984,33 @@ def status_data_path(suite):
     return os.path.join(repo_root(), ".tmp", "tests", suite, "status-data.json")
 
 
-def load_status_data(path):
+def load_status_data(path, report_path=None):
     try:
         with open(path, encoding="utf-8") as data_file:
             data = json.load(data_file)
-        if data.get("version") == 1 and isinstance(data.get("platforms"), dict):
-            return data
-    except (OSError, ValueError):
-        pass
-    return {"version": 1, "platforms": {}}
+    except FileNotFoundError:
+        return read_status_report(report_path) if report_path else {"version": 1, "platforms": {}}
+    except (OSError, ValueError) as error:
+        raise ValueError(f"Cannot read {path}: {error}") from error
+    if not isinstance(data, dict) or not isinstance(data.get("platforms"), dict):
+        raise ValueError(f"{path}: invalid status data")
+    if data.get("version") != 1:
+        raise ValueError(f"{path}: unsupported status data version {data.get('version')!r}")
+    return data
+
+
+@contextlib.contextmanager
+def atomic_status_file(path):
+    output = tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=os.path.dirname(path), delete=False)
+    try:
+        with output:
+            yield output
+        # The host user must be able to read files written by the container.
+        os.chmod(output.name, 0o644)
+        os.replace(output.name, path)
+    except BaseException:
+        os.unlink(output.name)
+        raise
 
 
 def read_status_report(path):
@@ -1163,14 +1181,14 @@ def rewrite_status(path, title, suite, sections, data_path=None, extra_lines=(),
     with os.fdopen(os.open(data_path + ".lock", os.O_RDONLY | os.O_CREAT, 0o644)) as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         # a worktree without the data (it is not committed) starts from the committed report
-        data = load_status_data(data_path) if os.path.exists(data_path) else read_status_report(path)
+        data = load_status_data(data_path, path)
         if update:
             update(data)
         report = render_status(title, data, data_path, sections, extra_lines, runs)
-        with open(data_path, "w", encoding="utf-8") as data_file:
+        with atomic_status_file(data_path) as data_file:
             json.dump(data, data_file, indent=1)
             data_file.write("\n")
-        with open(path, "w", encoding="utf-8") as report_file:
+        with atomic_status_file(path) as report_file:
             report_file.write(report)
 
 

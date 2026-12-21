@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -1416,12 +1417,27 @@ class StatusReportTests(unittest.TestCase):
                                                     "lib_test.py")))
         self.assertNotIn(os.path.join("miniupnpd", "tests"), path)
 
-    def test_a_damaged_data_file_starts_again(self):
-        os.makedirs(os.path.dirname(self.data))
-        with open(self.data, "w", encoding="utf-8") as handle:
-            handle.write("not json")
-        report = self.write("linux", "ipv4", {"pcp/a": ("PASS", "")})
-        self.assertIn("| a | pcp | ipv4 | PASS |", report)
+    def test_missing_status_data(self):
+        self.assertEqual(lib_test.load_status_data(self.data), {"version": 1, "platforms": {}})
+
+    def test_invalid_status_data_stops_merge(self):
+        before = self.write("linux", "ipv4", {"pcp/a": ("PASS", "")})
+        for text in ("{", "[]", '{"version": 1, "platforms": []}', '{"version": 2, "platforms": {}}'):
+            with self.subTest(text=text):
+                Path(self.data).write_text(text, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, re.escape(self.data)):
+                    self.write("freebsd", "ipv4", {})
+                self.assertEqual(Path(self.data).read_text(encoding="utf-8"), text)
+                self.assertEqual(Path(self.report).read_text(encoding="utf-8"), before)
+
+    def test_failed_status_write_keeps_old_files(self):
+        before = self.write("linux", "ipv4", {"pcp/a": ("PASS", "")})
+        data = Path(self.data).read_bytes()
+        with patch.object(json, "dump", side_effect=OSError("write failed")):
+            with self.assertRaisesRegex(OSError, "write failed"):
+                self.write("freebsd", "ipv4", {})
+        self.assertEqual(Path(self.data).read_bytes(), data)
+        self.assertEqual(Path(self.report).read_text(encoding="utf-8"), before)
 
 
 # The daemon-restart case
