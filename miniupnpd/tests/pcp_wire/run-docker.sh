@@ -42,6 +42,7 @@ cleanup() {
 	status=$?
 	trap - EXIT HUP INT TERM
 	"$DOCKER_BIN" rm -f "$RUNNER_CONTAINER" >/dev/null 2>&1 || true
+	[ -z "${CALL_DIR:-}" ] || rm -rf "$CALL_DIR" || true
 	if [ "$KEEP_CONTAINER" = 1 ]; then
 		echo "Keeping Docker container $CONTAINER" >&2
 	else
@@ -174,6 +175,9 @@ run_tests() {
 		--state-file /pcp-wire-daemon-state/miniupnpd.leases --state-file /pcp-wire-daemon-state/miniupnpd.leases6 \
 		--status-file /pcp-wire-results/status.md \
 		--status-data-file /pcp-wire-data/status-data.json "$@"
+	if [ -n "$CALL_DIR" ]; then
+		set -- --router-call-dir "/pcp-wire-data/${CALL_DIR##*/}" --snapshot-dir /pcp-wire-data "$@"
+	fi
 	if [ "$test_family" = ipv6 ]; then
 		set -- --protocol pcp --allow-empty-selection "$@"
 	else
@@ -217,21 +221,18 @@ print(f"{n.network_address + 200}/{n.prefixlen}")' "$LAN_SUBNET4")
 			--env "PCP_TEST_CAPTURE_TIMESTAMP=$CAPTURE_TIMESTAMP" \
 			--volume "$CAPTURE_DIR:/pcp-wire-captures:rw" "$@"
 	fi
-	"$DOCKER_BIN" run --rm --name "$RUNNER_CONTAINER" --network "$NETWORK" "$@"
+	if [ -z "$CALL_DIR" ]; then
+		"$DOCKER_BIN" run --rm --name "$RUNNER_CONTAINER" --network "$NETWORK" "$@"
+		return
+	fi
+	"$DOCKER_BIN" run --rm --name "$RUNNER_CONTAINER" --network "$NETWORK" "$@" &
+	runner_pid=$!
+	while kill -0 "$runner_pid" 2>/dev/null; do
+		e2e_serve_router_calls "$CALL_DIR" || sleep 0.05
+	done
+	wait "$runner_pid"
 }
 
-test_status=0
-# PCP_TEST_LEASE_ONLY=1: only the lease-restart cases and the profile passes below.
-# PCP_TEST_BREAK=1: lose the lease file before the restart; the cases then have to FAIL.
-if [ "${PCP_TEST_LEASE_ONLY:-0}" != 1 ]; then
-	run_tests ipv4 "$@" || test_status=1
-	run_tests ipv6 "$@" || test_status=1
-fi
-
-# The cases which require lease-restart (pcp-wire-cases.yaml) run in two phases, the
-# daemon is restarted in between: "create" makes the mappings, "verify" checks that the
-# lease files (lease_file, lease_file6) have the same lines again and the daemon has created the
-# firewall rules again. PCP_TEST_LEASE_CASES=0 skips them, as do selected cases.
 wait_for_daemon() {
 	attempt=0
 	while [ "$attempt" -lt 30 ]; do
@@ -246,39 +247,40 @@ wait_for_daemon() {
 	echo "FAIL: the daemon did not answer again" >&2
 	return 1
 }
-# firewall rules of the mappings of a lease case, by their internal ports
-lease_rules() {
-	"$DOCKER_BIN" exec "$CONTAINER" sh -c "nft list ruleset | grep -E '$1' | sort" || true
+read_rules() { e2e_nft_rules "$CONTAINER" "$1"; }
+
+read_lease_files() {
+	"$DOCKER_BIN" exec "$CONTAINER" sh -c '
+		for file in /var/lib/miniupnpd/miniupnpd.leases /var/lib/miniupnpd/miniupnpd.leases6; do
+			[ ! -f "$file" ] || cat "$file"
+		done'
 }
-run_lease_restart() {
-	lease_family=$1
-	lease_case=lease-restart-$lease_family
-	lease_args="--snapshot-dir /pcp-wire-data --case $lease_case --profile baseline"
-	# shellcheck disable=SC2086
-	ports=$(run_tests "$lease_family" --list-lease-ports $lease_args | tr ' ' '|')
-	[ -n "$ports" ] || return 0
-	# shellcheck disable=SC2086
-	run_tests "$lease_family" --phase create $lease_args || return 1
-	rules_before=$(lease_rules "$ports")
+
+restart_daemon() {
 	if [ "${PCP_TEST_BREAK:-0}" = 1 ]; then
-		# to check the test itself: lose the lease file, the verify phase has to fail
-		"$DOCKER_BIN" exec "$CONTAINER" rm -f /var/lib/miniupnpd/miniupnpd.leases /var/lib/miniupnpd/miniupnpd.leases6
+		"$DOCKER_BIN" exec "$CONTAINER" rm -f /var/lib/miniupnpd/miniupnpd.leases /var/lib/miniupnpd/miniupnpd.leases6 || return 1
 	fi
-	"$DOCKER_BIN" restart "$CONTAINER" >/dev/null
-	wait_for_daemon || return 1
-	# the daemon creates the rules again from the lease file; compare them before the
-	# verify phase deletes the mappings
-	rules_after=$(lease_rules "$ports")
-	if [ "$rules_before" != "$rules_after" ]; then
-		echo "FAIL $lease_case: firewall rules of the mappings changed over the restart:" >&2
-		echo "before: $rules_before" >&2
-		echo "after:  $rules_after" >&2
-		return 1
-	fi
-	# shellcheck disable=SC2086
-	run_tests "$lease_family" --phase verify $lease_args
+	"$DOCKER_BIN" restart "$CONTAINER" || return 1
+	wait_for_daemon
 }
-# A daemon with other settings, for the cases of a profile (pcp-wire-cases.yaml)
+
+test_status=0
+CALL_DIR=
+if [ "${PCP_TEST_LEASE_CASES:-1}" = 1 ]; then
+	CALL_DIR=$(mktemp -d "$DATA_DIR/calls.XXXXXX")
+fi
+for test_family in ipv4 ipv6; do
+	if [ "${PCP_TEST_LEASE_ONLY:-0}" != 1 ]; then
+		run_tests "$test_family" "$@" || test_status=1
+	elif [ -n "$CALL_DIR" ]; then
+		run_tests "$test_family" --case "lease-restart-$test_family" || test_status=1
+	fi
+done
+if [ -n "$CALL_DIR" ]; then
+	rmdir "$CALL_DIR"
+	CALL_DIR=
+fi
+
 run_profile() {
 	profile=$1
 	extra_conf=$2
@@ -305,11 +307,6 @@ run_profile() {
 	done
 }
 if [ "${PCP_TEST_LEASE_CASES:-1}" = 1 ] && [ "$#" -eq 0 ]; then
-	# Lease restart: create, restart the daemon, verify
-	for lease_family in ipv4 ipv6; do
-		run_lease_restart "$lease_family" || test_status=1
-	done
-
 	if [ "$WAN_PEER" = 0 ]; then
 		# Profile short-lifetime: PCP lifetimes of a few seconds
 		run_profile short-lifetime 'pcp_min_lifetime_override=2' lease-short-lifetime-granted map-renewal-extends-expiry lease-expiry || test_status=1

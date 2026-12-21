@@ -13912,8 +13912,8 @@ sections:
       \ private port the mapping is removed and its public port can be used again."
 - title: Lease files across a daemon restart and expiry
   description: 'The daemon records its PCP and NAT-PMP mappings in lease_file (IPv4) and lease_file6 (IPv6) and
-    creates them again after a restart. The driver runs each lease-restart case in two phases,
-    restarting the daemon in between: "create" makes the mappings and checks the lease file lines (and keeps them),
+    creates them again after a restart. Each lease-restart case has two phases,
+    with a daemon restart between them: "create" makes the mappings and checks the lease file lines (and keeps them),
     "verify" checks that the same lines are back, then deletes the mappings. The lease-expiry cases need the
     short-lifetime profile (pcp_min_lifetime_override=2).'
   cases:
