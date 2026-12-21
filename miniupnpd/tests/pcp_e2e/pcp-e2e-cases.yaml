@@ -27,6 +27,22 @@ sections:
             - from: allowed-peer
               protocol: tcp
               expect: blocked
+      - name: lease-restart
+        families: [ipv4, ipv6]
+        requires: [lease-restart]
+        description: The daemon restores the UDP mapping and forwards traffic after a restart.
+        request:
+          pcp: MAP
+          lifetime: 3000
+          protocol: udp
+          internal_port: 43333
+          suggested_external_port: 43333
+        expect:
+          result: SUCCESS
+          traffic:
+            - from: allowed-peer
+              protocol: udp
+              expect: delivered
       - name: map-single-tcp-only
         families:
           - ipv4

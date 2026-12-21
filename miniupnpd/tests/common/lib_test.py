@@ -943,7 +943,7 @@ def run_lease_file_step(step, variables, lease):
 
 
 def lease_ports(case):
-    """Internal ports a lease-restart case looks at (for the driver's firewall comparison)."""
+    """Internal ports a lease-restart case looks at (restart_with_rules compares their firewall rules)."""
     ports = set()
     for phase in case["request"]["phases"].values():
         for step in phase:
@@ -3068,6 +3068,8 @@ class CaseRun:
                 self.active.pop(other)
         elif result == "SUCCESS" and spec.get("action") != "UpdatePinhole":
             self.active.pop(key, None)
+        if request_index == 1 and "lease-restart" in self.case.get("requires", []):
+            restart_with_rules(self.args.router_call_dir, [internal_port])
         for stage in self.case["expect"].get("traffic_stages", []):
             if stage["after_request"] == request_index:
                 self.run_traffic(stage.get("traffic", []))

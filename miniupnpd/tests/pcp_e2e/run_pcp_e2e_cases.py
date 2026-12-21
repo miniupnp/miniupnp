@@ -85,7 +85,8 @@ def selected_cases(corpus, args):
     if not args.enable_upnp:
         corpus["sections"] = [section for section in corpus["sections"] if section.get("requires") != "upnp"]
     return select_family_cases(corpus, args,
-                               lambda case: dict(case_for_family(case, args.family), protocol=case_protocol(case)))
+                               lambda case: dict(case_for_family(case, args.family), protocol=case_protocol(case)),
+                               lambda case: not args.no_restart or "lease-restart" not in case.get("requires", []))
 
 
 def nat66_flag(corpus):
@@ -126,6 +127,7 @@ def main():
     add_corpus_arguments(parser, CORPUS, "print section, case and nat66 flag of every case that runs on --family, then exit",
                          "validate YAML cases and PCP/NAT-PMP encoding without a daemon")
     add_e2e_arguments(parser)
+    parser.add_argument("--no-restart", action="store_true", help="skip lease restart cases")
     parser.add_argument("--enable-upnp", action="store_true",
                         help="also run sections marked requires: upnp (the daemon must have enable_upnp=yes)")
     parser.add_argument("--nat66-client", help="the client address of the IPv6 cases of a NAT66 section")

@@ -14,7 +14,6 @@ HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 upnp_list_runs "$HERE/run_upnp_e2e_cases.py"
 export UPNP_RUNS
 export PCP_E2E_SUITE_HOOKS="$HERE/freebsd-hooks.sh"
-export PCP_E2E_RESTART=0    # the lease check of pcp_e2e; the restart cases of this corpus replace it
 export PCP_E2E_ARTIFACT_DIR="${PCP_E2E_ARTIFACT_DIR:-$HERE/../../../.tmp/tests/upnp_e2e/freebsd}"
 export E2E_STATUS_FILE="${UPNP_E2E_STATUS_FILE:-$HERE/status.md}"
 export E2E_STATUS_DATA_FILE="${UPNP_E2E_STATUS_DATA_FILE:-$HERE/../../../.tmp/tests/upnp_e2e/status-data.json}"

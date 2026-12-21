@@ -319,6 +319,19 @@ e2e_wait_upnp() {
   return 1
 }
 
+# e2e_wait_pcp CONTAINER [SINCE]: until the daemon in CONTAINER, started after the unix time SINCE,
+# listens for PCP and NAT-PMP; it restores its lease file before that.
+e2e_wait_pcp() {
+  for _attempt in $(seq 1 40); do
+    if "$DOCKER" logs --since "${2:-0}" "$1" 2>&1 | grep -q 'Listening for NAT-PMP/PCP traffic'; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "miniupnpd did not listen for PCP in $1" >&2
+  return 1
+}
+
 # e2e_router_policy CONTAINER: a normal gateway's LAN-to-WAN policy (inbound WAN traffic stays blocked
 # until a mapping rule lets it in) and outbound IPv4 NAT, so PEER can adopt a mapping made by traffic.
 # Again after a restart of the container: its entrypoint rebuilds the ruleset.
