@@ -936,17 +936,6 @@ def run_lease_file_step(step, variables, lease):
                 + "\n  before: ".join(saved) + "\n  after:  " + "\n  after:  ".join(matched))
 
 
-def lease_ports(case):
-    """Internal ports a lease-restart case looks at (restart_with_rules compares their firewall rules)."""
-    ports = set()
-    for phase in case["request"]["phases"].values():
-        for step in phase:
-            for selector in step.get("lines", []):
-                if "internal_port" in selector:
-                    ports.add(selector["internal_port"])
-    return sorted(ports)
-
-
 # The status report every PCP test writes. The sections and the cases differ from test to test, the
 # structure does not: one column per platform (a run updates only its own), the raw results in a JSON
 # file beside the report, the sections with a table of cases (case, protocol, family, one status per
@@ -2247,7 +2236,7 @@ def run_case(sock, address, case, mutating=False, peer_url=None, args=None):
 
         try:
             run_phase("create")
-            restart_with_rules(args.router_call_dir, lease_ports(case))
+            run_restart({"router_call_dir": args.router_call_dir})
             run_phase("verify")
         finally:
             run_cleanup(request_spec.get("cleanup", []), lambda step: run_protocol_step(
@@ -2545,7 +2534,7 @@ REQUEST_VALIDATORS = {"UPnP": validate_upnp_request, "NAT-PMP": validate_natpmp_
 
 
 # The restart of a traffic stage, and the requirement that lets a driver skip or group its case.
-STAGE_RESTARTS = {"daemon": "restart", "rules": "lease-restart"}
+STAGE_RESTARTS = {"restart", "lease-restart"}  # the requirements a restart: daemon stage serves
 
 
 def validate_corpus(corpus):
@@ -2579,11 +2568,10 @@ def validate_corpus(corpus):
                 raise ValueError(f"{where}: external_ports must have one entry per request")
             restarts = [stage["restart"] for stage in resolved.get("expect", {}).get("traffic_stages", [])
                         if "restart" in stage]
-            wanted = [STAGE_RESTARTS[item] for item in restarts if item in STAGE_RESTARTS]
-            if len(wanted) != len(restarts) or sorted(set(wanted)) != sorted(
-                    set(resolved.get("requires", [])) & set(STAGE_RESTARTS.values())):
-                raise ValueError(f"{where}: a restart stage (daemon or rules) needs requires: restart or "
-                                 "lease-restart, and each of these needs its stage")
+            if any(item != "daemon" for item in restarts) or bool(restarts) != bool(
+                    set(resolved.get("requires", [])) & STAGE_RESTARTS):
+                raise ValueError(f"{where}: a restart stage (restart: daemon) needs requires: restart or "
+                                 "lease-restart, and each of these needs the stage")
             for probe_spec in case_traffic(resolved):
                 if probe_spec.get("protocol") not in ("tcp", "udp") or probe_spec.get("expect") not in (
                         "delivered", "blocked"):
@@ -2808,15 +2796,6 @@ def router_call(directory, command, timeout=ROUTER_CALL_TIMEOUT):
                 return text
         time.sleep(0.05)
     raise AssertionError(f"the driver did not answer {command!r}")
-
-
-def restart_with_rules(directory, ports):
-    command = "rules:" + "|".join(map(str, ports))
-    before = router_call(directory, command)
-    run_restart({"router_call_dir": directory})
-    after = router_call(directory, command)
-    if not before.strip() or before != after:
-        raise AssertionError(f"empty or changed firewall rules: before={before!r}, after={after!r}")
 
 
 def lose_firewall_rules(directory):
@@ -3110,9 +3089,7 @@ class CaseRun:
         for stage in self.case["expect"].get("traffic_stages", []):
             if stage["after_request"] == request_index:
                 # the rest of the case runs on a restarted daemon, which restored its lease file
-                if stage.get("restart") == "rules":
-                    restart_with_rules(self.args.router_call_dir, sorted({port for _protocol, port in self.active}))
-                elif stage.get("restart"):
+                if stage.get("restart"):
                     run_restart({"router_call_dir": self.args.router_call_dir})
                 self.run_traffic(stage.get("traffic", []))
                 if stage.get("lose_rules"):

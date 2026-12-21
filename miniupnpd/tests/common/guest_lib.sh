@@ -15,17 +15,6 @@ freebsd_link_pfctl() {
 	echo "LIBS += -lnv" >> bsdmake.inc
 }
 
-# freebsd_rules_normalised PATTERN: the rules of the miniupnpd anchor that match PATTERN, in a form to
-# compare over a restart. A restore gives pinholes new uids, in the order of the file. The "ts-N" of a
-# pinhole label is its expiry on the daemon's clock; it is restored from the unix time in the lease file
-# and may move by a second (the runner allows the same with expiry_tolerance), so it is left out.
-freebsd_rules_normalised() {
-	for anchor in miniupnpd $(pfctl -a miniupnpd -sA 2>/dev/null); do
-		pfctl -a "$anchor" -sn 2>&1; pfctl -a "$anchor" -sr 2>&1
-	done | grep -E "$1" \
-		| sed 's/ ts-[0-9]*:/ ts-N:/; s/"pinhole-[0-9]*\([: ]\)/"pinhole-N\1/' | sort || true
-}
-
 # freebsd_make_jail NAME INTERFACE ADDRESS4 ADDRESS6 [ROUTER4 ROUTER6]: a vnet jail that shares the root
 # filesystem, with the end INTERFACE of an epair(4), its addresses and default routes.
 freebsd_make_jail() {

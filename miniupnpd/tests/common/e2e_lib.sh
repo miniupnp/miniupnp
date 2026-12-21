@@ -344,13 +344,6 @@ e2e_router_policy() {
   "$DOCKER" exec "$1" nft add rule inet filter postrouting meta nfproto ipv4 oifname wan0 masquerade
 }
 
-# The packet counts can change between the two reads of a mapping.
-e2e_nft_rules() {
-  "$DOCKER" exec "$1" nft list ruleset 2>/dev/null |
-    grep -E "(^|[^0-9])($2)([^0-9]|$)" |
-    sed -E 's/counter packets [0-9]+ bytes [0-9]+/counter/g' | sort
-}
-
 # router_call COMMAND: what a runner asks of the driver (lib_test.router_call); the output is the answer.
 # A driver replaces it to add commands. case-start:SECTION<TAB>CASE<TAB>FLAG, before a case of an e2e
 # runner (lib_test.run_e2e_cases), sets section_name, case_name, case_flag (pcp_e2e: the section has NAT66)
@@ -364,7 +357,6 @@ e2e_nft_rules() {
 # admin_clear, which removes them. daemon-chain-forward:FAMILY:PROTO:EXTERNAL:INTERNAL needs
 # daemon_chain_forward, which adds a port forward without a comment inside the NAT chain of the daemon
 # and prints "ok"; admin_clear removes it too.
-# rules:PORTS needs read_rules PORTS, which prints sorted rules for the ports separated by |.
 # lease-file needs read_lease_files, which prints the daemon's lease files (a router in a VM).
 router_call() {
   case $1 in
@@ -384,7 +376,6 @@ EOF
     admin-forward:*) admin_forward "${1#admin-forward:}" ;;
     daemon-chain-forward:*) daemon_chain_forward "${1#daemon-chain-forward:}" ;;
     admin-clear) admin_clear ;;
-    rules:*) read_rules "${1#rules:}" ;;
     lease-file) read_lease_files ;;
     *) echo "unknown router command: $1"; return 1 ;;
   esac

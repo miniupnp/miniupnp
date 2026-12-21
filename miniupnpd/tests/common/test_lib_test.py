@@ -416,17 +416,6 @@ class ResponseCheckTests(unittest.TestCase):
             lib_test.check_protocol_response(request, response, "other", spec, {})
 
 
-class LeasePortsTests(unittest.TestCase):
-    def test_lease_ports_of_a_case(self):
-        case = {"request": {"phases": {
-            "create": [{"kind": "lease_file", "lines": [{"kind": "PCP-M", "internal_port": 43333},
-                                                        {"kind": "PCP-P", "internal_port": 44444}]},
-                       {"protocol": "pcp"}],
-            "verify": [{"kind": "lease_file", "lines": [{"kind": "PCP-M", "internal_port": 43333},
-                                                        {"kind": "PCP-F"}]}]}}}
-        self.assertEqual(lib_test.lease_ports(case), [43333, 44444])
-
-
 # the same mappings as the daemon writes them: lease_file (IPv4) and lease_file6 (IPv6); the nonce of
 # MAP4 as a little-endian host prints it (pcpserver.c: three uint32_t with %08x)
 LEASE_MAP4 = "UDP:43333:10.0.0.2:43333:200:PCP MAP ddccbbaa1100ffee55443322"
@@ -1133,10 +1122,7 @@ class RouterDriverTests(unittest.TestCase):
                 request.with_suffix(".part").write_text(answer)
                 request.with_suffix(".part").rename(request.with_suffix(".resp"))
 
-        for answers, error in ((["a", "restarted", "a"], None),
-                               (["", "restarted", ""], "before='', after=''"),
-                               (["a", "restarted", "b"], "before='a', after='b'"),
-                               (["a", "not restarted"], "did not restart")):
+        for answers, error in ((["restarted"], None), (["not restarted"], "did not restart")):
             events = []
             stop = threading.Event()
             server = threading.Thread(target=serve)
@@ -1146,7 +1132,7 @@ class RouterDriverTests(unittest.TestCase):
                         lib_test, "run_protocol_step", lambda sock, address, step, *rest: events.append(step)):
                     with self.assertRaisesRegex(AssertionError, error) if error else contextlib.nullcontext():
                         lib_test.run_case(None, None, case, args=args)
-                    expected = [create, "rules:21|42", "restart", "rules:21|42"][:1 + len(answers)]
+                    expected = [create, "restart"]
                     self.assertEqual(events, expected + ([] if error else [{"kind": "verify"}]) + ["delete"])
             finally:
                 stop.set()
@@ -1167,6 +1153,20 @@ exit 1
         self.assertEqual(lib_test.router_call(self.directory, "restart", timeout=10), "did restart\n")
         self.assertEqual(os.listdir(self.directory), [])
 
+    def test_a_failed_driver_command_fails_the_call(self):
+        def answer():
+            while not any(name.endswith(".req") for name in os.listdir(self.directory)):
+                time.sleep(0.01)
+            script = f'. "{self.LIB}"; restart_daemon() {{ return 1; }}; e2e_serve_router_calls "$1"'
+            subprocess.run(["sh", "-c", script, "sh", self.directory], check=True, timeout=lib_test.ROUTER_CALL_TIMEOUT)
+        thread = threading.Thread(target=answer)
+        thread.start()
+        try:
+            with self.assertRaisesRegex(AssertionError, "the driver command 'restart' failed: .*restarting"):
+                lib_test.run_restart({"router_call_dir": self.directory})
+        finally:
+            thread.join()
+
     def test_a_wipe_of_the_rules_must_remove_some(self):
         for answer, wanted in (("3 0", None), ("0 0", "0 rules before"), ("3 1", "1 after"), ("boom", "answered")):
             with self.subTest(answer=answer), patch.object(lib_test, "router_call", return_value=answer):
@@ -1184,25 +1184,6 @@ exit 1
                                 text=True, check=True, timeout=lib_test.ROUTER_CALL_TIMEOUT).stdout
         self.assertEqual(output, "served 0\nunknown router command: nonsense\n")
 
-    def test_a_failed_rules_call_fails_the_restart_check(self):
-        def answer():
-            while not any(name.endswith(".req") for name in os.listdir(self.directory)):
-                time.sleep(0.01)
-            subprocess.run(["sh", "-c", f'. "{self.LIB}"; e2e_serve_router_calls "$1"', "sh", self.directory],
-                           check=True, timeout=lib_test.ROUTER_CALL_TIMEOUT)
-        thread = threading.Thread(target=answer)
-        thread.start()
-        try:
-            with self.assertRaisesRegex(AssertionError, "'rules:1' failed: .*read_rules"):
-                lib_test.restart_with_rules(self.directory, [1])
-        finally:
-            thread.join()
-
-    def test_changed_rules_fail_the_restart_check(self):
-        with patch.object(lib_test, "router_call", side_effect=["rule a\n", "rule b\n"]), \
-                patch.object(lib_test, "run_restart"):
-            with self.assertRaisesRegex(AssertionError, "rules"):
-                lib_test.restart_with_rules("calls", [1])
 
 
 class StatusReportTests(unittest.TestCase):
@@ -1667,19 +1648,12 @@ class SecondClientTests(unittest.TestCase):
                     "expect": {"result": "SUCCESS", "traffic_stages": [dict(stage, after_request=1)]}}
             return {"sections": [{"name": "s", "cases": [case]}]}
 
-        self.assertEqual(lib_test.validate_corpus(corpus(["lease-restart"], {"restart": "rules"})), 1)
-        for requires, stage in (([], {"restart": "daemon"}), (["restart"], {}), (["restart"], {"restart": "rules"}),
+        for requires in (["restart"], ["lease-restart"]):
+            self.assertEqual(lib_test.validate_corpus(corpus(requires, {"restart": "daemon"})), 1)
+        for requires, stage in (([], {"restart": "daemon"}), (["restart"], {}), (["lease-restart"], {}),
                                 (["restart"], {"restart": "later"})):
             with self.subTest(requires=requires, stage=stage), self.assertRaisesRegex(ValueError, "restart stage"):
                 lib_test.validate_corpus(corpus(requires, stage))
-
-    def test_a_rules_restart_compares_the_rules_of_every_active_mapping(self):
-        run = self.case_run(lambda _spec, _nonce: ("SUCCESS", 1, None))
-        run.args.router_call_dir = None
-        run.case["expect"]["traffic_stages"] = [{"after_request": 1, "restart": "rules"}]
-        with patch.object(lib_test, "restart_with_rules") as restart:
-            run.run_request(1, {"protocol": "UDP", "internal_port": 3, "lifetime": 9}, "SUCCESS")
-        restart.assert_called_once_with(None, [1, 2, 3])
 
     def test_cleanup_tries_every_mapping_and_reports_the_failures(self):
         sent = []

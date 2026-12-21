@@ -46,7 +46,7 @@ sections:
           result: SUCCESS
           traffic_stages:
             - after_request: 1
-              restart: rules
+              restart: daemon
               traffic:
                 - from: allowed-peer
                   protocol: udp

@@ -179,7 +179,6 @@ admin_clear() {
   '
 }
 
-read_rules() { e2e_nft_rules "$ROUTER" "$1"; }
 
 lose_rules() {
   "$DOCKER" exec "$ROUTER" sh -c '

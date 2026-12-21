@@ -261,7 +261,6 @@ wait_for_daemon() {
 	echo "FAIL: the daemon did not answer again" >&2
 	return 1
 }
-read_rules() { e2e_nft_rules "$CONTAINER" "$1"; }
 
 restart_daemon() {
 	if [ "${PCP_TEST_BREAK:-0}" = 1 ]; then

@@ -91,7 +91,6 @@ stop_daemon() {
 	daemon=
 	flush_anchor
 }
-read_rules() { freebsd_rules_normalised "$1"; }
 
 restart_daemon() {
 	stop_daemon
