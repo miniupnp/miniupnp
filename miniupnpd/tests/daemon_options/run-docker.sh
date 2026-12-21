@@ -224,10 +224,8 @@ run_cases() {
     --run-info "router=Linux nftables (Docker)" "$@"
 }
 
-# The slot fixture already provides these addresses.
-apply_machines() {
-  [ "$1" = "caller:lan:LAN.2,router:lan:LAN.1,router:wan:WAN.1,endpoint:wan:WAN.2" ]
-}
+# shellcheck source=/dev/null
+. "$DIR/../common/machines.sh"
 
 case_args=
 for selected in $SELECTED_CASES; do case_args="$case_args --case $selected"; done
@@ -240,7 +238,7 @@ while read -r machines plan side family config; do
   if [ "$machines $config" != "$active" ]; then
     active="$machines $config"
     skip=
-    if ! apply_machines "$plan"; then
+    if ! docker_machines "$plan"; then
       skip=--skip-machines
       router_up=1
     else

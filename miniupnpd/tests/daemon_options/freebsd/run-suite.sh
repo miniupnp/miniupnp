@@ -67,6 +67,8 @@ sysctl net.inet6.ip6.forwarding=1 >/dev/null
 # pf sees the bridge, where the rules of the daemon are, not its members (OpenBSD: the vport)
 [ "$OS" = OpenBSD ] || sysctl net.link.bridge.pfil_member=0 net.link.bridge.pfil_bridge=1 >/dev/null
 bsd_host client lan "$LAN4.2" "${LAN6}2" "$LAN4.1" "${LAN6}1"
+# shellcheck disable=SC2034 # bsd_machines
+CLIENT_IF=$HOST_IF
 bsd_host neighbour lan "$LAN4.3" "${LAN6}3" "$LAN4.1" "${LAN6}1"
 bsd_host wan wan "$WAN4.3" "${WAN6}3" "$WAN4.1" "${WAN6}1"
 bsd_exec wan ifconfig "$HOST_IF" inet "$WAN4.5/32" alias
@@ -204,10 +206,8 @@ start_daemon() {
 	start_process
 }
 
-# The slot fixture already provides these addresses.
-apply_machines() {
-	[ "$1" = "caller:lan:LAN.2,router:lan:LAN.1,router:wan:WAN.1,endpoint:wan:WAN.2" ]
-}
+# shellcheck source=/dev/null
+. "$HERE/../common/machines.sh"
 
 case_args=
 for selected in ${DAEMON_OPTIONS_CASES:-}; do case_args="$case_args --case $selected"; done
@@ -219,7 +219,7 @@ while read -r machines plan side family config; do
 	if [ "$machines $config" != "$active" ]; then
 		active="$machines $config"
 		skip=
-		if ! apply_machines "$plan"; then
+		if ! bsd_machines "$plan"; then
 			skip=--skip-machines
 			down=
 		else
