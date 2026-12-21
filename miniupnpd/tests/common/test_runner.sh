@@ -3,6 +3,7 @@ set -eu
 
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 unset E2E_RUNNER
+ROOT=$(CDPATH='' cd -- "$HERE/../../.." && pwd) # e2e_lib.sh
 # shellcheck source=/dev/null
 . "$HERE/e2e_lib.sh"
 for action in e2e_start_family e2e_write_report; do

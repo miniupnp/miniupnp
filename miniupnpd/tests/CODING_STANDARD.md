@@ -80,7 +80,7 @@ Shared code gets its values from the caller, as an argument or a documented sett
 
 These values are permitted, each in one place:
 
-- The address plan of the slots, in `e2e_address_plan`
+- The addresses of the fixtures, in `common/address-plan.yaml`
 - Values that a protocol defines, as named constants, for example `SSDP_PORT`
 - Loopback and wildcard addresses
 

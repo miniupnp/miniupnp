@@ -1,0 +1,32 @@
+# The addresses of the test fixtures, read with address_plan.py. The corpus names hosts only (LAN.N,
+# WAN.N): CODING_STANDARD.md, "Machine setup". lan4 and wan4 are the first three octets, lan6 and wan6
+# the prefix up to "::"; host N is "$LAN4.N" or "${LAN6}N", the router is host 1 on both sides.
+
+# A Docker or VM slot (e2e_address_plan in e2e_lib.sh); {slot} is the slot number, 1-128. The WAN is
+# public space, so the daemon sees a normal WAN address.
+slot:
+  lan4: 172.28.{slot}
+  wan4: 6.18.{slot}
+  lan6: "2001:db8:1:{slot}::"
+  wan6: "2001:db8:9000:{slot}::"
+
+# The pcp_wire FreeBSD VM: the LAN of its client jail and the WAN (pcp_wire/freebsd/setup.sh).
+pcp-wire-jail:
+  lan4: 192.168.1
+  lan6: "fd42:1::"
+  wan4: 198.51.100
+  wan6: "fd42:3::"
+
+# The daemon_options FreeBSD and OpenBSD VM (daemon_options/freebsd/run-suite.sh).
+daemon-options-vm:
+  lan4: 172.28.41
+  lan6: "2001:db8:1::"
+  wan4: 198.51.100
+  wan6: "2001:db8:9000::"
+
+# The self-tests of the shell helpers, in the documentation ranges.
+self-test:
+  lan4: 192.0.2
+  lan6: "2001:db8:1::"
+  wan4: 198.51.100
+  wan6: "2001:db8:2::"

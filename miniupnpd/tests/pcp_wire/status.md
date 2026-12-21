@@ -1,12 +1,13 @@
 # PCP/NAT-PMP Test Status
 
-One column per platform; a run updates only its own platform's column (raw results: `.tmp/tests/pcp_wire/status-data.json`).
+One column per platform; a run updates only its own platform's column (raw results: `pcp-wire-data/status-data.json`).
 
 ## Platforms
 
-- **linux**: **248 PASS**, **67 XFAIL**, **26 FAIL**, **29 SKIP** (updated 2026-11-07T11:37:55+00:00; ipv4: target `pcp-router:5351`, protocol `both`, profile `baseline`, lifecycle `on`; ipv6: target `pcp-router:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
+- **linux**: **257 PASS**, **67 XFAIL**, **22 FAIL**, **27 SKIP** (updated 2026-12-21T15:28:27+00:00; ipv4: target `pcp-router:5351`, protocol `both`, profile `udplite`, lifecycle `on`; ipv6: target `pcp-router:5351`, protocol `pcp`, profile `udplite`, lifecycle `on`)
 - **freebsd**: **203 PASS**, **62 XFAIL**, **24 FAIL**, **58 SKIP** (updated 2026-11-03T13:37:11+00:00; ipv4: target `127.0.0.1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`; ipv6: target `127.0.0.1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
-- **openbsd**: **218 PASS**, **62 XFAIL**, **18 FAIL**, **69 SKIP** (updated 2026-11-13T09:49:50+01:00; ipv4: target `172.28.8.1:5351`, protocol `both`, profile `baseline`, lifecycle `on`; ipv6: target `2001:db8:1:8::1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
+- **openbsd**: **217 PASS**, **61 XFAIL**, **18 FAIL**, **69 SKIP** (updated 2026-11-13T09:49:50+01:00; ipv4: target `172.28.8.1:5351`, protocol `both`, profile `baseline`, lifecycle `on`; ipv6: target `2001:db8:1:8::1:5351`, protocol `pcp`, profile `baseline`, lifecycle `on`)
+- Capture directory (linux, last run): `/pcp-wire-captures/2026-12-21_16-24-51.779818824_map-udplite-lifecycle`
 
 ## Results by section
 
@@ -88,6 +89,7 @@ Option parsing, duplicate handling, unknown options, and optional or mandatory e
 | prefer-failure-without-suggestion | pcp | ipv4 | PASS | PASS | PASS | Set PREFER_FAILURE without suggesting an external address or port. |
 | prefer-failure-without-suggestion | pcp | ipv6 | PASS | PASS | PASS | Set PREFER_FAILURE without suggesting an external address or port. |
 | prefer-failure-port-unavailable | pcp | ipv4 | PASS | PASS | PASS | Occupy a public UDP port, request it for another MAP with PREFER_FAILURE, require CANNOT_PROVIDE_EXTERNAL, and verify the first mapping remains intact. |
+| prefer-failure-renewal-other-port | pcp | ipv4 | FAIL | — | — | linux: step 2 (pcp_map): response matched none of the expected replies: unexpected pcp result code 0 |
 | third-party-disabled | pcp | ipv4 | PASS | PASS | PASS | Request THIRD_PARTY mapping while third-party requests are disabled. |
 | third-party-disabled | pcp | ipv6 | PASS | PASS | PASS | Request THIRD_PARTY mapping while third-party requests are disabled. |
 | filter-wrong-length | pcp | ipv4 | PASS | PASS | PASS | Send a FILTER option with an invalid payload length. |
@@ -413,27 +415,28 @@ Public address, mapping request validation, malformed traffic, and mutating UDP/
 | response-opcode-129-ignored | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.5: silently ignore packets with the response bit set, including mapping opcodes. |
 | response-opcode-130-ignored | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.5: silently ignore packets with the response bit set, including mapping opcodes. |
 | response-opcode-255-ignored | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.5: silently ignore packets with the response bit set, including mapping opcodes. |
-| unsupported-opcode-echo-body | natpmp | ipv4 | FAIL | FAIL | FAIL | linux: expected 12-byte response, got 8; freebsd: expected 12-byte response, got 8; openbsd: expected 12-byte response, got 8 |
-| refused-mapping-response-fields | natpmp | ipv4 | FAIL | FAIL | FAIL | linux: unassigned external port was 49000, expected 0; freebsd: unassigned external port was 49000, expected 0; openbsd: unassigned external port was 49000, expected 0 |
+| unsupported-opcode-echo-body | natpmp | ipv4 | PASS | FAIL | FAIL | freebsd: expected 12-byte response, got 8; openbsd: expected 12-byte response, got 8 |
+| unsupported-opcode-echo-bytes-4-to-7 | natpmp | ipv4 | PASS | — | — | RFC 6886 §3.5: echo the entire unsupported-opcode request; bytes 4..7 are the request's, not an epoch. |
+| refused-mapping-response-fields | natpmp | ipv4 | PASS | FAIL | FAIL | freebsd: unassigned external port was 49000, expected 0; openbsd: unassigned external port was 49000, expected 0 |
 | reserved-mapping-bits-ignored | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: ignore nonzero reserved request bits and grant an otherwise valid mapping. |
 | udp-delete-idempotent-and-ignore-public-port | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.4: ignore the suggested public port when deleting; repeated deletion returns success, private port, external port zero and lifetime zero. |
-| udp-retry-changed-suggestion | natpmp | ipv4 | FAIL | FAIL | FAIL | linux: step 2 (natpmp): response matched none of the expected replies: external_port was 49111, expected 49011; freebsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49111, expected 49011; openbsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49111, expected 49011 |
+| udp-retry-changed-suggestion | natpmp | ipv4 | PASS | FAIL | FAIL | freebsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49111, expected 49011; openbsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49111, expected 49011 |
 | udp-identical-retry | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: retransmitting an identical mapping request preserves the public port. |
 | udp-short-lease-not-increased | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: a one-second request should not be granted a longer lifetime (SHOULD NOT). |
 | tcp-delete-idempotent-and-ignore-public-port | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.4: ignore the suggested public port when deleting; repeated deletion returns success, private port, external port zero and lifetime zero. |
-| tcp-retry-changed-suggestion | natpmp | ipv4 | FAIL | FAIL | FAIL | linux: step 2 (natpmp): response matched none of the expected replies: external_port was 49112, expected 49012; freebsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49112, expected 49012; openbsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49112, expected 49012 |
+| tcp-retry-changed-suggestion | natpmp | ipv4 | PASS | FAIL | FAIL | freebsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49112, expected 49012; openbsd: step 2 (natpmp): response matched none of the expected replies: external_port was 49112, expected 49012 |
 | tcp-identical-retry | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: retransmitting an identical mapping request preserves the public port. |
 | tcp-short-lease-not-increased | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: a one-second request should not be granted a longer lifetime (SHOULD NOT). |
 | same-protocol-conflict-retry | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: a public-port conflict gets another port; retransmission keeps that alternate port and does not displace the first mapping. |
 | same-client-tcp-udp-companion-port | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §3.3: the same client can map TCP and UDP to the same public port; deleting UDP must preserve the TCP mapping. |
 | public-address-epoch-monotonic | natpmp | ipv4 | PASS | PASS | PASS | RFC 6886 §§3.2, 3.6: repeated public-address replies use a nondecreasing epoch. This checks continuity, not clock rate or reset behavior. |
-| udp-delete-all-preserves-tcp | natpmp | ipv4 | SKIP | SKIP | SKIP | linux: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL), natpmp/tcp-retry-changed-suggestion (FAIL); freebsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL), natpmp/tcp-retry-changed-suggestion (FAIL); openbsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL), natpmp/tcp-retry-changed-suggestion (FAIL) |
-| udp-mapping-expires | natpmp | ipv4 | SKIP | SKIP | SKIP | linux: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL); freebsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL); openbsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL) |
+| udp-delete-all-preserves-tcp | natpmp | ipv4 | PASS | SKIP | SKIP | freebsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL), natpmp/tcp-retry-changed-suggestion (FAIL); openbsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL), natpmp/tcp-retry-changed-suggestion (FAIL) |
+| udp-mapping-expires | natpmp | ipv4 | PASS | SKIP | SKIP | freebsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL); openbsd: prerequisite did not pass: natpmp/udp-retry-changed-suggestion (FAIL) |
 | udp-delete-mapping-with-other-public-port | natpmp | ipv4 | PASS | — | PASS | RFC 6886 §3.4: a deletion finds the mapping by its private port; with a public port other than the private port the mapping is removed and its public port can be used again. |
 
 ### Lease files across a daemon restart and expiry
 
-The daemon records its PCP and NAT-PMP mappings in lease_file (IPv4) and lease_file6 (IPv6) and creates them again after a restart. The driver runs each lease-restart case in two phases, restarting the daemon in between: "create" makes the mappings and checks the lease file lines (and keeps them), "verify" checks that the same lines are back, then deletes the mappings. The lease-expiry cases need the short-lifetime profile (pcp_min_lifetime_override=2).
+The daemon records its PCP and NAT-PMP mappings in lease_file (IPv4) and lease_file6 (IPv6) and creates them again after a restart. Each lease-restart case makes the mappings and checks the lease file lines, has the driver restart the daemon, checks that the same lines and firewall rules are back, then deletes the mappings. The lease-expiry cases need the short-lifetime profile (pcp_min_lifetime_override=2).
 
 | Case | Protocol | Family | linux | freebsd | openbsd | Result / note |
 |---|---|---|---|---|---|---|

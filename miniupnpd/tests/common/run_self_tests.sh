@@ -37,8 +37,11 @@ check "run result" common sh test_e2e_result.sh
 check "missing runner" common sh test_runner.sh
 check "machine addresses" common sh test_machines.sh
 check "Docker machines" daemon_options sh test_docker_machines.sh
+check "VM machine groups" pcp_wire sh test_vm_machines.sh
 check "traffic agent" common python3 traffic_agent.py --self-test
 check "pcp_wire runner" pcp_wire python3 run_pcp_wire_cases.py --self-test
+# an empty selection still lists a group, whose run writes the empty results
+check "pcp_wire empty selection" pcp_wire sh -c 'python3 run_pcp_wire_cases.py --list-machines --family ipv6 --protocol pcp --allow-empty-selection --case public-address | grep -q "^default "'
 check "common tools" common/tools python3 -m unittest discover -p 'test_*.py'
 check "pcp_wire tools" pcp_wire/tools python3 -m unittest discover -p 'test_*.py'
 check "pcp_e2e runner" pcp_e2e python3 run_pcp_e2e_cases.py --self-test

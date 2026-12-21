@@ -20,6 +20,7 @@ set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH='' cd -- "$SCRIPT_DIR/../../.." && pwd)
+ROOT=$REPO_ROOT # e2e_lib.sh
 E2E=$REPO_ROOT/miniupnpd/tests/pcp_e2e/run-openbsd.sh
 SLOT=8
 KEEP_VM=0

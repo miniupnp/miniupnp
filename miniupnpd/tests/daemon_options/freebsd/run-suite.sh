@@ -18,7 +18,8 @@ RUNNER=$HERE/run_daemon_options_cases.py
 WORK=/tmp/daemon-options
 LOG=$WORK/miniupnpd.log
 CALLS=$WORK/calls
-LAN4=172.28.41 LAN6=2001:db8:1:: WAN4=198.51.100 WAN6=2001:db8:9000::
+fixture_plan=$(python3 "$HERE/../common/address_plan.py" daemon-options-vm) || exit 2
+eval "$fixture_plan"
 LEASES="/var/tmp/miniupnpd.leases /var/tmp/miniupnpd.leases6 /var/tmp/other.leases /var/tmp/pinholes.leases"
 STATUS=0
 OS=$(uname)

@@ -20,8 +20,8 @@ e2e_timestamp_output() {
 }
 
 # e2e_address_plan SLOT: the addresses of one fixture, so fixtures run side by side (Docker refuses
-# networks whose subnets overlap: bridges share the routing table of the host). Slots 1-128; the slot
-# is the third octet of both /24s.
+# networks whose subnets overlap: bridges share the routing table of the host). Slots 1-128; the plan is
+# the slot entry of common/address-plan.yaml. Reads ROOT.
 # Sets LAN4 / WAN4 (the first three octets of the /24s), LAN6 / WAN6 (the /64 prefixes, ending in
 # "::"), LAN6_PREFIX / WAN6_PREFIX (the same without it) and SLOT_SSH_PORT. A host is "$LAN4.12" or "${LAN6}12"; the router is .1 / ::1 on both sides.
 e2e_address_plan() {
@@ -31,8 +31,11 @@ e2e_address_plan() {
   if [ "$1" -lt 1 ] || [ "$1" -gt 128 ]; then
     echo "unknown fixture slot: $1 (1-128)" >&2; exit 2
   fi
-  LAN4=172.28.$1; WAN4=6.18.$1    # public space, so the daemon sees a normal WAN address
-  LAN6=2001:db8:1:$1::; WAN6=2001:db8:9000:$1::
+  # the slot plan of address-plan.yaml, read once: reserve_slot tries one slot after the other
+  [ -n "${SLOT_PLAN:-}" ] || SLOT_PLAN=$(python3 "$ROOT/miniupnpd/tests/common/address_plan.py" slot) || exit 2
+  eval "$SLOT_PLAN"
+  LAN4=${LAN4%%\{slot\}*}$1${LAN4#*\{slot\}}; WAN4=${WAN4%%\{slot\}*}$1${WAN4#*\{slot\}}
+  LAN6=${LAN6%%\{slot\}*}$1${LAN6#*\{slot\}}; WAN6=${WAN6%%\{slot\}*}$1${WAN6#*\{slot\}}
   LAN6_PREFIX=${LAN6%::}; WAN6_PREFIX=${WAN6%::}
   SLOT_SSH_PORT=$((2230 + $1))
 }

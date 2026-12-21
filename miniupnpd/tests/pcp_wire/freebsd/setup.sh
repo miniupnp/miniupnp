@@ -11,6 +11,8 @@ set -eu
 
 WORK=/tmp/pcp-fixture
 . "$(dirname -- "$0")/../../common/guest_lib.sh"
+fixture_plan=$(python3 "$(dirname -- "$0")/../../common/address_plan.py" pcp-wire-jail) || exit 2
+eval "$fixture_plan"
 rm -rf "$WORK"
 mkdir -p "$WORK"
 
@@ -35,29 +37,29 @@ for n in 0 1 2; do
 done
 # epair0 = LAN1, epair1 = LAN2, epair2 = WAN
 ifconfig epair0a up
-ifconfig epair0a inet 192.168.1.1/24
-ifconfig epair0a inet6 fd42:1::1/64
+ifconfig epair0a inet "$LAN4.1/24"
+ifconfig epair0a inet6 "${LAN6}1/64"
 ifconfig epair0b up
 ifconfig epair1a up
 ifconfig epair1a inet 192.168.2.1/24
 ifconfig epair1a inet6 fd42:2::1/64
 ifconfig epair1b up
 ifconfig epair2a up
-ifconfig epair2a inet 198.51.100.1/24
-ifconfig epair2a inet6 fd42:3::1/64
+ifconfig epair2a inet "$WAN4.1/24"
+ifconfig epair2a inet6 "${WAN6}1/64"
 ifconfig epair2b up
-ifconfig epair2b inet 198.51.100.2/24
-ifconfig epair2b inet6 fd42:3::2/64
+ifconfig epair2b inet "$WAN4.2/24"
+ifconfig epair2b inet6 "${WAN6}2/64"
 sleep 3 # let IPv6 DAD finish
 
 freebsd_clear_default_routes
 
 # Like a real router, send the default route out of the WAN so multicast
 # without an explicit output interface would leave through it.
-route -n add -net default 198.51.100.2 >/dev/null 2>&1 \
-	|| route -n change -net default 198.51.100.2
-route -n add -inet6 default fd42:3::2 >/dev/null 2>&1 \
-	|| route -n change -inet6 default fd42:3::2
+route -n add -net default "$WAN4.2" >/dev/null 2>&1 \
+	|| route -n change -net default "$WAN4.2"
+route -n add -inet6 default "${WAN6}2" >/dev/null 2>&1 \
+	|| route -n change -inet6 default "${WAN6}2"
 
 # nat-anchor: the NAT rules of the PCP PEER mappings are in the anchor
 cat >"$WORK/pf.conf" <<'PF'

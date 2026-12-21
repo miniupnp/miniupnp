@@ -16,8 +16,9 @@ HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 RESULTS=$(CDPATH='' cd -- "$1" && pwd)
 WORK=/tmp/pcp-fixture
 JAIL=client # bsd_exec client
-# the LAN of setup.sh, for vm_runs (machine_extras, bsd_machines)
-LAN4=192.168.1 LAN6=fd42:1::
+# the LAN of setup.sh, also for vm_runs (machine_extras, bsd_machines)
+fixture_plan=$(python3 "$HERE/../common/address_plan.py" pcp-wire-jail) || exit 2
+eval "$fixture_plan"
 CLIENT_IF=epair0b
 . "$HERE/../common/guest_lib.sh"
 
