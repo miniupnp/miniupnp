@@ -16,6 +16,7 @@ LEASE6=${LEASE_BASE}6
 CALLS=$(mktemp -d "$WORK/calls.XXXXXX")
 . "$HERE/../common/e2e_lib.sh"
 . "$HERE/../common/guest_lib.sh"
+. "$HERE/freebsd/daemon.sh"
 # shellcheck disable=SC2034 # read by e2e_address_plan
 ROOT=$(CDPATH='' cd -- "$HERE/../../.." && pwd)
 e2e_address_plan "${PCP_TEST_SLOT:-}"
@@ -59,21 +60,7 @@ runner() {
 start_daemon() {
 	grep -v '^max_lifetime' "$WORK/miniupnpd.conf" >"$WORK/lease.conf"
 	{ echo "max_lifetime=7200"; echo "lease_file=$LEASE_BASE"; echo "lease_file6=$LEASE6"; printf '%s\n' "$1"; } >>"$WORK/lease.conf"
-	miniupnpd/miniupnpd -d -f "$WORK/lease.conf" >>"$LOG" 2>&1 &
-	daemon=$!
-	attempt=0
-	while [ "$attempt" -lt 20 ]; do
-		if runner ipv4 --protocol natpmp --case public-address --status-file "$WORK/readiness.md" \
-		    >/dev/null 2>&1; then
-			return 0
-		fi
-		kill -0 "$daemon" 2>/dev/null || break
-		attempt=$((attempt + 1))
-		sleep 1
-	done
-	echo "FAIL: miniupnpd did not answer on $LAN4.1:5351" >&2
-	tail -20 "$LOG" >&2
-	return 1
+	wire_start "$WORK/lease.conf" "$LOG"
 }
 # stop_daemon : the rules of the anchor are lost, as after a reboot; the lease file stays
 stop_daemon() {

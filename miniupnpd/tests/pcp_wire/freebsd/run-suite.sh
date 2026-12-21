@@ -22,6 +22,7 @@ ROOT=$(CDPATH='' cd -- "$HERE/../../.." && pwd)
 . "$HERE/../common/e2e_lib.sh"
 e2e_address_plan "${PCP_TEST_SLOT:-}"
 . "$HERE/../common/guest_lib.sh"
+. "$HERE/freebsd/daemon.sh"
 
 daemon=
 cleanup() {
@@ -36,28 +37,8 @@ LEASE_BASE=$WORK/suite.leases
 LEASE6=${LEASE_BASE}6
 rm -f "$LEASE_BASE" "$LEASE6"
 { cat "$WORK/miniupnpd.conf"; echo "lease_file=$LEASE_BASE"; echo "lease_file6=$LEASE6"; } >"$WORK/suite.conf"
-miniupnpd/miniupnpd -d -f "$WORK/suite.conf" >"$RESULTS/suite-miniupnpd.log" 2>&1 &
-daemon=$!
-
 runner() { bsd_exec client python3 "$HERE/run_pcp_wire_cases.py" --port 5351 "$@"; }
-
-ready=0
-attempt=0
-while [ "$attempt" -lt 20 ]; do
-	if runner --host "$LAN4.1" --protocol natpmp --case public-address \
-	    --status-file "$WORK/readiness.md" >/dev/null 2>&1; then
-		ready=1
-		break
-	fi
-	kill -0 "$daemon" 2>/dev/null || break
-	attempt=$((attempt + 1))
-	sleep 1
-done
-if [ "$ready" -ne 1 ]; then
-	echo "miniupnpd did not answer on $LAN4.1:5351" >&2
-	cat "$RESULTS/suite-miniupnpd.log" >&2
-	exit 1
-fi
+wire_start "$WORK/suite.conf" "$RESULTS/suite-miniupnpd.log" || exit 1
 
 status=0
 vm_runs --host "$LAN4.1" --family ipv4 --mutating --platform "$PLATFORM" --state-file "$LEASE_BASE" --state-file "$LEASE6" \
