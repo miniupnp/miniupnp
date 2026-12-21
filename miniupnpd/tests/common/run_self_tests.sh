@@ -40,6 +40,7 @@ check "pcp_wire runner" pcp_wire python3 run_pcp_wire_cases.py --self-test
 check "common tools" common/tools python3 -m unittest discover -p 'test_*.py'
 check "pcp_wire tools" pcp_wire/tools python3 -m unittest discover -p 'test_*.py'
 check "pcp_e2e runner" pcp_e2e python3 run_pcp_e2e_cases.py --self-test
+check "daemon_options unit tests" daemon_options python3 -m unittest test_daemon_options
 check "daemon_options runner" daemon_options python3 run_daemon_options_cases.py --self-test
 check "upnp_wire runner" upnp_wire python3 run_upnp_wire_cases.py --self-test
 check "upnp_e2e runner" upnp_e2e python3 run_upnp_e2e_cases.py --self-test
