@@ -99,11 +99,7 @@ restart_daemon() {
 
 run_tests() {
 	runner "$@" --router-call-dir "$CALLS" &
-	runner_pid=$!
-	while kill -0 "$runner_pid" 2>/dev/null; do
-		e2e_serve_router_calls "$CALLS" || sleep 0.05
-	done
-	wait "$runner_pid"
+	e2e_serve_process "$!" "$CALLS"
 }
 
 # run_profile PROFILE EXTRA_CONF CASE... : a daemon with other settings

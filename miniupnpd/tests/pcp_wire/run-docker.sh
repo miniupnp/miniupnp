@@ -241,11 +241,7 @@ run_group() {
 		return
 	fi
 	"$DOCKER_BIN" run --rm --name "$RUNNER_CONTAINER" --network "$NETWORK" --ip "$LAN4.2" --ip6 "${LAN6}2" "$@" &
-	runner_pid=$!
-	while kill -0 "$runner_pid" 2>/dev/null; do
-		e2e_serve_router_calls "$CALL_DIR" || sleep 0.05
-	done
-	wait "$runner_pid"
+	e2e_serve_process "$!" "$CALL_DIR"
 }
 
 wait_for_daemon() {

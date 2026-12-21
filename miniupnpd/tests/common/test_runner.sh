@@ -6,7 +6,7 @@ unset E2E_RUNNER
 ROOT=$(CDPATH='' cd -- "$HERE/../../.." && pwd) # e2e_lib.sh
 # shellcheck source=/dev/null
 . "$HERE/e2e_lib.sh"
-for action in e2e_start_family e2e_write_report; do
+for action in e2e_start_family e2e_run_family e2e_run_families e2e_write_report; do
   rc=0
   message=$("$action" 2>&1) || rc=$?
   [ "$rc" = 2 ] && [ "$message" = "The driver must set E2E_RUNNER" ] || {

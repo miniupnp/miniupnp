@@ -417,6 +417,15 @@ e2e_serve_runner() {
   done
 }
 
+# e2e_serve_process PID DIRECTORY: answer the router calls in DIRECTORY while the runner in the background,
+# process PID of this shell, runs; then its exit status.
+e2e_serve_process() {
+  while kill -0 "$1" 2>/dev/null; do
+    e2e_serve_router_calls "$2" || sleep 0.05
+  done
+  wait "$1"
+}
+
 # e2e_collect_runner LOG [CONTAINER]: the end of the runner container (default RUNNER): its exit status in
 # runner_exit, its log in LOG.
 e2e_collect_runner() {
@@ -468,7 +477,9 @@ wire_machines() {
 # RUNNER-FAMILY. It takes the selected cases of FAMILY, as the client .2 (::2); the container's address of
 # the other family is .4 (::4), so the runners of both families can run at once. Its log goes to
 # RUN_DIR/runner-FAMILYPART.log and its rows to results-FAMILYPART.tsv (e2e_end_family). Uses DIR,
-# E2E_RUNNER, E2E_RUNNER_ARGS, LAN, RUNNER; RUN_DIR is /out in the container.
+# E2E_RUNNER, E2E_RUNNER_ARGS, LAN, LAN4, LAN6, RUNNER, SELECTED_CASES; RUN_DIR is /out in the container.
+# E2E_ROUTE routes the caller to WAN4 / WAN6 (with E2E_CLIENT6, its NAT66 address); else second (from
+# wire_machines, empty for none) adds the second caller.
 e2e_start_family() {
   e2e_require_runner
   family=$1 part=$2; shift 2
@@ -478,7 +489,7 @@ e2e_start_family() {
   if [ -n "${E2E_ROUTE:-}" ]; then
     if [ "$family" = ipv4 ]; then route=$WAN4.0/24
     else route=${WAN6}/64 extra=${E2E_CLIENT6:+$E2E_CLIENT6/64}; fi
-  elif [ -n "$second" ]; then
+  elif [ -n "${second:-}" ]; then
     if [ "$family" = ipv4 ]; then extra=$LAN4.$second/24
     else extra=$LAN6$second/64; fi
     set -- "$@" --second-client "${extra%/*}"
@@ -517,6 +528,7 @@ e2e_end_family() {
 # agents and the peer addresses come from the driver's external, unowned_ip, lanip, *_url and *_ip. The
 # driver's e2e_case_start and e2e_case_end take its steps around each case (router_call).
 e2e_run_family() {
+  e2e_require_runner
   family=$1; shift
   # shellcheck disable=SC2086
   plans=$(python3 "$DIR/$E2E_RUNNER" --list-machines --family "$family" ${E2E_RUNNER_ARGS:-} ${E2E_UPNP:+--enable-upnp})
@@ -543,6 +555,7 @@ EOF
 # runs at that moment, so these run first, one family after the other (--restart-cases only); then the
 # other cases of both families at once (--restart-cases skip).
 e2e_run_families() {
+  e2e_require_runner
   # shellcheck disable=SC2086
   plans=$(python3 "$DIR/$E2E_RUNNER" --list-machines ${E2E_RUNNER_ARGS:-})
   while read -r machines plan <&3; do  # fd 3: a command in the loop, as ssh, may read stdin
@@ -555,6 +568,9 @@ $plans
 EOF
 }
 
+# e2e_wire_group RUNNER OPTION ...: the runners of one machine group of the wire suites, named by
+# machines: the cases that restart the daemon one family after the other, then the others of both families
+# at once. Uses what e2e_start_family uses.
 e2e_wire_group() {
   for family in ipv4 ipv6; do
     e2e_start_family "$family" "-$machines-restart" --restart-cases only "$@"
