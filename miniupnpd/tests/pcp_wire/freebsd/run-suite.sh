@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs inside the FreeBSD VM as root, from the daemon tree, after setup.sh.
+# Runs inside the FreeBSD or OpenBSD VM as root, from the daemon tree, after setup.sh.
 #
 #   run-suite.sh RESULTS_DIR
 #
@@ -7,28 +7,25 @@
 # be a different host: the daemon works out which LAN a request came from by
 # routing to the sender, and for the router's own address that route is lo0, so
 # a runner on the router itself is ignored over IPv6 ("not from a LAN").
-# epair0b therefore moves into a vnet jail that shares the root filesystem (and
-# so the runner and Python), which plays the Docker harness's client container.
+# The runner runs in the client host of setup.sh (a bsd_host, which shares the
+# root filesystem, and so the runner and Python): the Docker harness's client container.
 set -eu
 
 [ "$#" -eq 1 ] || { echo "usage: $0 RESULTS_DIR" >&2; exit 2; }
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 RESULTS=$(CDPATH='' cd -- "$1" && pwd)
 WORK=/tmp/pcp-fixture
-JAIL=client # bsd_exec client
-# the LAN of setup.sh, also for vm_runs (machine_extras, bsd_machines)
+# the topology of setup.sh, also for vm_runs (machine_extras, bsd_machines)
+. "$WORK/topology.env"
 # shellcheck disable=SC2034 # read by e2e_address_plan
 ROOT=$(CDPATH='' cd -- "$HERE/../../.." && pwd)
 . "$HERE/../common/e2e_lib.sh"
 e2e_address_plan "${PCP_TEST_SLOT:-}"
-CLIENT_IF=epair0b
 . "$HERE/../common/guest_lib.sh"
 
 daemon=
 cleanup() {
 	[ -n "$daemon" ] && kill "$daemon" 2>/dev/null || true
-	jail -r "$JAIL" >/dev/null 2>&1 || true
-	ifconfig epair0b up >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -42,10 +39,7 @@ rm -f "$LEASE_BASE" "$LEASE6"
 miniupnpd/miniupnpd -d -f "$WORK/suite.conf" >"$RESULTS/suite-miniupnpd.log" 2>&1 &
 daemon=$!
 
-freebsd_make_jail "$JAIL" "$CLIENT_IF" "$LAN4.2" "${LAN6}2"
-sleep 3 # let IPv6 DAD finish
-
-runner() { jexec "$JAIL" python3 "$HERE/run_pcp_wire_cases.py" --port 5351 "$@"; }
+runner() { bsd_exec client python3 "$HERE/run_pcp_wire_cases.py" --port 5351 "$@"; }
 
 ready=0
 attempt=0
@@ -66,9 +60,9 @@ if [ "$ready" -ne 1 ]; then
 fi
 
 status=0
-vm_runs --host "$LAN4.1" --family ipv4 --mutating --platform freebsd --state-file "$LEASE_BASE" --state-file "$LEASE6" \
+vm_runs --host "$LAN4.1" --family ipv4 --mutating --platform "$PLATFORM" --state-file "$LEASE_BASE" --state-file "$LEASE6" \
 	--status-file "$RESULTS/status.md" --status-data-file "$RESULTS/status-data.json" || status=1
-vm_runs --host "${LAN6}1" --family ipv6 --protocol pcp --allow-empty-selection --platform freebsd \
+vm_runs --host "${LAN6}1" --family ipv6 --protocol pcp --allow-empty-selection --platform "$PLATFORM" \
 	--state-file "$LEASE_BASE" --state-file "$LEASE6" \
 	--status-file "$RESULTS/status.md" --status-data-file "$RESULTS/status-data.json" || status=1
 exit "$status"

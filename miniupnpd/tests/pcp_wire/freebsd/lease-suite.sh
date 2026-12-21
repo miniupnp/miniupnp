@@ -1,16 +1,16 @@
 #!/bin/sh
-# Runs inside the FreeBSD VM as root, from the daemon tree, after setup.sh.
+# Runs inside the FreeBSD or OpenBSD VM as root, from the daemon tree, after setup.sh.
 #
 #   lease-suite.sh RESULTS_DIR
 #
-# The client jail shares the router's file system for router calls.
+# The client host of setup.sh shares the router's file system for router calls.
 set -eu
 
 [ "$#" -eq 1 ] || { echo "usage: $0 RESULTS_DIR" >&2; exit 2; }
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 RESULTS=$(CDPATH='' cd -- "$1" && pwd)
 WORK=/tmp/pcp-fixture
-JAIL=pcpclient
+. "$WORK/topology.env"
 LEASE_BASE=$WORK/miniupnpd.leases
 LEASE6=${LEASE_BASE}6
 CALLS=$(mktemp -d "$WORK/calls.XXXXXX")
@@ -25,8 +25,6 @@ daemon=
 cleanup() {
 	rm -rf "$CALLS"
 	[ -n "$daemon" ] && kill "$daemon" 2>/dev/null || true
-	jail -r "$JAIL" >/dev/null 2>&1 || true
-	ifconfig epair0b up >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -42,24 +40,17 @@ flush_anchor() {
 }
 flush_anchor
 
-jail -c name="$JAIL" path=/ host.hostname="$JAIL" persist vnet vnet.interface=epair0b
-jexec "$JAIL" ifconfig lo0 127.0.0.1/8 up
-jexec "$JAIL" ifconfig epair0b up
-jexec "$JAIL" ifconfig epair0b inet "$LAN4.2/24"
-jexec "$JAIL" ifconfig epair0b inet6 "${LAN6}2/64"
-sleep 3 # let IPv6 DAD finish
-
 # runner FAMILY ARGS... : the YAML runner in the jail
 runner() {
 	runner_family=$1
 	shift
 	if [ "$runner_family" = ipv6 ]; then
-		jexec "$JAIL" python3 "$HERE/run_pcp_wire_cases.py" --port 5351 --host "${LAN6}1" --family ipv6 \
-			--protocol pcp --allow-empty-selection --platform freebsd --state-file "$LEASE_BASE" --state-file "$LEASE6" \
+		bsd_exec client python3 "$HERE/run_pcp_wire_cases.py" --port 5351 --host "${LAN6}1" --family ipv6 \
+			--protocol pcp --allow-empty-selection --platform "$PLATFORM" --state-file "$LEASE_BASE" --state-file "$LEASE6" \
 			--status-file "$RESULTS/status.md" --status-data-file "$RESULTS/status-data.json" "$@"
 	else
-		jexec "$JAIL" python3 "$HERE/run_pcp_wire_cases.py" --port 5351 --host "$LAN4.1" --family ipv4 \
-			--mutating --platform freebsd --state-file "$LEASE_BASE" --state-file "$LEASE6" \
+		bsd_exec client python3 "$HERE/run_pcp_wire_cases.py" --port 5351 --host "$LAN4.1" --family ipv4 \
+			--mutating --platform "$PLATFORM" --state-file "$LEASE_BASE" --state-file "$LEASE6" \
 			--status-file "$RESULTS/status.md" --status-data-file "$RESULTS/status-data.json" "$@"
 	fi
 }

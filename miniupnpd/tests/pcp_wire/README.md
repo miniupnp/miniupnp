@@ -214,12 +214,13 @@ fills the `freebsd` column:
 
 It boots a throwaway FreeBSD VM under QEMU (KVM when available, `../common/freebsd_vm.sh`, the
 newest release unless `--freebsd-version` or `PCP_TEST_FREEBSD_VERSION` names one) and runs
-`freebsd/ci.sh` inside it: build miniupnpd with pf on an `epair(4)` router
-topology (a WAN and two LANs, default route out of the WAN), run the whole YAML
-suite from a client jail on LAN1, then the cases that restart the daemon. The
-client is a vnet jail because the daemon decides which LAN a request came from by
-routing to the sender; for the router's own address that route is `lo0`, so a
-runner on the router itself is ignored over IPv6. Requires `qemu-system-x86_64`,
+`freebsd/ci.sh` inside it: build miniupnpd with pf on a router topology (a WAN
+and two LANs, default route out of the WAN, `bsd_switch` and `bsd_host` of
+`../common/guest_lib.sh`), run the whole YAML suite from the client host on LAN1,
+then the cases that restart the daemon. The client is a host of its own (a vnet
+jail) because the daemon decides which LAN a request came from by routing to the
+sender; for the router's own address that route is `lo0`, so a runner on the
+router itself is ignored over IPv6. Requires `qemu-system-x86_64`,
 `qemu-img`, `xz`, `curl`, `ssh` and `xorriso`/`genisoimage`/`mkisofs` on the host;
 the headers of the script and of `../common/freebsd_vm.sh` list the environment variables. The first run builds a
 cached VM image with the build tools, Python and PyYAML. Results, captures and
@@ -228,20 +229,16 @@ logs go to `.tmp/ci/out/freebsd/announce/`, and the merged `status.md` is update
 The OpenBSD wrapper fills the `openbsd` column:
 
 ```sh
-./miniupnpd/tests/pcp_wire/run-openbsd.sh --slot 8
+./miniupnpd/tests/pcp_wire/run-openbsd.sh
 ```
 
-OpenBSD has no vnet jail to hold the client in the VM, so this wrapper uses the kept fixture of
-`../pcp_e2e/run-openbsd.sh` (the VM with its LAN and WAN on Docker bridges) and runs the runner on
-the host, a LAN host of the fixture. The daemon runs without UPnP, as in the FreeBSD VM, and the
-runner reads its lease files over SSH. The cases that restart the daemon or renumber the WAN need a
-fixture command this wrapper does not provide; they are SKIP. Logs go to
-`.tmp/ci/out/openbsd/wire/`.
+It runs the same `freebsd/ci.sh` in an OpenBSD VM. OpenBSD has no vnet jail, so
+each host is a routing domain (`rdomain(4)`). Logs go to `.tmp/ci/out/openbsd/wire/`.
 
 Features a platform's daemon cannot offer are declared per run with
 `--unsupported FEATURE` and tagged in the YAML with `requires`; those cases are
-reported as SKIP. The FreeBSD run passes `--unsupported pcp-peer`: PCP PEER is
-only built with the netfilter backend.
+reported as SKIP. The BSD runs build PCP PEER when the daemon has it on pf
+(`freebsd_peer_option` in `../common/guest_lib.sh`), and pass no `--unsupported`.
 
 ### Cases that restart the daemon
 

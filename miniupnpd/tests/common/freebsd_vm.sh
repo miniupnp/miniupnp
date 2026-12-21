@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run a command of a test suite in a throwaway FreeBSD or OpenBSD VM (QEMU), for the BSD drivers of
-# the suites (pcp_wire/run-freebsd.sh, daemon_options/run-freebsd.sh, daemon_options/run-openbsd.sh):
+# the suites (pcp_wire/run-freebsd.sh, pcp_wire/run-openbsd.sh, daemon_options/run-freebsd.sh,
+# daemon_options/run-openbsd.sh):
 # boot the VM, copy the checkout
 # into /root/miniupnp, run the command there as root and bring its results back. The VM steps
 # are those of vm_lib.sh, which pcp_e2e/run-freebsd.sh uses as well.

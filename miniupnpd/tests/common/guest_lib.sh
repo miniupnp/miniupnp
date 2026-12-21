@@ -42,7 +42,9 @@ freebsd_clear_default_routes() {
 #                                       the interface of the router on it (where pf and miniupnpd are).
 #   bsd_host NAME SWITCH ADDRESS4 ADDRESS6 [ROUTER4 ROUTER6]
 #                                       a host on the network SWITCH (a NAME of bsd_switch), with its
-#                                       addresses and default routes. Sets HOST_IF, its interface.
+#                                       addresses and default routes. Sets HOST_IF, its interface,
+#                                       and HOST_PORT, its port on the switch (in the router's stack:
+#                                       a capture there sees what the host sends and receives).
 #   bsd_exec NAME COMMAND...            run COMMAND in the host NAME
 #   bsd_remove NAME                     remove the host NAME and stop its processes
 BSD_HOSTS=/tmp/bsd-hosts
@@ -90,6 +92,7 @@ bsd_host() {
 		freebsd_make_jail "$name" "$HOST_IF" "$@"
 		echo "jail $outer $HOST_IF" >"$BSD_HOSTS/host-$name"
 	fi
+	HOST_PORT=$outer
 }
 bsd_exec() {
 	name=$1
