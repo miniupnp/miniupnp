@@ -23,7 +23,8 @@ e2e_timestamp_output() {
 # networks whose subnets overlap: bridges share the routing table of the host). Slots 1-128; the plan is
 # the slot entry of common/address-plan.yaml. Reads ROOT.
 # Sets LAN4 / WAN4 (the first three octets of the /24s), LAN6 / WAN6 (the /64 prefixes, ending in
-# "::"), LAN6_PREFIX / WAN6_PREFIX (the same without it) and SLOT_SSH_PORT. A host is "$LAN4.12" or "${LAN6}12"; the router is .1 / ::1 on both sides.
+# "::"), LAN6_PREFIX / WAN6_PREFIX (the same without it), RESERVED_WAN4 (a reserved WAN address) and
+# SLOT_SSH_PORT. A host is "$LAN4.12" or "${LAN6}12"; the router is .1 / ::1 on both sides.
 e2e_address_plan() {
   case "$1" in
     ''|*[!0-9]*) echo "unknown fixture slot: $1 (1-128)" >&2; exit 2 ;;

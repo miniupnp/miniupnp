@@ -10,9 +10,12 @@
 set -eu
 
 WORK=/tmp/pcp-fixture
-. "$(dirname -- "$0")/../../common/guest_lib.sh"
-fixture_plan=$(python3 "$(dirname -- "$0")/../../common/address_plan.py" pcp-wire-jail) || exit 2
-eval "$fixture_plan"
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+# shellcheck disable=SC2034 # read by e2e_address_plan
+ROOT=$(CDPATH='' cd -- "$HERE/../../.." && pwd)
+. "$HERE/../common/guest_lib.sh"
+. "$HERE/../common/e2e_lib.sh"
+e2e_address_plan "${PCP_TEST_SLOT:-}"
 rm -rf "$WORK"
 mkdir -p "$WORK"
 

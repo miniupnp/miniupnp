@@ -6,7 +6,7 @@ import sys
 
 from lib_test import load_yaml
 
-VARIABLES = {"lan4": "LAN4", "lan6": "LAN6", "wan4": "WAN4", "wan6": "WAN6"}
+VARIABLES = {"lan4": "LAN4", "lan6": "LAN6", "wan4": "WAN4", "wan6": "WAN6", "reserved_wan4": "RESERVED_WAN4"}
 
 
 def main(name):

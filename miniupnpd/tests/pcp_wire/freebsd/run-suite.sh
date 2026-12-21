@@ -17,8 +17,10 @@ RESULTS=$(CDPATH='' cd -- "$1" && pwd)
 WORK=/tmp/pcp-fixture
 JAIL=client # bsd_exec client
 # the LAN of setup.sh, also for vm_runs (machine_extras, bsd_machines)
-fixture_plan=$(python3 "$HERE/../common/address_plan.py" pcp-wire-jail) || exit 2
-eval "$fixture_plan"
+# shellcheck disable=SC2034 # read by e2e_address_plan
+ROOT=$(CDPATH='' cd -- "$HERE/../../.." && pwd)
+. "$HERE/../common/e2e_lib.sh"
+e2e_address_plan "${PCP_TEST_SLOT:-}"
 CLIENT_IF=epair0b
 . "$HERE/../common/guest_lib.sh"
 
@@ -63,8 +65,6 @@ if [ "$ready" -ne 1 ]; then
 	exit 1
 fi
 
-# shellcheck source=/dev/null
-. "$HERE/../common/e2e_lib.sh"
 status=0
 vm_runs --host "$LAN4.1" --family ipv4 --mutating --platform freebsd --state-file "$LEASE_BASE" --state-file "$LEASE6" \
 	--status-file "$RESULTS/status.md" --status-data-file "$RESULTS/status-data.json" || status=1

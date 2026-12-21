@@ -16,8 +16,9 @@ LEASE6=${LEASE_BASE}6
 CALLS=$(mktemp -d "$WORK/calls.XXXXXX")
 . "$HERE/../common/e2e_lib.sh"
 . "$HERE/../common/guest_lib.sh"
-fixture_plan=$(python3 "$HERE/../common/address_plan.py" pcp-wire-jail) || exit 2
-eval "$fixture_plan"
+# shellcheck disable=SC2034 # read by e2e_address_plan
+ROOT=$(CDPATH='' cd -- "$HERE/../../.." && pwd)
+e2e_address_plan "${PCP_TEST_SLOT:-}"
 LOG=$RESULTS/lease-miniupnpd.log
 
 daemon=

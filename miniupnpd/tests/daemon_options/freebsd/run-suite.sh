@@ -5,8 +5,9 @@
 #
 # The topology, with hosts that share the root filesystem (bsd_host in common/guest_lib.sh: vnet
 # jails on FreeBSD, as pcp_wire/freebsd, routing domains on OpenBSD):
-#   LAN 172.28.41.1: host client (.2), host neighbour (.3, an HTTP server)
-#   WAN 198.51.100.1: host wan (.3, the runner; .5, the STUN server)
+#   LAN $LAN4.1: host client (.2), host neighbour (.3, an HTTP server)
+#   WAN $WAN4.1: host wan (.3, the runner; .5, the STUN server)
+# (the slot plan of common/address-plan.yaml, for the slot of freebsd_vm.sh)
 # The runner cannot run on the router: the daemon ignores a sender it routes through lo0.
 # OpenBSD translates in its filter rules: its main ruleset has no rdr-anchor and no nat-anchor.
 set -eu
@@ -18,8 +19,10 @@ RUNNER=$HERE/run_daemon_options_cases.py
 WORK=/tmp/daemon-options
 LOG=$WORK/miniupnpd.log
 CALLS=$WORK/calls
-fixture_plan=$(python3 "$HERE/../common/address_plan.py" daemon-options-vm) || exit 2
-eval "$fixture_plan"
+# shellcheck disable=SC2034 # read by e2e_address_plan
+ROOT=$(CDPATH='' cd -- "$HERE/../../.." && pwd)
+. "$HERE/../common/e2e_lib.sh"
+e2e_address_plan "${PCP_TEST_SLOT:-}"
 LEASES="/var/tmp/miniupnpd.leases /var/tmp/miniupnpd.leases6 /var/tmp/other.leases /var/tmp/pinholes.leases"
 STATUS=0
 OS=$(uname)
@@ -27,7 +30,6 @@ PLATFORM=$(echo "$OS" | tr '[:upper:]' '[:lower:]')
 rm -rf "$WORK"
 mkdir -p "$CALLS"
 . "$HERE/../common/guest_lib.sh"
-. "$HERE/../common/e2e_lib.sh"
 
 # the build of run-docker.sh, as pcp_e2e builds it: PCP PEER only where pf supports it, and no
 # PF_ENABLE_FILTER_RULES (pf/obsdrdr.c does not compile with it, so queue, quickrules and the
@@ -165,7 +167,10 @@ router_call() {
 			for child in $(pfctl -a miniupnpd -sA); do pfctl -a "$child" -F all; done >/dev/null 2>&1
 			pfctl -a miniupnpd -F all >/dev/null 2>&1
 			echo flushed ;;
-		wan-reserved) echo changed ;;	# the WAN of this fixture is reserved already
+		# the WAN of the plan is public: this one is reserved, and SIGUSR1 has the daemon look at it again
+		wan-reserved)
+			ifconfig "$WAN_IF" inet "$RESERVED_WAN4/24" alias && ifconfig "$WAN_IF" inet "$WAN4.1" -alias &&
+				pkill -USR1 -x miniupnpd && sleep 1 && echo changed ;;
 		wan-probe:*) bsd_exec wan python3 -c "
 import urllib.request
 try:
@@ -187,6 +192,10 @@ CALL_LOOP=$!
 start_daemon() {
 	anchor=miniupnpd
 	pkill -x miniupnpd 2>/dev/null || true
+	# the WAN address of the plan again, after wan-reserved (Docker recreates the router)
+	if ifconfig "$WAN_IF" inet "$RESERVED_WAN4" -alias 2>/dev/null; then
+		ifconfig "$WAN_IF" inet "$WAN4.1/24" alias
+	fi
 	# a daemon with PCP lease records keeps them in FILE.pcp beside each lease file
 	for lease in $LEASES; do rm -f "$lease" "$lease.pcp"; done
 	: >"$LOG"
@@ -206,8 +215,6 @@ start_daemon() {
 	pfctl -f "$WORK/pf.conf"
 	start_process
 }
-
-# shellcheck source=/dev/null
 
 case_args=
 for selected in ${DAEMON_OPTIONS_CASES:-}; do case_args="$case_args --case $selected"; done

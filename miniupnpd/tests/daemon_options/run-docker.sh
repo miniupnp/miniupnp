@@ -146,7 +146,7 @@ router_call() {
     wan-probe:*) wan_probe "${1#wan-probe:}" ;;
     # the WAN of the plan is public: this one is reserved, and SIGUSR1 has the daemon look at it again
     wan-reserved)
-      "$DOCKER" exec "$ROUTER" sh -c "ip address add 198.51.100.1/24 dev wan0 && ip address del $WAN4.1/24 dev wan0 && kill -USR1 1" &&
+      "$DOCKER" exec "$ROUTER" sh -c "ip address add $RESERVED_WAN4/24 dev wan0 && ip address del $WAN4.1/24 dev wan0 && kill -USR1 1" &&
         sleep 1 && echo changed ;;
     *) echo "unknown router command: $1" ;;
   esac
