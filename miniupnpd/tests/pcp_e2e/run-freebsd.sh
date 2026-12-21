@@ -577,7 +577,7 @@ run_family() {
   active_section=
   active_section_nat66=0
   # shellcheck disable=SC2086 # E2E_NAT66 is a list of options
-  e2e_run_family "$family" $E2E_NAT66
+  E2E_CLIENT6=${E2E_NAT66:+fd42:1::2} e2e_run_family "$family" $E2E_NAT66
   if [ "$active_section_nat66" = 1 ]; then set_nat66 off; fi
   return 0
 }

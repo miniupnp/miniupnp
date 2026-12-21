@@ -24,7 +24,7 @@ from unittest.mock import patch
 import pcp_corpus_expander
 import pcp_packet_encoding
 import lib_test
-from lib_test import (build_map_packet, upnp_soap_body, v6_address, wan_network,  # noqa: E402
+from lib_test import (build_map_packet, upnp_soap_body, v6_address,  # noqa: E402
                       CorpusError, build_lifecycle_request, run_daemon_restart, filter_reason, run_exchange_case, run_protocol_step,
                       select_cases, skip_reason, unselected_reason, validate_cases, with_dependencies,
                       write_status_report)
@@ -2004,8 +2004,6 @@ def check_packet_encoding():
         "protocol": "udp", "lifetime": 60, "internal_port": 1, "suggested_external_port": 1,
         "suggested_external_address": "router-wan"}, {"router-wan": "198.18.1.1"}, nonce)
     assert named[44:60] == v6_address("198.18.1.1")
-    assert str(wan_network("198.18.3.1")) == "198.18.3.0/24"
-    assert str(wan_network("2001:db8:9000:3::1")) == "2001:db8:9000:3::/64"
 
 
 def check_expander():

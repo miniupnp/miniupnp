@@ -429,12 +429,20 @@ e2e_start_family() {
   family=$1 part=$2; shift 2
   if [ "$family" = ipv4 ]; then router=$LAN4.1 client=$LAN4.2 ip4=$LAN4.2 ip6=${LAN6}4
   else router=${LAN6}1 client=${LAN6}2 ip4=$LAN4.4 ip6=${LAN6}2; fi
+  route=""; extra=
+  if [ -n "${E2E_ROUTE:-}" ]; then
+    if [ "$family" = ipv4 ]; then route=$WAN4.0/24
+    else route=${WAN6}/64 extra=${E2E_CLIENT6:+$E2E_CLIENT6/64}; fi
+  elif [ "$family" = ipv4 ]; then extra=$LAN4.3/24
+  else extra=${LAN6}3/64; fi
   mkdir -p "$RUN_DIR/calls"
   chmod 777 "$RUN_DIR" "$RUN_DIR/calls"   # the runner may be another user
   for selected in $SELECTED_CASES; do set -- "$@" --case "$selected"; done
   # shellcheck disable=SC2086 # E2E_RUNNER_ARGS is a list of options
   "$DOCKER" run -d --name "$RUNNER-$family" --network "$LAN" --ip "$ip4" --ip6 "$ip6" --cap-add NET_ADMIN \
-    --volume "$ROOT/miniupnpd/tests:/pcp-tests:ro" --volume "$RUN_DIR:/out" --entrypoint python3 "$IMAGE" \
+    --volume "$ROOT/miniupnpd/tests:/pcp-tests:ro" --volume "$RUN_DIR:/out" --env "CLIENT_ROUTE=$route" \
+    --env "CLIENT_GATEWAY=$router" --env "PCP_TEST_SECOND_CLIENT_CIDR=$extra" \
+    --entrypoint sh "$IMAGE" /pcp-tests/common/docker/client-entrypoint.sh \
     "/pcp-tests/${DIR##*/}/$E2E_RUNNER" ${E2E_RUNNER_ARGS:-} --family "$family" --router "$router" \
     --client-address "$client" --router-call-dir /out/calls --results "/out/results-$family$part.tsv" \
     "$@" >/dev/null
@@ -462,7 +470,7 @@ e2e_end_family() {
 # driver's e2e_case_start and e2e_case_end take its steps around each case (router_call).
 e2e_run_family() {
   family=$1; shift
-  e2e_start_family "$family" "" --route-through-router ${E2E_UPNP:+--enable-upnp} \
+  E2E_ROUTE=1 e2e_start_family "$family" "" ${E2E_UPNP:+--enable-upnp} \
     --external-address "$external" \
     --agent "allowed-peer=$allow_url" --agent "denied-peer=$deny_url" --agent "third-peer=$third_url" \
     --peer-address "allowed-peer=$allow_ip" --peer-address "denied-peer=$deny_ip" \
@@ -472,8 +480,7 @@ e2e_run_family() {
   e2e_end_family "$family" ""
 }
 
-# e2e_wire_options FAMILY: the options of the upnp_wire runner: a second client address .3 (::3), which it
-# adds itself, and the LAN prefixes.
+# e2e_wire_options FAMILY: the options of the upnp_wire runner: a second client address .3 (::3), and the LAN prefixes.
 e2e_wire_options() {
   if [ "$1" = ipv4 ]; then second=$LAN4.3; else second=${LAN6}3; fi
   echo "--second-client $second --interface eth0 --lan4 $LAN4 --lan6 $LAN6"

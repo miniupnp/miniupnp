@@ -281,7 +281,7 @@ run_family() {
 
   active_section=
   active_section_nat66=0
-  e2e_run_family "$family" --nat66-client fd42:1::2 --nat66-router fd42:1::1
+  E2E_CLIENT6=fd42:1::2 e2e_run_family "$family" --nat66-client fd42:1::2 --nat66-router fd42:1::1
   if [ "$active_section_nat66" = 1 ]; then
     set_nat66 0
   fi

@@ -4,7 +4,6 @@
 import argparse
 import contextlib
 import os
-import subprocess
 import sys
 import tempfile
 
@@ -13,7 +12,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.p
 
 import pcp_corpus_expander  # noqa: E402
 from lib_test import (  # noqa: E402
-    ROUTER_CALL_TIMEOUT,
     CaseRun,
     CorpusError,
     add_corpus_arguments,
@@ -95,12 +93,9 @@ def nat66_flag(corpus):
 
 
 def nat66_options(args, cases, nat66):
-    """The options of the IPv6 cases of a NAT66 section: the client is the LAN ULA (--nat66-client, which
-    the runner adds to --interface), the router its ULA (--nat66-router). None when no such case runs."""
+    """Use the caller and router ULAs for IPv6 NAT66 cases."""
     if args.family != "ipv6" or not args.nat66_client or not any(nat66(case) for case in cases):
         return None
-    subprocess.run(["ip", "-6", "address", "replace", args.nat66_client + "/64", "dev", args.interface, "nodad"],
-                   check=True, timeout=ROUTER_CALL_TIMEOUT)
     return argparse.Namespace(**dict(vars(args), client_address=args.nat66_client, router=args.nat66_router))
 
 
@@ -132,7 +127,6 @@ def main():
                         help="also run sections marked requires: upnp (the daemon must have enable_upnp=yes)")
     parser.add_argument("--nat66-client", help="the client address of the IPv6 cases of a NAT66 section")
     parser.add_argument("--nat66-router", help="the router address of the IPv6 cases of a NAT66 section")
-    parser.add_argument("--interface", default="eth0", help="the LAN interface, for --nat66-client")
     add_status_arguments(parser, os.path.dirname(os.path.abspath(__file__)), SUITE)
     return run_driver_suite(parser, load, write_report, self_test, selected_cases, validate_corpus, run_selected,
                             nat66_flag, empty_case_ok=True)

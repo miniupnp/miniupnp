@@ -2693,20 +2693,13 @@ def add_e2e_arguments(parser):
     parser.add_argument("--router-call-dir",
                         help="the directory the driver watches: after each request it snapshots the daemon "
                              "(lib_test.router_call)")
-    parser.add_argument("--route-through-router", action="store_true",
-                        help="route the WAN subnet through the router (replies of the LAN echo service)")
     parser.add_argument("--results", help="write the outcomes of the run to this file, for --write-status")
 
 
 def prepare_e2e_run(args):
-    """What the cases of an e2e run need of the options; the agents {name: URL}. Routes the WAN subnet of
-    the fixture (of any slot: the /24 or /64 of the router's external address) through the router."""
+    """Prepare runner options and return the agents by name."""
     if args.family == "ipv6" and args.external_address == E2E_EXTERNAL4:
         args.external_address = E2E_EXTERNAL6
-    if args.route_through_router:
-        wan = wan_network(args.external_address)
-        subprocess.run(["ip"] + (["-6"] if wan.version == 6 else []) + ["route", "replace", str(wan),
-                        "via", args.router], check=True, timeout=ROUTER_CALL_TIMEOUT)
     args.peer_addresses = key_value_pairs(args.peer_address)
     args.socket_family = socket_family(args.family)
     return key_value_pairs(args.agent)
@@ -2810,12 +2803,6 @@ def check_external_port(wanted, port):
             raise AssertionError(f"external port {port} is the port of a static mapping")
     elif port != wanted:
         raise AssertionError(f"external port expected {wanted}, got {port}")
-
-
-def wan_network(external_address):
-    """The WAN subnet of a fixture: the /24 (IPv4) or /64 (IPv6) of the router's external address."""
-    address = ipaddress.ip_address(external_address)
-    return ipaddress.ip_network(f"{address}/{24 if address.version == 4 else 64}", strict=False)
 
 
 def suggested_address_of(spec, peer_addresses):

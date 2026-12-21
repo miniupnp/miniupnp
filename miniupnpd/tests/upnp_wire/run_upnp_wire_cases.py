@@ -10,14 +10,12 @@ import argparse
 import os
 import re
 import socket
-import subprocess
 import sys
 
 # python3 -I leaves the directory of the script off sys.path: add common/ beside it
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "common"))
 
 from lib_test import (  # noqa: E402
-    ROUTER_CALL_TIMEOUT,
     LeaseSource,
     UPNP_HTTP_PORT,
     add_corpus_arguments,
@@ -218,12 +216,6 @@ def self_test(corpus):
 def run_selected(corpus, args, cases):
     variables = build_variables(corpus, args)
     lease = LeaseSource(files=args.lease_file, call_dir=args.router_call_dir if args.lease_file_call else None)
-    if args.second_client:
-        prefix = "/64" if ":" in args.second_client else "/24"
-        subprocess.run(["ip", "address", "add", args.second_client + prefix, "dev", args.interface,
-                        # deprecated: only a step that binds it uses it, not the default source of the runner
-                        *(["nodad", "preferred_lft", "0"] if ":" in args.second_client else [])],
-                       check=True, timeout=ROUTER_CALL_TIMEOUT)
     outcomes = run_cases(cases, lambda case: run_case(case, variables, lease), skip=missing_requirement(args),
                          timestamps=True)
     if args.results:
@@ -236,7 +228,7 @@ def main():
     add_corpus_arguments(parser, CORPUS, "print the cases of --build and --family")
     parser.add_argument("--router", default="172.28.61.1", help="the daemon's LAN address of --family")
     parser.add_argument("--client-address", default="172.28.61.2", help="this client's LAN address of --family")
-    parser.add_argument("--second-client", help="a second LAN address of --interface, added by this runner")
+    parser.add_argument("--second-client", help="a second LAN address")
     parser.add_argument("--interface", help="the LAN interface (the IPv6 multicast scope)")
     parser.add_argument("--family", choices=("ipv4", "ipv6"), default="ipv4")
     parser.add_argument("--build", default="igd2", help="the daemon build: igd1, igd2, igd1-light or igd2-desc-v1")
