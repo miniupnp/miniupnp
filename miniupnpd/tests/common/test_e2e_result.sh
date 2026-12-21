@@ -18,3 +18,6 @@ expect "$(e2e_result 1 "$WORK/status.md" freebsd)" "Total: 74 PASS, 29 XFAIL, 8 
 Result: FAILED" "total"
 expect "$(e2e_result 0 "$WORK/status.md" absent)" "Result: passed" "no such column"
 echo "PASS e2e_result"
+
+read_rules() { echo "$1"; }
+expect "$(router_call 'rules:21|42')" '21|42' "lease ports"

@@ -543,6 +543,8 @@ snapshot_daemon_state() {
   } >"$1" 2>&1 || true
 }
 set_nat66() { vm sh $ROUTER_SCRIPT nat66 "$1" >/dev/null 2>&1; }
+read_rules() { vm sh "$ROUTER_SCRIPT" rules "'$1'"; }
+
 lose_rules() { vm sh $ROUTER_SCRIPT lose-rules; }
 
 start_packet_capture() { vm sh $ROUTER_SCRIPT capture start >/dev/null 2>&1 || true; }
