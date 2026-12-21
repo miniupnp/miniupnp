@@ -2787,11 +2787,14 @@ def router_call(directory, command, timeout=ROUTER_CALL_TIMEOUT):
     os.rename(name + ".tmp", name + ".req")
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if os.path.exists(name + ".resp"):
-            with open(name + ".resp", encoding="utf-8", errors="replace") as response:
-                text = response.read()
-            os.unlink(name + ".resp")
-            return text
+        for suffix in (".resp", ".fail"):
+            if os.path.exists(name + suffix):
+                with open(name + suffix, encoding="utf-8", errors="replace") as response:
+                    text = response.read()
+                os.unlink(name + suffix)
+                if suffix == ".fail":
+                    raise AssertionError(f"the driver command {command!r} failed: {text[-400:]!r}")
+                return text
         time.sleep(0.05)
     raise AssertionError(f"the driver did not answer {command!r}")
 

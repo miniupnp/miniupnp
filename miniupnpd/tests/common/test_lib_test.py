@@ -1176,13 +1176,33 @@ exit 1
                 else:
                     lib_test.lose_firewall_rules("calls")
 
-    def test_an_unknown_command_of_the_default_driver_is_named_in_the_answer(self):
-        script = f""". "{self.LIB}"; e2e_serve_router_calls "$1"; echo "served $?"; for f in "$1"/*.resp; do cat "$f"; done"""
+    def test_an_unknown_command_of_the_default_driver_fails_with_its_name(self):
+        script = f""". "{self.LIB}"; e2e_serve_router_calls "$1"; echo "served $?"; for f in "$1"/*.fail; do cat "$f"; done"""
         with open(os.path.join(self.directory, "1.req"), "w", encoding="utf-8") as request:
             request.write("nonsense")
         output = subprocess.run(["sh", "-c", script, "sh", self.directory], capture_output=True,
                                 text=True, check=True, timeout=lib_test.ROUTER_CALL_TIMEOUT).stdout
         self.assertEqual(output, "served 0\nunknown router command: nonsense\n")
+
+    def test_a_failed_rules_call_fails_the_restart_check(self):
+        def answer():
+            while not any(name.endswith(".req") for name in os.listdir(self.directory)):
+                time.sleep(0.01)
+            subprocess.run(["sh", "-c", f'. "{self.LIB}"; e2e_serve_router_calls "$1"', "sh", self.directory],
+                           check=True, timeout=lib_test.ROUTER_CALL_TIMEOUT)
+        thread = threading.Thread(target=answer)
+        thread.start()
+        try:
+            with self.assertRaisesRegex(AssertionError, "'rules:1' failed: .*read_rules"):
+                lib_test.restart_with_rules(self.directory, [1])
+        finally:
+            thread.join()
+
+    def test_changed_rules_fail_the_restart_check(self):
+        with patch.object(lib_test, "router_call", side_effect=["rule a\n", "rule b\n"]), \
+                patch.object(lib_test, "run_restart"):
+            with self.assertRaisesRegex(AssertionError, "rules"):
+                lib_test.restart_with_rules("calls", [1])
 
 
 class StatusReportTests(unittest.TestCase):

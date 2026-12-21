@@ -382,19 +382,23 @@ EOF
     admin-clear) admin_clear ;;
     rules:*) read_rules "${1#rules:}" ;;
     lease-file) read_lease_files ;;
-    *) echo "unknown router command: $1" ;;
+    *) echo "unknown router command: $1"; return 1 ;;
   esac
 }
 
-# e2e_serve_router_calls DIRECTORY: answer the requests waiting there; false when there were none.
+# e2e_serve_router_calls DIRECTORY: answer the requests waiting there; false when there were none. The
+# answer of a command that failed is NAME.fail, so the runner does not take its error text as output.
 e2e_serve_router_calls() {
   calls_served=1
   for request in "$1"/*.req; do
     [ -e "$request" ] || continue
     router_command=$(cat "$request")
     rm -f "$request"
-    router_call "$router_command" > "${request%.req}.part" 2>&1 || true
-    mv "${request%.req}.part" "${request%.req}.resp"
+    if router_call "$router_command" > "${request%.req}.part" 2>&1; then
+      mv "${request%.req}.part" "${request%.req}.resp"
+    else
+      mv "${request%.req}.part" "${request%.req}.fail"
+    fi
     calls_served=0
   done
   return "$calls_served"
