@@ -3,7 +3,8 @@
 # (../run-debian-iptables.sh) does to the iptables router. The commands are those of
 # ../freebsd/pf-router.sh.
 #
-#   iptables-router.sh build [OPTIONS]  configure (extra OPTIONS, default --igd2 --pcp-peer) and make miniupnpd
+#   iptables-router.sh build [OPTIONS]  configure (extra OPTIONS, which may be empty; default or the word
+#                              default: --igd2 --pcp-peer) and make miniupnpd
 #   iptables-router.sh net LAN4 LAN6 WAN4 WAN6   name the LAN and WAN interfaces, give them the
 #                                    addresses of the fixture slot and start the firewall
 #   iptables-router.sh has-net LAN4  has the VM got the addresses of this slot?
@@ -99,7 +100,9 @@ cmd_net() {
 cmd_build() {
 	set -e
 	mkdir -p "$WORK"
-	options="--firewall=iptables --ipv6 --leasefile --disable-tests ${1:---igd2 --pcp-peer}"
+	extra=${1-default}
+	[ "$extra" != default ] || extra="--igd2 --pcp-peer"
+	options="--firewall=iptables --ipv6 --leasefile --disable-tests $extra"
 	stamp=$( { echo "$options $(uname -r)"
 		cat miniupnpd/configure miniupnpd/VERSION miniupnpd/Makefile.linux; } | cksum)
 	: >"$WORK/build.log"
