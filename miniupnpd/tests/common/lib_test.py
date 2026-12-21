@@ -1310,7 +1310,11 @@ EXPECT_KINDS = {"response", "silence", "lifecycle", "auth_sequence", "unsolicite
 
 
 REQUIRES = {"wan-peer", "daemon-restart", "pcp-peer", "wan-renumber", "lease-restart", "lease-file",
-            "second-client", "scale"}
+            "second-client", "scale", "lan4-secondary-router"}
+# the required fixtures that are a setup of the router, which its driver makes before the daemon starts:
+# lan4-secondary-router makes the router's LAN address a secondary address of its interface, after
+# another address of the subnet, as a CARP or VRRP address is
+MACHINE_REQUIRES = ("lan4-secondary-router",)
 
 
 def load_corpus(data):
@@ -3941,10 +3945,6 @@ def check_wan_exposure(agent, protocol, host, port, payload, timeout=1.0):
 
 OPTION_NAME_PATTERN = re.compile(r'\{\s*UPNP[A-Z0-9_]+\s*,\s*"([a-z0-9_]+)"\s*\}')
 PERMISSION_LINE = re.compile(r"(allow|deny) [0-9-]+ [0-9./]+ [0-9-]+")
-# A '#fixture=NAME' config line (a comment for miniupnpd) has the driver prepare the router before
-# the daemon starts: lan4-secondary-router makes the router's LAN address a secondary address, after
-# another one of its subnet (.253), as on a CARP or VRRP router.
-CONFIG_FIXTURES = ("lan4-secondary-router",)
 CASE_SIDES = ("lan", "wan")     # where a case sends from: the LAN client, or a host on the WAN
 UPNP_OUTCOMES = ("SUCCESS", "NO_LISTENER", "NO_REPLY")     # and UPNP_<errorCode>
 
@@ -3973,6 +3973,11 @@ def missing_option(case, option_names):
 def case_config(case):
     """The daemon configuration of a case: its config lines, in their order."""
     return tuple(case.get("config", ()))
+
+
+def case_machine(case):
+    """The router setup of a case: its required fixtures of MACHINE_REQUIRES, in that order."""
+    return tuple(item for item in MACHINE_REQUIRES if item in case.get("requires", ()))
 
 
 def case_side(case):
@@ -4006,11 +4011,6 @@ def check_case_config(case, option_names=None):
         raise CorpusError(f"{case.get('name')}: config must be a list of key=value lines")
     for line in config:
         if isinstance(line, str) and PERMISSION_LINE.fullmatch(line):
-            continue
-        if isinstance(line, str) and line.startswith("#fixture="):
-            if line[len("#fixture="):] not in CONFIG_FIXTURES:
-                raise CorpusError(f"{case['name']}: unknown fixture line {line!r} "
-                                  f"(known: {', '.join(CONFIG_FIXTURES)})")
             continue
         if not isinstance(line, str) or not re.fullmatch(r"[a-z0-9_]+=[^\s=+]+", line):
             raise CorpusError(f"{case['name']}: config line {line!r} is not key=value (no blanks) "
@@ -4074,19 +4074,21 @@ def validate_option_cases(cases, profiles, option_names=None):
 
 
 def config_runs(cases):
-    """(config, side, family) of every run a driver makes, in corpus order of the configurations: one
-    daemon per configuration, then a run from each side and family that has cases."""
+    """(machine, config, side, family) of every run a driver makes, in corpus order of the router setups
+    and configurations: one daemon per setup and configuration, then a run from each side and family
+    that has cases."""
     runs = {}
     for case in cases:
         for family in case["families"]:
-            runs.setdefault(case_config(case), {}).setdefault((case_side(case), family), None)
-    return [(config, side, family) for config, sides in runs.items()
+            runs.setdefault((case_machine(case), case_config(case)), {}).setdefault((case_side(case), family), None)
+    return [(machine, config, side, family) for (machine, config), sides in runs.items()
             for side, family in sorted(sides, key=lambda key: (CASE_SIDES.index(key[0]), key[1]))]
 
 
-def cases_of_run(cases, config, side):
-    """The cases a daemon with this configuration runs from this side."""
-    return [case for case in cases if case_config(case) == tuple(config) and case_side(case) == side]
+def cases_of_run(cases, machine, config, side):
+    """The cases a daemon with this router setup and configuration runs from this side."""
+    return [case for case in cases if case_machine(case) == tuple(machine) and case_config(case) == tuple(config)
+            and case_side(case) == side]
 
 
 def option_status_sections(sections):

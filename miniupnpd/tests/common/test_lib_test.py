@@ -2700,13 +2700,6 @@ class DaemonOptionTests(unittest.TestCase):
             with self.subTest(spec=spec), self.assertRaises(AssertionError):
                 lib_test.check_ssdp_messages("m", messages, spec, "10.0.0.1")
 
-    def test_a_fixture_line_is_a_known_fixture(self):
-        names = {"listening_ip"}
-        lib_test.check_case_config(option_case("a", ["#fixture=lan4-secondary-router", "listening_ip=x"]), names)
-        for bad in (["#fixture=unknown"], ["#fixture=lan4-secondary-router x"], ["#other=1"]):
-            with self.subTest(config=bad), self.assertRaises(CorpusError):
-                lib_test.check_case_config(option_case("a", bad), names)
-
     def test_a_required_option_the_tree_lacks_skips_the_case(self):
         names = {"lease_file"}
         case = dict(option_case("a", ["lease_file6=/tmp/x"]), requires=["option:lease_file6"])
@@ -2787,12 +2780,16 @@ class DaemonOptionTests(unittest.TestCase):
     def test_runs_and_their_cases(self):
         cases = [option_case("a", ["x=1"]), option_case("b", ["x=2"], side="wan"),
                  dict(option_case("c", ["x=1"], side="wan"), families=["ipv4", "ipv6"]),
-                 option_case("d", ["x=1"]), option_case("e", [])]
+                 option_case("d", ["x=1"]), option_case("e", []),
+                 dict(option_case("f", ["x=1"]), requires=["lan4-secondary-router", "wan-peer"])]
         self.assertEqual(lib_test.config_runs(cases), [
-            (("x=1",), "lan", "ipv4"), (("x=1",), "wan", "ipv4"), (("x=1",), "wan", "ipv6"),
-            (("x=2",), "wan", "ipv4"), ((), "lan", "ipv4")])
-        self.assertEqual([case["name"] for case in lib_test.cases_of_run(cases, ["x=1"], "lan")], ["a", "d"])
-        self.assertEqual([case["name"] for case in lib_test.cases_of_run(cases, [], "lan")], ["e"])
+            ((), ("x=1",), "lan", "ipv4"), ((), ("x=1",), "wan", "ipv4"), ((), ("x=1",), "wan", "ipv6"),
+            ((), ("x=2",), "wan", "ipv4"), ((), (), "lan", "ipv4"),
+            (("lan4-secondary-router",), ("x=1",), "lan", "ipv4")])
+        self.assertEqual([case["name"] for case in lib_test.cases_of_run(cases, [], ["x=1"], "lan")], ["a", "d"])
+        self.assertEqual([case["name"] for case in lib_test.cases_of_run(cases, [], [], "lan")], ["e"])
+        self.assertEqual([case["name"] for case in lib_test.cases_of_run(cases, ["lan4-secondary-router"], ["x=1"],
+                                                                        "lan")], ["f"])
         sections = lib_test.option_status_sections([{"title": "T", "description": "", "cases": [
             dict(cases[1], description="why")]}])
         self.assertEqual(sections[0]["cases"][0]["description"], "[x=2; from wan] why")

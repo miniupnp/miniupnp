@@ -2,10 +2,11 @@
 """Daemon options tests of miniupnpd: the same PCP, NAT-PMP and UPnP requests under different
 daemon configurations.
 
-Every case of daemon-options-cases.yaml declares the configuration its daemon runs with (config:)
-and the side it sends from (from: lan or wan). The driver (run-docker.sh) starts a fresh daemon
-per configuration, then runs this runner once per side and address family with --config, --side
-and --family; the runner runs the cases of that run and merges their results into status.md.
+Every case of daemon-options-cases.yaml declares the configuration its daemon runs with (config:),
+the side it sends from (from: lan or wan) and the router setup it needs (requires: of
+MACHINE_REQUIRES). The driver (run-docker.sh) sets up the router and starts a fresh daemon per setup
+and configuration, then runs this runner once per side and address family with --machine, --config,
+--side and --family; the runner runs the cases of that run and merges their results into status.md.
 """
 
 import argparse
@@ -21,6 +22,7 @@ from lib_test import (  # noqa: E402
     add_status_arguments,
     add_target_arguments,
     case_config,
+    case_machine,
     check_case_names,
     cases_of_run,
     config_label,
@@ -66,7 +68,7 @@ def read_corpus():
 def selection(args, cases, profiles, earlier_cases):
     """The cases of this run: its configuration and side, the selected names and family."""
     check_case_names(args.case, cases)
-    run = [case for case in cases_of_run(cases, args.config, args.side)
+    run = [case for case in cases_of_run(cases, args.machine, args.config, args.side)
            if not args.case or case["name"] in args.case]
     return select_cases(argparse.Namespace(**dict(vars(args), case=None)), run, profiles, earlier_cases)
 
@@ -109,17 +111,17 @@ def self_test():
         print(f"FAIL corpus {CORPUS}: {error}")
         return 1
     runs = config_runs(cases)
-    configs = {config for config, _side, _family in runs}
+    configs = {(machine, config) for machine, config, _side, _family in runs}
     print(f"PASS corpus: {len(sections)} sections, {len(cases)} cases, {len(configs)} configurations, "
           f"{len(runs)} runs; config keys known to options.c")
 
     # each case is in exactly one run per family, and a run selects only its own cases
     args = build_parser().parse_args(["--side", "wan", "--family", "ipv4"])
     seen = {}
-    for config, side, family in runs:
-        args.config, args.side, args.family = list(config), side, family
+    for machine, config, side, family in runs:
+        args.machine, args.config, args.side, args.family = list(machine), list(config), side, family
         for case in selection(args, cases, profiles, earlier_cases):
-            assert case_config(case) == config and case.get("from", "lan") == side and family in case["families"]
+            assert case_machine(case) == machine and case_config(case) == config and case.get("from", "lan") == side and family in case["families"]
             seen.setdefault((case["name"], family), 0)
             seen[(case["name"], family)] += 1
     expected = {(case["name"], family) for case in cases for family in case["families"]}
@@ -158,14 +160,18 @@ def build_parser():
                         help="check the corpus (config keys against options.c), the selection and the report; "
                              "no daemon needed")
     parser.add_argument("--list-runs", action="store_true",
-                        help="print the runs a driver makes, one per line: SIDE FAMILY CONFIG-LINE..., the "
-                             "configurations in corpus order (a configuration without lines prints none)")
+                        help="print the runs a driver makes, one per line: SIDE FAMILY MACHINE CONFIG-LINE..., "
+                             "the configurations in corpus order; MACHINE is the router setup, its fixtures "
+                             "separated by commas, or - (a configuration without lines prints none)")
     add_target_arguments(parser, "the router address to send to: its LAN address, or its WAN address with --side wan")
     parser.add_argument("--side", choices=("lan", "wan"), default="lan",
                         help="where this run sends from; it runs the cases with this from:")
     parser.add_argument("--config", action="append", default=[], metavar="KEY=VALUE",
                         help="a configuration line of the running daemon, in order; may be repeated. The run "
                              "has the cases whose config: is exactly these lines")
+    parser.add_argument("--machine", action="append", default=[], metavar="FIXTURE",
+                        help="a router setup of the running daemon (requires:), in MACHINE_REQUIRES order; may "
+                             "be repeated. The run has the cases which require exactly these")
     parser.add_argument("--router-call-dir", help="the directory the driver watches for router commands")
     parser.add_argument("--daemon-down", action="store_true", help="the daemon of this configuration did not start")
     add_status_arguments(parser, HERE, SUITE)
@@ -193,8 +199,8 @@ def main():
         if args.list_runs:
             listed = [case for case in cases if (not args.case or case["name"] in args.case)
                       and on_platform(case, args.platform) and not missing_option(case, option_names)]
-            for config, side, family in config_runs(listed):
-                print(" ".join((side, family) + tuple(config_word(line) for line in config)))
+            for machine, config, side, family in config_runs(listed):
+                print(" ".join((side, family, ",".join(machine) or "-") + tuple(config_word(line) for line in config)))
             return 0
         selected = selection(args, cases, profiles, earlier_cases)
     except CorpusError as error:

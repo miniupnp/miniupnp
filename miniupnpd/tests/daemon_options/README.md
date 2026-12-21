@@ -75,10 +75,10 @@ engine: `run_case`), plus:
   default line of the same option (see below). `allow` / `deny` lines may be listed too; they
   replace all the default ones, and `--list-runs` and `--config` carry them with `+` for blanks.
 - `from: lan | wan` (default `lan`).
-- a `'#fixture=NAME'` line in `config:` (quoted in YAML; a comment for miniupnpd) prepares the
-  router before the daemon starts. The names are `lib_test.CONFIG_FIXTURES`:
-  `lan4-secondary-router` makes the router's LAN address (`.1`) a secondary address, after `.253`
-  of its subnet, as a CARP or VRRP address is (`common/docker/entrypoint.sh`, `freebsd/run-suite.sh`).
+- `requires:` may name a router setup (`lib_test.MACHINE_REQUIRES`), which the driver makes before
+  the daemon starts; cases with the same configuration and another setup get a daemon of their own.
+  `lan4-secondary-router` makes the router's LAN address a secondary address of its interface, after
+  another address of its subnet, as a CARP or VRRP address is.
 - request kind `upnp`: one SOAP `AddPortMapping` or `DeletePortMapping` to port 5000 (IPv4 only),
   with `expect: {kind: upnp, result: [...]}`, of `SUCCESS`, `UPNP_<errorCode>`, `NO_LISTENER`
   (the TCP connection is refused) or `NO_REPLY` (closed or timed out without an HTTP response).

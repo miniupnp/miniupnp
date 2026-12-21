@@ -180,8 +180,11 @@ except OSError as error:
 ) &
 CALL_LOOP=$!
 
-# start_daemon CONFIG-WORD...: the base configuration with these lines in place of its own
+# start_daemon MACHINE CONFIG-WORD...: this router setup (fixtures separated by commas, or -) and the
+# base configuration with these lines in place of its own
 start_daemon() {
+	lan_addresses "$1"
+	shift
 	anchor=miniupnpd
 	pkill -x miniupnpd 2>/dev/null || true
 	# a daemon with PCP lease records keeps them in FILE.pcp beside each lease file
@@ -201,16 +204,15 @@ start_daemon() {
 	sed -E "s/anchor \"[^\"]*\"/anchor \"$anchor\"/" "$WORK/pf.conf" >"$WORK/pf.conf.new"
 	mv "$WORK/pf.conf.new" "$WORK/pf.conf"
 	pfctl -f "$WORK/pf.conf"
-	lan_addresses
 	start_process
 }
 
-# lan_addresses: with '#fixture=lan4-secondary-router' (lib_test.py), the router's LAN address becomes
-# a secondary address, after .253 of its subnet, as a CARP or VRRP address is; the next
-# configuration without it gets the LAN address alone again. Other configurations change nothing.
+# lan_addresses MACHINE: with lan4-secondary-router, the router's LAN address becomes a secondary
+# address, after .253 of its subnet, as a CARP or VRRP address is; the next setup without it gets the
+# LAN address alone again. Other setups change nothing.
 LAN_SECONDARY=
 lan_addresses() {
-	if grep -qx '#fixture=lan4-secondary-router' "$WORK/extra.conf"; then
+	if case ",$1," in *,lan4-secondary-router,*) true ;; *) false ;; esac; then
 		[ -z "$LAN_SECONDARY" ] || return 0
 		ifconfig "$LAN_IF" inet "$LAN4.1" delete
 		ifconfig "$LAN_IF" inet "$LAN4.253/24" alias
@@ -229,14 +231,16 @@ for selected in ${DAEMON_OPTIONS_CASES:-}; do case_args="$case_args --case $sele
 # shellcheck disable=SC2086
 runs=$(python3 "$RUNNER" --list-runs --platform "$PLATFORM" $case_args)
 active=-
-while read -r side family config; do
+while read -r side family machine config; do
 	[ -n "$side" ] || continue
-	if [ "$config" != "$active" ]; then
-		active=$config
-		echo "=== daemon: ${config:-fixture defaults}"
+	if [ "$machine $config" != "$active" ]; then
+		active="$machine $config"
+		label=${config:-fixture defaults}
+		[ "$machine" = - ] || label="$label; router: $machine"
+		echo "=== daemon: $label"
 		down=
 		# shellcheck disable=SC2086
-		start_daemon $config || down=--daemon-down
+		start_daemon "$machine" $config || down=--daemon-down
 	fi
 	if [ "$side" = lan ]; then jail=client host4=$LAN4.1 host6=${LAN6}1
 	else jail=wan host4=$WAN4.1 host6=${WAN6}1; fi
@@ -244,6 +248,9 @@ while read -r side family config; do
 	[ "$family" = ipv4 ] || host=$host6
 	set --
 	for word in $config; do set -- "$@" --config "$word"; done
+	for fixture in $(printf '%s' "$machine" | tr , ' '); do
+		[ "$fixture" = - ] || set -- "$@" --machine "$fixture"
+	done
 	# shellcheck disable=SC2086
 	bsd_exec "$jail" env PYTHONDONTWRITEBYTECODE=1 python3 "$RUNNER" --router-call-dir "$CALLS" $down $case_args \
 		--host "$host" --family "$family" --side "$side" --platform "$PLATFORM" \

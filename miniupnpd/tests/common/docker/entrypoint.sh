@@ -83,16 +83,17 @@ if [ -n "${PCP_TEST_EXTRA_CONF:-}" ]; then
 	sed -i '/=@OFF@$/d' /etc/miniupnpd.conf     # key=@OFF@: leave the option out
 fi
 
-# '#fixture=lan4-secondary-router' (lib_test.CONFIG_FIXTURES): the LAN address becomes a secondary
-# address of eth0, after .253 of its subnet, as a CARP or VRRP address is. The routes through eth0
-# go with the address and are put back.
-if grep -qx '#fixture=lan4-secondary-router' /etc/miniupnpd.conf; then
+# PCP_TEST_LAN4_FIRST=ADDRESS: an address of the LAN subnet that eth0 gets before its own, so that its
+# own address is a secondary one, as a CARP or VRRP address is. The routes through eth0 go with the
+# address and are put back.
+if [ -n "${PCP_TEST_LAN4_FIRST:-}" ]; then
 	lan4=$(ip -4 -o address show dev eth0 | awk '{ print $4; exit }')
 	routes=$(ip -4 route show dev eth0 | grep -v 'proto kernel' || true)
 	ip address del "$lan4" dev eth0
-	ip address add "${lan4%.*}.253/${lan4#*/}" dev eth0
+	ip address add "$PCP_TEST_LAN4_FIRST/${lan4#*/}" dev eth0
 	ip address add "$lan4" dev eth0
 	printf '%s\n' "$routes" | while read -r route; do
+		# shellcheck disable=SC2086 # a route is a list of ip arguments
 		[ -z "$route" ] || ip route replace $route dev eth0
 	done
 fi
