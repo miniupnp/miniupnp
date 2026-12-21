@@ -261,16 +261,12 @@ class DaemonOptionTests(unittest.TestCase):
     def test_runs_and_their_cases(self):
         cases = [option_case("a", ["x=1"]), option_case("b", ["x=2"], side="wan"),
                  dict(option_case("c", ["x=1"], side="wan"), families=["ipv4", "ipv6"]),
-                 option_case("d", ["x=1"]), option_case("e", []),
-                 dict(option_case("f", ["x=1"]), requires=["lan4-secondary-router", "wan-peer"])]
+                 option_case("d", ["x=1"]), option_case("e", [])]
         self.assertEqual(runner.config_runs(cases), [
-            ((), ("x=1",), "lan", "ipv4"), ((), ("x=1",), "wan", "ipv4"), ((), ("x=1",), "wan", "ipv6"),
-            ((), ("x=2",), "wan", "ipv4"), ((), (), "lan", "ipv4"),
-            (("lan4-secondary-router",), ("x=1",), "lan", "ipv4")])
-        self.assertEqual([case["name"] for case in runner.cases_of_run(cases, [], ["x=1"], "lan")], ["a", "d"])
-        self.assertEqual([case["name"] for case in runner.cases_of_run(cases, [], [], "lan")], ["e"])
-        self.assertEqual([case["name"] for case in runner.cases_of_run(cases, ["lan4-secondary-router"], ["x=1"],
-                                                                      "lan")], ["f"])
+            (("x=1",), "lan", "ipv4"), (("x=1",), "wan", "ipv4"), (("x=1",), "wan", "ipv6"),
+            (("x=2",), "wan", "ipv4"), ((), "lan", "ipv4")])
+        self.assertEqual([case["name"] for case in runner.cases_of_run(cases, ["x=1"], "lan")], ["a", "d"])
+        self.assertEqual([case["name"] for case in runner.cases_of_run(cases, [], "lan")], ["e"])
         sections = runner.option_status_sections([{"title": "T", "description": "", "cases": [
             dict(cases[1], description="why")]}])
         self.assertEqual(sections[0]["cases"][0]["description"], "[x=2; from wan] why")

@@ -2,11 +2,10 @@
 """Daemon options tests of miniupnpd: the same PCP, NAT-PMP and UPnP requests under different
 daemon configurations.
 
-Every case of daemon-options-cases.yaml declares the configuration its daemon runs with (config:),
-the side it sends from (from: lan or wan) and the router setup it needs (requires: of
-MACHINE_REQUIRES). The driver (run-docker.sh) sets up the router and starts a fresh daemon per setup
-and configuration, then runs this runner once per side and address family with --machine, --config,
---side and --family; the runner runs the cases of that run and merges their results into status.md.
+Every case of daemon-options-cases.yaml declares the configuration its daemon runs with (config:)
+and the side it sends from (from: lan or wan). The driver (run-docker.sh) starts a fresh daemon
+per configuration, then runs this runner once per side and address family with --config, --side
+and --family; the runner runs the cases of that run and merges their results into status.md.
 """
 
 import argparse
@@ -26,12 +25,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.p
 import pcp_packet_encoding  # noqa: E402
 from lib_test import (  # noqa: E402
     CASE_FAILURES,
-    MACHINE_REQUIRES,
     SSDP_PORT,
     CorpusError,
     SoapFault,
     UPNP_HTTP_PORT,
     UPNP_SERVICE,
+    add_machine_arguments,
     add_status_arguments,
     add_target_arguments,
     build_map_packet,
@@ -49,6 +48,7 @@ from lib_test import (  # noqa: E402
     run_case,
     run_on_socket,
     select_cases,
+    skip_machines,
     soap_call,
     ssdp_msearch,
     ssdp_notify_listener,
@@ -98,11 +98,6 @@ def missing_option(case, option_names):
 def case_config(case):
     """The daemon configuration of a case: its config lines, in their order."""
     return tuple(case.get("config", ()))
-
-
-def case_machine(case):
-    """The router setup of a case: its required fixtures of MACHINE_REQUIRES, in that order."""
-    return tuple(item for item in MACHINE_REQUIRES if item in case.get("requires", ()))
 
 
 def case_side(case):
@@ -199,21 +194,19 @@ def validate_option_cases(cases, profiles, option_names=None):
 
 
 def config_runs(cases):
-    """(machine, config, side, family) of every run a driver makes, in corpus order of the router setups
-    and configurations: one daemon per setup and configuration, then a run from each side and family
-    that has cases."""
+    """(config, side, family) of every run a driver makes, in corpus order of the configurations: one
+    daemon per configuration, then a run from each side and family that has cases."""
     runs = {}
     for case in cases:
         for family in case["families"]:
-            runs.setdefault((case_machine(case), case_config(case)), {}).setdefault((case_side(case), family), None)
-    return [(machine, config, side, family) for (machine, config), sides in runs.items()
+            runs.setdefault(case_config(case), {}).setdefault((case_side(case), family), None)
+    return [(config, side, family) for config, sides in runs.items()
             for side, family in sorted(sides, key=lambda key: (CASE_SIDES.index(key[0]), key[1]))]
 
 
-def cases_of_run(cases, machine, config, side):
-    """The cases a daemon with this router setup and configuration runs from this side."""
-    return [case for case in cases if case_machine(case) == tuple(machine) and case_config(case) == tuple(config)
-            and case_side(case) == side]
+def cases_of_run(cases, config, side):
+    """The cases a daemon with this configuration runs from this side."""
+    return [case for case in cases if case_config(case) == tuple(config) and case_side(case) == side]
 
 
 def option_status_sections(sections):
@@ -497,11 +490,21 @@ def read_corpus():
     return read_checked_corpus(CORPUS, lambda cases, profiles: validate_option_cases(cases, profiles, option_names))
 
 
+def machine_runs(cases):
+    groups = {}
+    for case in cases:
+        groups.setdefault(case["machines"], []).append(case)
+    for name, group in groups.items():
+        plan = ",".join(group[0]["machine_plan"])
+        for config, side, family in config_runs(group):
+            yield name, plan, config, side, family
+
+
 def selection(args, cases, profiles, earlier_cases):
     """The cases of this run: its configuration and side, the selected names and family."""
     check_case_names(args.case, cases)
-    run = [case for case in cases_of_run(cases, args.machine, args.config, args.side)
-           if not args.case or case["name"] in args.case]
+    run = [case for case in cases_of_run(cases, args.config, args.side)
+           if (not args.machines or case["machines"] == args.machines) and (not args.case or case["name"] in args.case)]
     return select_cases(argparse.Namespace(**dict(vars(args), case=None)), run, profiles, earlier_cases)
 
 
@@ -540,27 +543,31 @@ def self_test():
     except (CorpusError, ValueError) as error:
         print(f"FAIL corpus {CORPUS}: {error}")
         return 1
-    runs = config_runs(cases)
-    configs = {(machine, config) for machine, config, _side, _family in runs}
+    runs = list(machine_runs(cases))
+    configs = {config for _, _, config, _side, _family in runs}
     print(f"PASS corpus: {len(sections)} sections, {len(cases)} cases, {len(configs)} configurations, "
           f"{len(runs)} runs; config keys known to options.c")
 
     # each case is in exactly one run per family, and a run selects only its own cases
     args = build_parser().parse_args(["--side", "wan", "--family", "ipv4"])
     seen = {}
-    for machine, config, side, family in runs:
-        args.machine, args.config, args.side, args.family = list(machine), list(config), side, family
+    for args.machines, _, config, side, family in runs:
+        args.config, args.side, args.family = list(config), side, family
         for case in selection(args, cases, profiles, earlier_cases):
-            assert case_machine(case) == machine and case_config(case) == config and case.get("from", "lan") == side and family in case["families"]
+            assert case_config(case) == config and case.get("from", "lan") == side and family in case["families"]
             seen.setdefault((case["name"], family), 0)
             seen[(case["name"], family)] += 1
     expected = {(case["name"], family) for case in cases for family in case["families"]}
     assert set(seen) == expected and set(seen.values()) == {1}, "a case is not in exactly one run per family"
     print("PASS selection: every case is in exactly one run per family")
 
-    # the report: a run of one configuration keeps the results of the others; the config shows
-    # (the last case stands in for a second configuration while the corpus has one)
     first = cases[0]
+    other = dict(first, machines="other")
+    assert len(list(machine_runs([first, other]))) == 2 * len(first["families"]), "machine groups merged"
+    args.machines, args.config = "other", list(case_config(first))
+    args.side, args.family = first.get("from", "lan"), first["families"][0]
+    assert selection(args, [first, other], profiles, earlier_cases) == [other], "wrong machines selected"
+
     second = next((case for case in cases if case_config(case) != case_config(first)), cases[-1])
     with tempfile.TemporaryDirectory() as directory:
         args.status_file = os.path.join(directory, "status.md")
@@ -589,19 +596,16 @@ def build_parser():
     parser.add_argument("--self-test", action="store_true",
                         help="check the corpus (config keys against options.c), the selection and the report; "
                              "no daemon needed")
+    add_machine_arguments(parser)
     parser.add_argument("--list-runs", action="store_true",
-                        help="print the runs a driver makes, one per line: SIDE FAMILY MACHINE CONFIG-LINE..., "
-                             "the configurations in corpus order; MACHINE is the router setup, its fixtures "
-                             "separated by commas, or - (a configuration without lines prints none)")
+                        help="print the runs a driver makes, one per line: NAME PLAN SIDE FAMILY CONFIG-LINE..., the "
+                             "configurations in corpus order (a configuration without lines prints none)")
     add_target_arguments(parser, "the router address to send to: its LAN address, or its WAN address with --side wan")
     parser.add_argument("--side", choices=("lan", "wan"), default="lan",
                         help="where this run sends from; it runs the cases with this from:")
     parser.add_argument("--config", action="append", default=[], metavar="KEY=VALUE",
                         help="a configuration line of the running daemon, in order; may be repeated. The run "
                              "has the cases whose config: is exactly these lines")
-    parser.add_argument("--machine", action="append", default=[], metavar="FIXTURE",
-                        help="a router setup of the running daemon (requires:), in MACHINE_REQUIRES order; may "
-                             "be repeated. The run has the cases which require exactly these")
     parser.add_argument("--router-call-dir", help="the directory the driver watches for router commands")
     parser.add_argument("--daemon-down", action="store_true", help="the daemon of this configuration did not start")
     add_status_arguments(parser, HERE, SUITE)
@@ -629,8 +633,8 @@ def main():
         if args.list_runs:
             listed = [case for case in cases if (not args.case or case["name"] in args.case)
                       and on_platform(case, args.platform) and not missing_option(case, option_names)]
-            for machine, config, side, family in config_runs(listed):
-                print(" ".join((side, family, ",".join(machine) or "-") + tuple(config_word(line) for line in config)))
+            for name, plan, config, side, family in machine_runs(listed):
+                print(" ".join((name, plan, side, family) + tuple(config_word(line) for line in config)))
             return 0
         selected = selection(args, cases, profiles, earlier_cases)
     except CorpusError as error:
@@ -639,7 +643,10 @@ def main():
         print(f"No cases for {config_label(args.config)} from {args.side} on {args.family}.")
         return 0
     try:
-        outcomes = run_selected(args, selected)
+        if args.skip_machines:
+            outcomes = skip_machines(selected)
+        else:
+            outcomes = run_selected(args, selected)
         outcomes.update(missing_option_outcomes(cases, args, option_names))
     except KeyboardInterrupt:
         print("Interrupted: no status report written.", file=sys.stderr)

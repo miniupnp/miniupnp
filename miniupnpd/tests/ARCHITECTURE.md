@@ -108,6 +108,10 @@ A lower part returns a result, and its caller decides what to do next. The route
 6. The runner merges the results into `status-data.json` and writes `status.md` from it. A run changes only the column of its own platform.
 7. The driver removes the fixture, also after an error or a signal.
 
+In `daemon_options`, the runner groups cases by machine name before it groups them by daemon configuration.
+Each driver checks the resolved list before daemon startup. It reports `SKIP` for unsupported setups.
+The endpoint slot `WAN.2` maps to WAN host 2 on Docker and WAN host 3 in the BSD guests.
+
 The VM drivers do steps 2 to 4 with a QEMU VM as the router. Some of them run the complete suite inside the VM.
 
 ## Results

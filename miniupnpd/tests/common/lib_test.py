@@ -1346,11 +1346,7 @@ EXPECT_KINDS = {"response", "silence", "lifecycle", "auth_sequence", "unsolicite
 
 
 REQUIRES = {"wan-peer", "daemon-restart", "pcp-peer", "wan-renumber", "lease-restart", "lease-file",
-            "second-client", "scale", "lan4-secondary-router"}
-# the required fixtures that are a setup of the router, which its driver makes before the daemon starts:
-# lan4-secondary-router makes the router's LAN address a secondary address of its interface, after
-# another address of the subnet, as a CARP or VRRP address is
-MACHINE_REQUIRES = ("lan4-secondary-router",)
+            "second-client", "scale"}
 
 
 def load_corpus(data):
