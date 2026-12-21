@@ -115,6 +115,9 @@ DATA_FILE=$DATA_DIR/status-data.json
 $SSH "$PRIV rm -rf /tmp/pcp-results && $PRIV mkdir -p /tmp/pcp-results && $PRIV chmod 777 /tmp/pcp-results"
 if [ -f "$DATA_FILE" ]; then
 	$SSH "cat >/tmp/pcp-results/status-data.json" <"$DATA_FILE"
+elif [ -f "$STATUS_FILE" ]; then
+	# no data (a new worktree): the runner starts from the report's columns
+	$SSH "cat >/tmp/pcp-results/status.md" <"$STATUS_FILE"
 fi
 {
 	rc=0

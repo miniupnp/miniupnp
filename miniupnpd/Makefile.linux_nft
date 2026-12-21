@@ -68,7 +68,7 @@ NETFILTEROBJS = nftnlrdr.o nftpinhole.o nfct_get.o nftnlrdr_misc.o
 ALLOBJS = $(BASEOBJS) $(LNXOBJS) $(NETFILTEROBJS) $(OTHEROBJS)
 
 NFT_SCRIPTS = $(addprefix $(SRCDIR)/netfilter_nft/scripts/, \
-	nft_init.sh nft_removeall.sh nft_flush.sh nft_delete_chain.sh)
+	miniupnpd_functions.sh nft_init.sh nft_removeall.sh nft_flush.sh nft_delete_chain.sh)
 
 #LDLIBS += -lnfnetlink
 

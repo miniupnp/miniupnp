@@ -43,6 +43,9 @@ daemon in the tools image (`e2e_tools_image`, with OpenSSL; `e2e_build_daemon`) 
 - the raw results behind it in `<repo>/.tmp/tests/daemon_options/status-data.json`;
 - each daemon's log and configuration file in `<repo>/.tmp/daemon-options/<run>/`.
 
+A `--case` run writes all three into `<repo>/.tmp/tests/daemon_options/cases-<time>/` instead, and leaves
+`status.md` alone; `--output DIR` puts them in DIR. `--help` lists the options.
+
 `DAEMON_OPTIONS_KEEP=1` keeps the containers and networks. The fixture is `common/compose.yaml` without
 its traffic agents, on a slot of `e2e_address_plan` (`common/e2e_lib.sh`): `PCP_TEST_SLOT=N`, by default
 the first free one, so it runs beside the other suites.

@@ -296,7 +296,7 @@ class BuildDriverTests(unittest.TestCase):
         data = json.dumps(BUILD_DATA)
         driver = suite / 'run-docker.sh'
         driver.write_text('#!/bin/sh\n' + (f"echo '{data}' > \"$UPNP_X_STATUS_DATA_FILE\"\n" if write else '')
-                          + 'echo "$@"\n' + f'exit {exit_code}\n')
+                          + 'echo "$@ cases-to-report=$E2E_CASES_TO_REPORT"\n' + f'exit {exit_code}\n')
         driver.chmod(0o755)
         with contextlib.redirect_stdout(io.StringIO()):
             return suite_compare.run_build_driver(suite, 'master', root / 'tree', root / 'out',
@@ -309,7 +309,8 @@ class BuildDriverTests(unittest.TestCase):
             outcomes, digest = self.run_build(root, 1)
             self.assertEqual(len(digest), 64)
             self.assertIn(('linux-igd1 ipv4', 'upnp', 'b'), outcomes)
-            self.assertEqual((root / 'out/master/run.log').read_text(), '--case a\n')
+            # a --case run of the driver writes the report the comparison reads (e2e_output)
+            self.assertEqual((root / 'out/master/run.log').read_text(), '--case a cases-to-report=1\n')
 
     def test_an_exit_code_which_disagrees_with_the_failures_is_an_error(self):
         with tempfile.TemporaryDirectory() as temporary:

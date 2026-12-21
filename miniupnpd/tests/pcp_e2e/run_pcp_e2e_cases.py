@@ -52,7 +52,7 @@ def check_sections_kept(corpus):
     first = {section["name"]: section["cases"][0]["name"] for section in corpus["sections"]}
     with tempfile.TemporaryDirectory() as directory:
         results = os.path.join(directory, "results.tsv")
-        args = argparse.Namespace(status_file=os.path.join(directory, "status.md"), run_info=[],
+        args = argparse.Namespace(status_file=os.path.join(directory, "status.md"), run_info=[], render_status=False,
                                   status_data_file=os.path.join(directory, "x", "status-data.json"))
         for platform, rows in (("freebsd", (("UPnP", "FAIL"),)), ("linux", (("PMP", "PASS"),))):
             with open(results, "w", encoding="utf-8") as handle:
