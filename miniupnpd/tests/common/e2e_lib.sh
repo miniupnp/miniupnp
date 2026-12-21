@@ -37,6 +37,8 @@ e2e_address_plan() {
   eval "$SLOT_PLAN"
   LAN4=${LAN4%%\{slot\}*}$1${LAN4#*\{slot\}}; WAN4=${WAN4%%\{slot\}*}$1${WAN4#*\{slot\}}
   LAN6=${LAN6%%\{slot\}*}$1${LAN6#*\{slot\}}; WAN6=${WAN6%%\{slot\}*}$1${WAN6#*\{slot\}}
+  SECOND_LAN4=${SECOND_LAN4%%\{slot\}*}$1${SECOND_LAN4#*\{slot\}}
+  SECOND_LAN6=${SECOND_LAN6%%\{slot\}*}$1${SECOND_LAN6#*\{slot\}}
   LAN6_PREFIX=${LAN6%::}; WAN6_PREFIX=${WAN6%::}
   SLOT_SSH_PORT=$((2230 + $1))
 }

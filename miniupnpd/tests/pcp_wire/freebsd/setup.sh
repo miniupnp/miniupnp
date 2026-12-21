@@ -34,14 +34,14 @@ OS=$(uname)
 # lan = LAN1, lan1 = LAN2, wan = WAN; a host on each, to be captured on (daemon-restart.sh)
 bsd_switch lan "$LAN4.1" "${LAN6}1"
 LAN_IF=$SWITCH_IF
-bsd_switch lan1 192.168.2.1 fd42:2::1
+bsd_switch lan1 "$SECOND_LAN4.1" "${SECOND_LAN6}1"
 LAN1_IF=$SWITCH_IF
 bsd_switch wan "$WAN4.1" "${WAN6}1"
 WAN_IF=$SWITCH_IF
 [ "$OS" = OpenBSD ] || sysctl net.link.bridge.pfil_member=0 net.link.bridge.pfil_bridge=1 >/dev/null
 bsd_host client lan "$LAN4.2" "${LAN6}2"
 CLIENT_IF=$HOST_IF CLIENT_PORT=$HOST_PORT
-bsd_host lan1 lan1 192.168.2.2 fd42:2::2
+bsd_host lan1 lan1 "$SECOND_LAN4.2" "${SECOND_LAN6}2"
 LAN1_PORT=$HOST_PORT
 bsd_host wan wan "$WAN4.2" "${WAN6}2"
 WAN_PORT=$HOST_PORT

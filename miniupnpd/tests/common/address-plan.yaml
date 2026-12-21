@@ -12,6 +12,10 @@ slot:
   wan6: "2001:db8:9000:{slot}::"
   # TEST-NET-2: a WAN address the daemon's reserved-address check refuses (ext_allow_private_ipv4)
   reserved_wan4: 198.51.100.1
+  # a second LAN of the router, as lan4 and lan6 (pcp_wire/freebsd/setup.sh: the startup
+  # announcements must reach every LAN)
+  second_lan4: 172.29.{slot}
+  second_lan6: "2001:db8:2:{slot}::"
 
 # The self-tests of the shell helpers, in the documentation ranges.
 self-test:
