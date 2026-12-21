@@ -16,6 +16,8 @@ mkdir -p "$2"
 RESULTS=$(CDPATH='' cd -- "$2" && pwd)
 
 . "$HERE/../common/e2e_lib.sh"
+# the GitHub job runs this without a driver, which would reserve a slot: slot 1, as fixtures/docker.sh
+export PCP_TEST_SLOT="${PCP_TEST_SLOT:-1}"
 cd "$TREE"
 sh "$HERE/freebsd/setup.sh"
 . "/tmp/pcp-fixture/topology.env"

@@ -47,6 +47,7 @@ freebsd_clear_default_routes() {
 #                                       a capture there sees what the host sends and receives).
 #   bsd_exec NAME COMMAND...            run COMMAND in the host NAME
 #   bsd_remove NAME                     remove the host NAME and stop its processes
+#   bsd_reset                           remove every host and switch
 BSD_HOSTS=/tmp/bsd-hosts
 bsd_switch() {
 	mkdir -p "$BSD_HOSTS"
@@ -113,9 +114,26 @@ bsd_remove() {
 		ifconfig "$inner" destroy 2>/dev/null || true
 		ifconfig "$outer" destroy 2>/dev/null || true
 	else
+		read -r _ outer _ <"$BSD_HOSTS/host-$1"
 		jail -r "$1" >/dev/null 2>&1 || true
+		ifconfig "$outer" destroy 2>/dev/null || true
 	fi
 	rm -f "$BSD_HOSTS/host-$1"
+}
+
+# bsd_reset: remove the hosts and switches an earlier topology left in this VM (the GitHub job runs
+# pcp_wire/freebsd/ci.sh once per daemon tree in one VM)
+bsd_reset() {
+	for reset_file in "$BSD_HOSTS"/host-*; do
+		[ -e "$reset_file" ] && bsd_remove "${reset_file##*/host-}"
+	done
+	for reset_file in "$BSD_HOSTS"/switch-*; do
+		[ -e "$reset_file" ] || continue
+		reset_switch=$(cat "$reset_file")
+		ifconfig "$reset_switch" destroy 2>/dev/null || true
+		case $reset_switch in veb*) ifconfig "vport${reset_switch#veb}" destroy 2>/dev/null || true ;; esac
+		rm -f "$reset_file"
+	done
 }
 
 # bsd_router GATEWAY: the router of an in-VM topology. The switches lan and wan with host 1 of the

@@ -22,6 +22,8 @@ mkdir -p "$WORK"
 # from the prepared VM image.
 BSD_CPPFLAGS=-DPCP_ANNOUNCE_COUNT=5 bsd_build "$WORK/build.log"
 
+bsd_reset
+
 # Like a real router, send the default route out of the WAN so multicast
 # without an explicit output interface would leave through it.
 bsd_router 2
