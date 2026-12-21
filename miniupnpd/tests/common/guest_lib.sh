@@ -20,7 +20,9 @@ freebsd_link_pfctl() {
 # pinhole label is its expiry on the daemon's clock; it is restored from the unix time in the lease file
 # and may move by a second (the runner allows the same with expiry_tolerance), so it is left out.
 freebsd_rules_normalised() {
-	{ pfctl -a 'miniupnpd/*' -sn 2>&1; pfctl -a 'miniupnpd/*' -sr 2>&1; } | grep -E "$1" \
+	for anchor in miniupnpd $(pfctl -a miniupnpd -sA 2>/dev/null); do
+		pfctl -a "$anchor" -sn 2>&1; pfctl -a "$anchor" -sr 2>&1
+	done | grep -E "$1" \
 		| sed 's/ ts-[0-9]*:/ ts-N:/; s/"pinhole-[0-9]*\([: ]\)/"pinhole-N\1/' | sort || true
 }
 
