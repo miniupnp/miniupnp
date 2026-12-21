@@ -291,11 +291,6 @@ for test_family in ipv4 ipv6; do
 		run_tests "$test_family" --case "lease-restart-$test_family" || test_status=1
 	fi
 done
-if [ -n "$CALL_DIR" ]; then
-	rmdir "$CALL_DIR"
-	CALL_DIR=
-fi
-
 run_profile() {
 	profile=$1
 	extra_conf=$2
@@ -311,15 +306,6 @@ run_profile() {
 	for profile_case in "$@"; do case_args="$case_args --case $profile_case"; done
 	# shellcheck disable=SC2086
 	run_tests ipv4 --profile "$profile" $case_args
-	# the cases which make mappings and wait for them to expire have no restart in between
-	for profile_case in "$@"; do
-		case "$profile_case" in
-		lease-expiry)
-			for phase in create verify; do
-				run_tests ipv4 --profile "$profile" --case "$profile_case" --phase "$phase" || return 1
-			done ;;
-		esac
-	done
 }
 if [ "${PCP_TEST_LEASE_CASES:-1}" = 1 ] && [ "$#" -eq 0 ]; then
 	if [ "$WAN_PEER" = 0 ]; then
@@ -337,6 +323,10 @@ if [ "${PCP_TEST_LEASE_CASES:-1}" = 1 ] && [ "$#" -eq 0 ]; then
 		run_tests ipv6 --profile udplite --case map-udplite-lifecycle || test_status=1
 		DAEMON_MOUNT=$default_mount
 	fi
+fi
+
+if [ -n "$CALL_DIR" ]; then
+	rmdir "$CALL_DIR"
 fi
 
 # The containers write their results as root; give the files back to the caller
