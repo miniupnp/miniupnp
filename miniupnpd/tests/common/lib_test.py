@@ -2164,7 +2164,12 @@ def case_label(case):
     return f"{case['protocol']}/{case['name']}"
 
 
-def run_one_case(case, run, failures=(AssertionError, OSError)):
+# What a failed case raises: a failed check, no answer, or a malformed HTTP reply of the daemon.
+# Any other exception is a bug of the harness and stops the run.
+CASE_FAILURES = (AssertionError, OSError, http.client.HTTPException)
+
+
+def run_one_case(case, run, failures=CASE_FAILURES):
     """run(case) and print its PASS / XFAIL / FAIL line; a case with known_failure is an XFAIL when it
     fails. Returns (status, detail)."""
     label = case_label(case)
@@ -2183,7 +2188,7 @@ def run_one_case(case, run, failures=(AssertionError, OSError)):
     return "PASS", ""
 
 
-def run_on_socket(args, selected, run, around=None, failures=(AssertionError, OSError)):
+def run_on_socket(args, selected, run, around=None, failures=CASE_FAILURES):
     """Run the selected cases of a runner that sends to --host and --port: run(sock, address, case)."""
     address = (args.host, args.port)
     with socket.socket(socket_family(args.family), socket.SOCK_DGRAM) as sock:
@@ -2193,7 +2198,7 @@ def run_on_socket(args, selected, run, around=None, failures=(AssertionError, OS
                          around=around, failures=failures)
 
 
-def run_cases(cases, run, skip=None, around=None, failures=(AssertionError, OSError), timestamps=False):
+def run_cases(cases, run, skip=None, around=None, failures=CASE_FAILURES, timestamps=False):
     """Run the cases one after the other. Returns {(protocol, name): (status, detail)}.
 
     run(case) runs one; skip(case, outcomes) gives the reason not to run it, or None; around(case) is
@@ -2656,7 +2661,7 @@ def run_e2e_cases(args, cases, run, flag=None):
         finally:
             router_call(args.router_call_dir, "case-end")
 
-    outcomes = run_cases(cases, run, failures=(Exception,), timestamps=True,
+    outcomes = run_cases(cases, run, timestamps=True,
                          around=driver_steps if args.router_call_dir else None)
     if args.results:
         write_results_tsv(args.results, args.family, cases, outcomes)
@@ -3173,6 +3178,14 @@ def ssdp_notify_listener(iface_addr, family="ipv4", ifindex=0):
 # HTTP (UDA-1.1 §2.1, RFC 9112)
 
 
+def http_number(text, base=10):
+    """A length in a daemon's HTTP reply; a malformed one fails the case."""
+    try:
+        return int(text, base)
+    except ValueError:
+        raise AssertionError(f"malformed HTTP length {text!r}") from None
+
+
 def read_http_response(reader, head_only=False):
     """One response from a binary file object: {version, status, reason, headers, body}, None at EOF."""
     status_line = reader.readline(65537)
@@ -3194,7 +3207,7 @@ def read_http_response(reader, head_only=False):
         pass
     elif "chunked" in headers.get("transfer-encoding", "").lower():
         while True:
-            size = int(reader.readline(1024).split(b";")[0].strip() or b"0", 16)
+            size = http_number(reader.readline(1024).split(b";")[0].strip() or b"0", 16)
             if size == 0:
                 while reader.readline(1024) not in (b"\r\n", b"\n", b""):
                     pass
@@ -3202,7 +3215,7 @@ def read_http_response(reader, head_only=False):
             body += reader.read(size)
             reader.readline(1024)
     elif "content-length" in headers:
-        body = reader.read(int(headers["content-length"]))
+        body = reader.read(http_number(headers["content-length"]))
     else:
         body = reader.read()
     return {"version": parts[0], "status": status, "reason": parts[2] if len(parts) > 2 else "",
@@ -3270,6 +3283,14 @@ def http_request(url, method="GET", body=None, headers=None, timeout=5, source=N
 # The description and SCPD documents (UDA-1.1 §2.3, §2.5)
 
 
+def daemon_xml(body):
+    """The root element of an XML document of the daemon; malformed XML fails the case."""
+    try:
+        return ET.fromstring(body)
+    except ET.ParseError as error:
+        raise AssertionError(f"malformed XML from the daemon: {error}") from None
+
+
 def xml_text(element, path, namespaces):
     found = element.find(path, namespaces)
     return found.text.strip() if found is not None and found.text else None
@@ -3278,7 +3299,7 @@ def xml_text(element, path, namespaces):
 def parse_description(body, location):
     """The device description: {spec_version, udn, udns, device_types, services: [{type, id, scpd, control,
     event}] (absolute URLs), device (the tree: type, udn, friendly_name, services, devices)}."""
-    root = ET.fromstring(body)
+    root = daemon_xml(body)
     ns = {"d": UPNP_DEVICE_NS}
     if root.tag != f"{{{UPNP_DEVICE_NS}}}root":
         raise AssertionError(f"description root element is {root.tag}")
@@ -3322,7 +3343,7 @@ def fetch_description(location, timeout=5):
 def parse_scpd(body):
     """A service description: {spec_version, actions: {name: [{name, direction, variable}]}, variables:
     {name: {type, evented}}}."""
-    root = ET.fromstring(body)
+    root = daemon_xml(body)
     ns = {"s": UPNP_SERVICE_NS}
     if root.tag != f"{{{UPNP_SERVICE_NS}}}scpd":
         raise AssertionError(f"SCPD root element is {root.tag}")
@@ -3439,7 +3460,7 @@ def gena_unsubscribe(event_url, sid):
 
 def parse_propertyset(body):
     """{variable: value} of a GENA propertyset."""
-    root = ET.fromstring(body)
+    root = daemon_xml(body)
     values = {}
     for prop in root.findall(f"{{{UPNP_EVENT_NS}}}property"):
         for child in prop:

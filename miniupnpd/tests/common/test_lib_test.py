@@ -826,6 +826,31 @@ class RunCasesTests(unittest.TestCase):
         self.assertRegex(text, r"CASE END \S+ a\n")
         self.assertEqual(entered, ["a"])
 
+    def test_a_malformed_http_reply_fails_the_case(self):
+        def run(case):
+            raise lib_test.http.client.BadStatusLine("garbage")
+
+        outcomes, _ = self.run_quietly([{"protocol": "upnp", "name": "a"}], run)
+        self.assertEqual(outcomes[("upnp", "a")][0], "FAIL")
+
+    def test_a_malformed_length_or_xml_of_the_daemon_fails_the_case(self):
+        replies = (b"HTTP/1.1 200 OK\r\nContent-Length: ten\r\n\r\n",
+                   b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n")
+        for reply in replies:
+            with self.subTest(reply=reply), self.assertRaisesRegex(AssertionError, "malformed HTTP length"):
+                lib_test.read_http_response(io.BytesIO(reply))
+        with self.assertRaisesRegex(AssertionError, "malformed XML"):
+            lib_test.parse_scpd(b"<scpd")
+
+    def test_type_error_stops_the_e2e_run(self):
+        def run(case):
+            raise TypeError("boom")
+
+        args = argparse.Namespace(router_call_dir=None, results=None)
+        cases = [{"protocol": "pcp", "name": "a"}]
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(TypeError, "boom"):
+            lib_test.run_e2e_cases(args, cases, run)
+
     def test_an_e2e_runner_frames_each_case_with_router_calls_and_writes_its_results(self):
         calls = []
         cases = [{"protocol": "pcp", "name": "a", "section": "MAP"},
@@ -834,7 +859,7 @@ class RunCasesTests(unittest.TestCase):
         def run(case):
             calls.append("run " + case["name"])
             if case["name"] == "b":
-                raise RuntimeError("boom")
+                raise AssertionError("boom")
         with tempfile.TemporaryDirectory() as directory:
             args = argparse.Namespace(router_call_dir=directory, family="ipv6",
                                       results=os.path.join(directory, "results.tsv"))

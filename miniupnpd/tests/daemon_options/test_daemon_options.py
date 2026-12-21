@@ -69,9 +69,13 @@ class SoapSaveTests(unittest.TestCase):
     def test_a_later_step_reads_the_saved_value(self):
         self.assertEqual(self.run_case(self.save, self.use)[1], ("Delete", [("NewUniqueID", "7")]))
 
+    def test_a_missing_reply_argument_fails_the_step(self):
+        with self.assertRaisesRegex(AssertionError, "step 1: Add: missing Port"):
+            self.run_case({"soap": dict(self.save["soap"], save={"port": "Port"})})
+
     def test_the_next_case_does_not_see_it(self):
         self.run_case(self.save)
-        with self.assertRaisesRegex(AssertionError, "step 1: KeyError"):
+        with self.assertRaises(KeyError):
             self.run_case(self.use)
 
 

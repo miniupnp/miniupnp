@@ -225,7 +225,7 @@ def run_selected(corpus, args, cases):
                         *(["nodad", "preferred_lft", "0"] if ":" in args.second_client else [])],
                        check=True, timeout=ROUTER_CALL_TIMEOUT)
     outcomes = run_cases(cases, lambda case: run_case(case, variables, lease), skip=missing_requirement(args),
-                         failures=(Exception,), timestamps=True)
+                         timestamps=True)
     if args.results:
         write_results_tsv(args.results, args.family, cases, outcomes)
     return outcomes

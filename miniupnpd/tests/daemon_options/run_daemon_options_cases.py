@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.p
 
 import pcp_packet_encoding  # noqa: E402
 from lib_test import (  # noqa: E402
+    CASE_FAILURES,
     MACHINE_REQUIRES,
     SSDP_PORT,
     CorpusError,
@@ -252,7 +253,7 @@ def run_upnp_case(sock, address, case):
     if result == "SUCCESS" and spec["action"] == "AddPortMapping":
         try:
             upnp_request(address[0], client, cleanup_request(spec))
-        except Exception as error:     # reported after the result, which it must not hide
+        except CASE_FAILURES as error:     # reported after the result, which it must not hide
             cleanup_error = error
     assert result in case["expect"]["result"], \
         f"UPnP {spec['action']} expected {' or '.join(case['expect']['result'])}, got {result}"
@@ -368,6 +369,7 @@ def soap_step(address, spec, client=None, saved=None):
     status, result = soap_call(daemon_url(address, spec["path"]), spec["service"], spec["action"], args)
     assert status == 200 and isinstance(result, dict), f"{spec['action']}: HTTP {status}, {result!r}"
     for name, argument in spec.get("save", {}).items():
+        assert argument in result, f"{spec['action']}: missing {argument} in {result!r}"
         saved[name] = result[argument]
     for name, value in spec.get("values", {}).items():
         assert result.get(name) == value, f"{spec['action']}: {name} is {result.get(name)!r}, not {value!r}"
@@ -450,7 +452,7 @@ def run_option_steps(sock, address, case, call_dir):
             run_option_step(sock, pcp_address, step, call_dir, saved)
         except AssertionError as error:
             raise AssertionError(f"step {index}: {error}") from error
-        except Exception as error:     # what a malformed reply raises fails the case, not the run
+        except (OSError, http.client.HTTPException) as error:
             raise AssertionError(f"step {index}: {error!r}") from error
 
 
@@ -519,8 +521,7 @@ def missing_option_outcomes(cases, args, option_names):
 def run_selected(args, selected):
     return run_on_socket(args, selected,
                          lambda sock, address, case: run_option_case(sock, address, case, args.router_call_dir,
-                                                                     args.daemon_down),
-                         failures=(Exception,))
+                                                                     args.daemon_down))
 
 
 def write_report(args, sections, outcomes):
