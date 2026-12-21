@@ -1645,21 +1645,41 @@ class SecondClientTests(unittest.TestCase):
         run.run_traffic = traffic or (lambda _traffic: None)
         return run
 
-    def test_a_restart_case_has_the_driver_restart_after_its_first_request(self):
+    def test_a_restart_stage_has_the_driver_restart_after_its_request(self):
         calls = []
         original = lib_test.router_call
         lib_test.router_call = lambda _directory, command, _timeout=None: calls.append(command) or "restarted"
         try:
             run = self.case_run(lambda _spec, _nonce: ("SUCCESS", 1, None))
             run.args.router_call_dir = "calls"
-            run.case["requires"] = ["restart"]
+            run.case["expect"]["traffic_stages"] = [{"after_request": 1, "restart": "daemon"}]
             for index in (1, 2):
                 run.run_request(index, {"protocol": "UDP", "internal_port": index}, "SUCCESS")
-            run.case["requires"] = []
-            run.run_request(1, {"protocol": "UDP", "internal_port": 3}, "SUCCESS")
         finally:
             lib_test.router_call = original
-        self.assertEqual(calls, ["snapshot:1", "restart", "snapshot:2", "snapshot:1"])
+        self.assertEqual(calls, ["snapshot:1", "restart", "snapshot:2"])
+
+    def test_a_restart_stage_and_its_requirement_go_together(self):
+        def corpus(requires, stage):
+            case = {"name": "a", "families": ["ipv4"], "requires": requires,
+                    "request": {"pcp": "MAP", "lifetime": 9, "protocol": "udp", "internal_port": 1,
+                                "suggested_external_port": 1},
+                    "expect": {"result": "SUCCESS", "traffic_stages": [dict(stage, after_request=1)]}}
+            return {"sections": [{"name": "s", "cases": [case]}]}
+
+        self.assertEqual(lib_test.validate_corpus(corpus(["lease-restart"], {"restart": "rules"})), 1)
+        for requires, stage in (([], {"restart": "daemon"}), (["restart"], {}), (["restart"], {"restart": "rules"}),
+                                (["restart"], {"restart": "later"})):
+            with self.subTest(requires=requires, stage=stage), self.assertRaisesRegex(ValueError, "restart stage"):
+                lib_test.validate_corpus(corpus(requires, stage))
+
+    def test_a_rules_restart_compares_the_rules_of_every_active_mapping(self):
+        run = self.case_run(lambda _spec, _nonce: ("SUCCESS", 1, None))
+        run.args.router_call_dir = None
+        run.case["expect"]["traffic_stages"] = [{"after_request": 1, "restart": "rules"}]
+        with patch.object(lib_test, "restart_with_rules") as restart:
+            run.run_request(1, {"protocol": "UDP", "internal_port": 3, "lifetime": 9}, "SUCCESS")
+        restart.assert_called_once_with(None, [1, 2, 3])
 
     def test_cleanup_tries_every_mapping_and_reports_the_failures(self):
         sent = []

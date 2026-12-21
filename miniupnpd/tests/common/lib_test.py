@@ -2544,6 +2544,10 @@ def validate_pcp_request(where, request, family):
 REQUEST_VALIDATORS = {"UPnP": validate_upnp_request, "NAT-PMP": validate_natpmp_request}
 
 
+# The restart of a traffic stage, and the requirement that lets a driver skip or group its case.
+STAGE_RESTARTS = {"daemon": "restart", "rules": "lease-restart"}
+
+
 def validate_corpus(corpus):
     cases = flatten_cases(corpus)
     if not cases:
@@ -2573,6 +2577,13 @@ def validate_corpus(corpus):
             ports = resolved.get("expect", {}).get("external_ports")
             if ports is not None and len(ports) != len(requests):
                 raise ValueError(f"{where}: external_ports must have one entry per request")
+            restarts = [stage["restart"] for stage in resolved.get("expect", {}).get("traffic_stages", [])
+                        if "restart" in stage]
+            wanted = [STAGE_RESTARTS[item] for item in restarts if item in STAGE_RESTARTS]
+            if len(wanted) != len(restarts) or sorted(set(wanted)) != sorted(
+                    set(resolved.get("requires", [])) & set(STAGE_RESTARTS.values())):
+                raise ValueError(f"{where}: a restart stage (daemon or rules) needs requires: restart or "
+                                 "lease-restart, and each of these needs its stage")
             for probe_spec in case_traffic(resolved):
                 if probe_spec.get("protocol") not in ("tcp", "udp") or probe_spec.get("expect") not in (
                         "delivered", "blocked"):
@@ -3077,9 +3088,6 @@ class CaseRun:
         result, port, nonce = self.send(spec, prior[2] if prior else None)
         if self.args.router_call_dir:
             router_call(self.args.router_call_dir, f"snapshot:{request_index}")
-        if request_index == 1 and "restart" in self.case.get("requires", []):
-            # the rest of the case runs on a restarted daemon (upnp_e2e: a mapping kept in the lease file)
-            run_restart({"router_call_dir": self.args.router_call_dir})
         if result != wanted:
             raise AssertionError(f"{spec.get('protocol_family', 'PCP')} response expected {wanted}, got {result}")
         ports = self.case["expect"].get("external_ports")
@@ -3099,10 +3107,13 @@ class CaseRun:
                 self.active.pop(other)
         elif result == "SUCCESS" and spec.get("action") != "UpdatePinhole":
             self.active.pop(key, None)
-        if request_index == 1 and "lease-restart" in self.case.get("requires", []):
-            restart_with_rules(self.args.router_call_dir, [internal_port])
         for stage in self.case["expect"].get("traffic_stages", []):
             if stage["after_request"] == request_index:
+                # the rest of the case runs on a restarted daemon, which restored its lease file
+                if stage.get("restart") == "rules":
+                    restart_with_rules(self.args.router_call_dir, sorted({port for _protocol, port in self.active}))
+                elif stage.get("restart"):
+                    run_restart({"router_call_dir": self.args.router_call_dir})
                 self.run_traffic(stage.get("traffic", []))
                 if stage.get("lose_rules"):
                     lose_firewall_rules(self.args.router_call_dir)

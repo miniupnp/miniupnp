@@ -44,10 +44,13 @@ sections:
           suggested_external_port: 43333
         expect:
           result: SUCCESS
-          traffic:
-            - from: allowed-peer
-              protocol: udp
-              expect: delivered
+          traffic_stages:
+            - after_request: 1
+              restart: rules
+              traffic:
+                - from: allowed-peer
+                  protocol: udp
+                  expect: delivered
       - name: map-single-tcp-only
         families:
           - ipv4
