@@ -18,6 +18,9 @@
 /* enable IPv6 */
 #define ENABLE_IPV6
 
+/* use getifaddrs() in getifaddr.c. ENABLE_IPV6 needs it */
+#define USE_GETIFADDRS
+
 /* The size of unix socket response buffer */
 #define RESPONSE_BUFFER_SIZE (1024 * 4)
 
