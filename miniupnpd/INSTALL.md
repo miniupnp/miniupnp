@@ -104,13 +104,14 @@ directory.
 | `--host-os=<name>` | For cross build: output of `uname -s` on the host machine | You build for another machine. |
 | `--host-os-version=x.x` | For cross build: output of `uname -r` on the host machine | You build for another machine. |
 | `--host-machine=<arch>` | For cross build: output of `uname -m` on the host machine | You build for another machine. |
+| `--cc=<c compiler>` | For build with a specific C compiler | You build with a cross compiler or something other than gcc. |
 
 ### Build
 
 | Argument | What it does | When to use it |
 |----------|--------------|----------------|
 | `--help` | Show this help | You want the list of arguments. |
-| `--debug` | `#define DEBUG 1` | You debug miniupnpd. It logs more. On Linux it also builds with `-O0 -g` and the address, undefined and leak sanitizers. |
+| `--debug` | `#define DEBUG 1` | You debug miniupnpd. It logs more. It also builds with `-O0 -g` and the address, undefined and leak sanitizers. |
 | `--disable-tests` | Do not build tests | You do not run `make check`. |
 
 ## Linux/nftables
