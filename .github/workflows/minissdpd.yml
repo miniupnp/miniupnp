@@ -8,12 +8,16 @@ on:
     branches: [master]
     paths:
       - 'minissdpd/**'
+      # minissdpd/getifaddr.[ch] are links to these
+      - 'miniupnpd/getifaddr.[ch]'
       - '.github/workflows/minissdpd.yml'
       - '.github/scripts/**'
   pull_request:
     branches: [master]
     paths:
       - 'minissdpd/**'
+      # minissdpd/getifaddr.[ch] are links to these
+      - 'miniupnpd/getifaddr.[ch]'
       - '.github/workflows/minissdpd.yml'
       - '.github/scripts/**'
 
