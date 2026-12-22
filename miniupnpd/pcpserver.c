@@ -989,7 +989,7 @@ static int CreatePCPMap_NAT(pcp_info_t *pcp_msg_info)
 							   ((struct in_addr*)pcp_msg_info->mapped_ip->s6_addr)[3],
 							   pcp_msg_info->int_port, pcp_msg_info->desc)))) {
 			if (pcp_msg_info->pfailure_present) {
-				return PCP_ERR_CANNOT_PROVIDE_EXTERNAL;
+				return PCP_ERR_NOT_AUTHORIZED;
 			}
 			if (n_allowed == 0) {	/* no eport allowed: end the search */
 				pcp_msg_info->ext_port = eport_first;
