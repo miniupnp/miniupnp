@@ -150,14 +150,6 @@ This installs `miniupnpd` in `/usr/sbin`, and `miniupnpd.conf` and the
 `/etc/init.d/miniupnpd` script, or with `--systemd`, a `miniupnpd.service`
 unit.
 
-> [!WARNING]
-> `make install` does not copy `miniupnpd_functions.sh`, and the scripts do not
-> run without it. Copy it yourself:
->
-> ```sh
-> cp netfilter_nft/scripts/miniupnpd_functions.sh /etc/miniupnpd/
-> ```
-
 ### Set up the nftables rules
 
 miniupnpd adds its rules to chains that must exist before it starts.
