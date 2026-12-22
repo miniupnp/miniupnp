@@ -567,17 +567,18 @@ Give the LAN interface name. miniupnpd reads its IPv4 address and mask:
 listening_ip=eth0
 ```
 
-The old IP/mask form still works, but an IPv6 build needs the interface name:
+Or give an IPv4 address and its mask:
 
 ```conf
 listening_ip=192.168.0.1/24
 ```
 
-> [!NOTE]
-> The current code assumes that a LAN interface has only one IPv4 address.
+If a local interface has this address, miniupnpd also uses that interface.
+IPv6 needs the interface: if no local interface has the address, an IPv6 build
+stops, unless `ipv6_disable=yes` is set.
 
-Some CARP setups have more than one, and then miniupnpd can pick the wrong
-mask.
+miniupnpd uses the address as you give it, also when it is not the first
+address of the interface. Use this form for a CARP or VRRP address.
 
 To force the mask, add it to the interface name:
 
