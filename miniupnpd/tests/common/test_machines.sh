@@ -34,6 +34,20 @@ w inet6 ${WAN6}8 -alias
 client ifconfig c inet $LAN4.9 -alias
 client ifconfig c inet6 ${LAN6}9 -alias" ]
 if (ifconfig() { return 1; }; bsd_machines "$plan" >/dev/null; true); then exit 1; fi
+first=caller:lan:LAN.2,router:lan:LAN.253,router:lan:LAN.1,router:wan:WAN.1,endpoint:wan:WAN.2
+[ "$(machine_extras "$first")" = "router:lan-first $LAN4.253 ${LAN6}253" ]
+if machine_extras "caller:lan:LAN.2,router:lan:LAN.7,router:lan:LAN.8,router:lan:LAN.1,router:wan:WAN.1,endpoint:wan:WAN.2" >/dev/null; then
+  exit 1
+fi
+if wire_machines "$first"; then exit 1; fi
+[ "$(bsd_machines "$first" && bsd_machines "$base")" = "l inet $LAN4.1 -alias
+l inet $LAN4.253/24 alias
+l inet $LAN4.1/32 alias
+l inet6 ${LAN6}253/64 alias
+l inet $LAN4.253 -alias
+l inet $LAN4.1 -alias
+l inet $LAN4.1/24 alias
+l inet6 ${LAN6}253 -alias" ]
 runner() {
   case "$*" in
     *--list-machines*) printf '%s\n' "default $base" "two-clients $base,caller:lan:LAN.3" ;;

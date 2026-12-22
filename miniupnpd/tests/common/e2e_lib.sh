@@ -431,17 +431,23 @@ e2e_collect_runner() {
 
 # machine_extras PLAN [ENTRY ...]: the addresses that PLAN needs beyond the fixture, one "LINK IPV4 IPV6"
 # line each; false for a plan the fixture cannot build. The fixture has the caller LAN.2, the router LAN.1
-# and WAN.1, the endpoint WAN.2 and each ENTRY; PLAN must have them all. Reads LAN4, LAN6, WAN4, WAN6.
+# and WAN.1, the endpoint WAN.2 and each ENTRY; PLAN must have them all. A router LAN address before LAN.1
+# is the first IPv4 address of the interface, so that LAN.1 is a secondary one: its link is
+# router:lan-first, and only one can come first. Reads LAN4, LAN6, WAN4, WAN6.
 machine_extras() {
   machine_plan=$1; shift
   set -- caller:lan:LAN.2 router:lan:LAN.1 router:wan:WAN.1 endpoint:wan:WAN.2 "$@"
   for fixture in "$@"; do
     case ",$machine_plan," in *,"$fixture",*) ;; *) return 1 ;; esac
   done
+  lan_first=yes
   for word in $(printf '%s' "$machine_plan" | tr , ' '); do
+    [ "$word" != router:lan:LAN.1 ] || lan_first=
     case " $* " in *" $word "*) continue ;; esac
     host=${word##*.}
-    case "$word" in
+    case "$word:$lan_first" in
+      router:lan:LAN.*:yes) echo "router:lan-first $LAN4.$host ${LAN6}$host"; lan_first=no ;;
+      router:lan:LAN.*:no) return 1 ;;
       caller:lan:LAN.*|router:lan:LAN.*) echo "${word%:*} $LAN4.$host ${LAN6}$host" ;;
       router:wan:WAN.*) echo "router:wan $WAN4.$host ${WAN6}$host" ;;
       *) return 1 ;;

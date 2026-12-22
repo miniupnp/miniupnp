@@ -111,6 +111,7 @@ The machines are the caller, the router and the endpoints.
 Use a top-level `machines:` mapping. A case selects a name with `machines:` and uses `default` if omitted.
 Use `extends:` to inherit a configuration. Replace the complete address list of each changed interface.
 Use `LAN.2` or `WAN.2` for host 2 on both address families. Host numbers range from 1 to 254.
+The router's LAN addresses are in interface order. Put one before `LAN.1` to make `LAN.1` a secondary address.
 Use a caller address list for a second client. Use `requires:` for other fixture capabilities.
 
 ## Python

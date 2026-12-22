@@ -205,9 +205,16 @@ known_option() {
 
 # bsd_machines PLAN: add the extra addresses of PLAN (machine_extras in e2e_lib.sh) to the client host
 # (CLIENT_IF) and the router (LAN_IF, WAN_IF), after it removes those of the plan before, in
-# machine_aliases; false for a plan the fixture cannot build.
+# machine_aliases; false for a plan the fixture cannot build. A first router LAN address goes before
+# LAN4.1, which becomes an alias; machine_lan_first keeps it until the next plan puts LAN4.1 back.
 bsd_machines() {
   extras=$(machine_extras "$1") || return 1
+  if [ -n "${machine_lan_first:-}" ]; then
+    ifconfig "$LAN_IF" inet "$machine_lan_first" -alias || exit 1
+    ifconfig "$LAN_IF" inet "$LAN4.1" -alias || exit 1
+    ifconfig "$LAN_IF" inet "$LAN4.1/24" alias || exit 1
+    machine_lan_first=
+  fi
   for alias in ${machine_aliases:-}; do
     set -- "${alias%%,*}" "${alias#*,}"
     set -- "$1" "${2%,*}" "${2#*,}"
@@ -219,6 +226,14 @@ bsd_machines() {
   while read -r link v4 v6; do
     case "$link" in
       caller:lan) dev=$CLIENT_IF; set -- bsd_exec client ifconfig ;;
+      router:lan-first)
+        ifconfig "$LAN_IF" inet "$LAN4.1" -alias || exit 1
+        ifconfig "$LAN_IF" inet "$v4/24" alias || exit 1
+        ifconfig "$LAN_IF" inet "$LAN4.1/32" alias || exit 1
+        machine_lan_first=$v4
+        ifconfig "$LAN_IF" inet6 "$v6/64" alias || exit 1
+        machine_aliases="$machine_aliases $LAN_IF,inet6,$v6"
+        continue ;;
       router:lan) dev=$LAN_IF; set -- ifconfig ;;
       router:wan) dev=$WAN_IF; set -- ifconfig ;;
       '') continue ;;
