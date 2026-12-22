@@ -19,7 +19,7 @@ If you find outdated information in this documentation, fix it or report it:
 
 miniupnpd adds and removes port mappings in the system firewall. Each firewall
 has its own interface and tools, so miniupnpd has separate code for each one
-(`netfilter_nft/`, `netfilter/`, `pf/`, `ipf/`, `ipfw/`). A build includes only
+(`netfilter_nft/`, `netfilter/`, `pf/`). A build includes only
 one backend. `./configure` selects it from the operating system. To select
 another one, use `--firewall=<name>`.
 
@@ -27,9 +27,7 @@ another one, use `--firewall=<name>`.
 |---------|---------|---------|
 | Linux/[nftables](https://netfilter.org/projects/nftables/) | Most Linux distributions | [Linux/nftables](#linuxnftables) |
 | Linux/[iptables](https://netfilter.org/projects/iptables/) (legacy) | [FreshTomato](https://github.com/FreshTomato-Project/freshtomato-arm/blob/arm-master/release/src-rt-6.x.4708/router/Makefile), [AstLinux](https://github.com/astlinux-project/astlinux/blob/master/package/miniupnpd/miniupnpd.mk) | [Linux/iptables (legacy)](#linuxiptables-legacy) |
-| [pf](https://www.openbsd.org/faq/pf/) | OpenBSD, pfSense, macOS, Solaris | [\*BSD/pf](#bsdpf), [macOS/pf](#macospf) |
-| [ipf](https://docs.freebsd.org/en/books/handbook/firewalls/#firewalls-ipf) (legacy) | | [\*BSD,\*Solaris/ipf](#bsdsolarisipf) |
-| [ipfw](https://docs.freebsd.org/en/books/handbook/firewalls/#firewalls-ipfw) (legacy) | | [macOS/ipfw](#macosipfw) |
+| [pf](https://www.openbsd.org/faq/pf/) | OpenBSD, pfSense, macOS | [\*BSD/pf](#bsdpf), [macOS/pf](#macospf) |
 
 ### Install a package
 
@@ -91,7 +89,7 @@ directory.
 
 | Argument | What it does | When to use it |
 |----------|--------------|----------------|
-| `--firewall=<name>` | Force firewall type (nftables, iptables, pf, ipf, ipfw) | configure finds the wrong firewall, or you build for another firewall. |
+| `--firewall=<name>` | Force firewall type (nftables, iptables, pf) | configure finds the wrong firewall, or you build for another firewall. |
 | `--libpfctl` | Use libpfctl | You use pf on FreeBSD before 15. FreeBSD 15 and later use libpfctl by default. |
 | `--iptablespath=/path` | Use a specific version of iptables | You build against iptables sources, not the system iptables. |
 
@@ -474,59 +472,9 @@ pass out on $int_if from any to 239.0.0.0/8 keep state
 pass in on $int_if from any to 239.0.0.0/8 keep state
 ```
 
-## \*BSD,\*Solaris/ipf
-
-### Build and install
-
-`./configure` tries to find out if the system uses ipf or pf.
-
-If it fails, select ipf:
-
-```sh
-./configure --firewall=ipf
-```
-
-The other steps are almost the same as for [pf](#bsdpf).
-
-### Solaris
-
-Solaris users can read more about IPFilter here:
-https://web.archive.org/web/20110506013706/http://blogs.sun.com/avalon/category/IPFilter
-
-## macOS/ipfw
-
-### Build and install
-
-#### 1. Configure
-
-```sh
-./configure
-```
-
-For non-standard options, read [Configure arguments](#configure-arguments)
-or run:
-
-```sh
-./configure -h
-```
-
-#### 2. Build
-
-If `bsdmake` is available, use it:
-
-```sh
-bsdmake -f Makefile.bsd
-```
-
-Otherwise use `make`:
-
-```sh
-make
-```
-
 ## macOS/pf
 
-Starting with Mac OS X 10.7 Lion, pf replaced ipfw as the macOS firewall.
+Mac OS X needs version 10.7 Lion or later, which has pf.
 
 `bsdmake` is not available anymore.
 
@@ -571,7 +519,7 @@ INCLUDES="-I.../xnu/bsd -I.../xnu/libkern" make
 miniupnpd reads its configuration file from:
 
 - `/etc/miniupnpd/miniupnpd.conf` on Linux and macOS
-- `/etc/miniupnpd.conf` on BSD and Solaris
+- `/etc/miniupnpd.conf` on BSD
 
 Use `-f` to read another file.
 
@@ -717,7 +665,7 @@ The UPnP device needs a UUID.
 `make install` writes a new UUID to the installed `miniupnpd.conf` for you.
 On BSD, it writes it to `miniupnpd.conf.sample`.
 
-On macOS and Solaris, it does this with the `genuuid` target. You can also run
+On macOS, it does this with the `genuuid` target. You can also run
 it yourself:
 
 ```sh
@@ -876,11 +824,11 @@ With these rules:
 ### Backends
 
 > [!NOTE]
-> `packet_log` needs `--firewall=pf` or `--firewall=ipf`.
+> `packet_log` needs `--firewall=pf`.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `packet_log` | `no` | Log the packets in pf or ipf. |
+| `packet_log` | `no` | Log the packets in pf. |
 
 #### netfilter (nftables and iptables)
 
