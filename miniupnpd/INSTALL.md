@@ -77,6 +77,7 @@ directory.
 | `--https-key=/path` | Path to the HTTPS private key (default: `/etc/miniupnpd/private-key.pem`) | The private key is in another place. |
 | `--uda-version=x.x` | Set advertised UPnP version (default: 1.1) | A client needs another UPnP Device Architecture version (1.0, 1.1 or 2.0). |
 | `--disable-pppconn` | Disable WANPPPConnection | Your clients use only WANIPConnection. By default WANPPPConnection is also shown, for clients that use it by mistake. |
+| `--all-features` | Enable all features that are not experimental | You want build coverage, for example in CI. |
 
 #### Experimental features
 
