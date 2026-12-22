@@ -41,6 +41,8 @@
 
 static int reply;
 static const char * reply_id = "7";
+static const char * reply_client = "192.168.1.10";
+static const char * reply_port = "1000";
 static const char * reply_lanaddr = "192.168.1.10";
 static const char * reply_extip = "203.0.113.1";
 static const char * wan = WAN;
@@ -124,6 +126,32 @@ int UPNP_DeletePinhole(const char * controlURL, const char * servicetype,
                        const char * uniqueID)
 {
 	SENT("del6 %s %s %s", controlURL, servicetype, uniqueID);
+	return reply;
+}
+
+int UPNP_GetSpecificPortMappingEntry(const char * controlURL, const char * servicetype,
+                                     const char * extPort, const char * proto,
+                                     const char * remoteHost, char * intClient,
+                                     char * intPort, char * desc, char * enabled,
+                                     char * leaseDuration)
+{
+	(void)desc;
+	(void)enabled;
+	(void)leaseDuration;
+	SENT("get %s %s %s %s [%s]", controlURL, servicetype,
+	     extPort, proto, S(remoteHost));
+	if(reply == UPNPCOMMAND_SUCCESS) {
+		strcpy(intClient, reply_client);
+		strcpy(intPort, reply_port);
+	}
+	return reply;
+}
+
+int UPNP_CheckPinholeWorking(const char * controlURL, const char * servicetype,
+                             const char * uniqueID, int * isWorking)
+{
+	SENT("check6 %s %s %s", controlURL, servicetype, uniqueID);
+	*isWorking = reply == UPNPCOMMAND_SUCCESS;
 	return reply;
 }
 
@@ -803,6 +831,110 @@ static void test_last_check(void)
 	CHECK(st.last_check >= start && st.last_check <= (unsigned int)time(NULL));
 	check_time(UPNPCOMMAND_SUCCESS, miniupnpc_mappings_update);
 	check_time(501, miniupnpc_mappings_delete);
+	check_time(501, miniupnpc_mappings_verify);
+	delete_all();
+}
+
+static void verify(int answer, int ret, int present)
+{
+	reply = answer;
+	CHECK(miniupnpc_mappings_verify(m, 0) == ret);
+	reply = UPNPCOMMAND_SUCCESS;
+	status(0);
+	CHECK(st.present == present && st.last_error == ret);
+}
+
+static void test_verify(void)
+{
+	int before;
+
+	CHECK(miniupnpc_mappings_verify(m, 0) == UPNPCOMMAND_INVALID_ARGS);
+	CHECK(port(A, NULL, "1000", "TCP") == UPNPCOMMAND_SUCCESS);
+	status(0);
+	CHECK(st.present == 1);
+	verify(UPNPCOMMAND_SUCCESS, UPNPCOMMAND_SUCCESS, 1);
+	CHECK(!strcmp(args, "get " A " " WAN " 1000 TCP []"));
+	verify(UPNPCOMMAND_HTTP_ERROR, UPNPCOMMAND_HTTP_ERROR, -1);
+	CHECK(st.requested_lease == 3600 && !strcmp(st.extPort, "1000"));
+	verify(714, UPNPCOMMAND_SUCCESS, 0);
+	verify(501, 501, -1);
+	reply_client = "192.168.1.11";
+	verify(UPNPCOMMAND_SUCCESS, UPNPCOMMAND_SUCCESS, 0);
+	reply_client = "192.168.1.10";
+	reply_port = "1001";
+	verify(UPNPCOMMAND_SUCCESS, UPNPCOMMAND_SUCCESS, 0);
+	reply_port = "1000";
+	verify(UPNPCOMMAND_SUCCESS, UPNPCOMMAND_SUCCESS, 1);
+	CHECK(miniupnpc_mappings_update(m, 0) == UPNPCOMMAND_SUCCESS);
+	status(0);
+	CHECK(st.present == 1);
+	reply = 501;
+	CHECK(miniupnpc_mappings_update(m, 0) == 501);
+	status(0);
+	CHECK(st.present == -1);
+	verify(UPNPCOMMAND_SUCCESS, UPNPCOMMAND_SUCCESS, 1);
+	reply = 501;
+	CHECK(miniupnpc_mappings_delete(m, 0) == 501);
+	reply = UPNPCOMMAND_SUCCESS;
+	status(0);
+	CHECK(st.present == -1);
+	verify(714, UPNPCOMMAND_SUCCESS, 0);
+	CHECK(miniupnpc_mappings_next(m) == 0);
+	CHECK(miniupnpc_mappings_update(m, 0) == UPNPCOMMAND_SUCCESS);
+	status(0);
+	CHECK(st.present == 1);
+	verify(UPNPCOMMAND_SUCCESS, UPNPCOMMAND_SUCCESS, 1);
+	CHECK(setup(AF_INET, A) == UPNPCOMMAND_SUCCESS);
+	status(0);
+	CHECK(st.present == -1);
+
+	/* it belongs to another host: a delete does not remove it there */
+	CHECK(port(A, NULL, "1000", "TCP") == UPNPCOMMAND_SUCCESS);
+	reply_client = "192.168.1.11";
+	verify(UPNPCOMMAND_SUCCESS, UPNPCOMMAND_SUCCESS, 0);
+	reply_client = "192.168.1.10";
+	before = sent;
+	CHECK(miniupnpc_mappings_delete(m, 0) == UPNPCOMMAND_SUCCESS);
+	CHECK(sent == before);
+
+	/* a refused mapping: the port can be asked for, a pinhole has no ID */
+	reply = 718;
+	CHECK(port(A, NULL, "1000", "TCP") == 718);
+	verify(714, UPNPCOMMAND_SUCCESS, 0);
+	delete_all();
+	reply = 606;
+	CHECK(pinhole("51413", "UDP", "7") == 606);
+	reply = UPNPCOMMAND_SUCCESS;
+	before = sent;
+	CHECK(miniupnpc_mappings_verify(m, 0) == UPNPCOMMAND_SUCCESS);
+	status(0);
+	CHECK(sent == before && st.present == 0 && st.last_error == 606);
+	delete_all();
+
+	/* all of them, or only those that failed */
+	CHECK(port(A, NULL, "1000", "TCP") == UPNPCOMMAND_SUCCESS);
+	CHECK(pinhole("51413", "UDP", "7") == UPNPCOMMAND_SUCCESS);
+	before = sent;
+	CHECK(miniupnpc_mappings_verify(m, UPNPMAPPINGS_FAILED) == UPNPCOMMAND_SUCCESS);
+	CHECK(sent == before);
+	CHECK(miniupnpc_mappings_verify(m, UPNPMAPPINGS_ALL) == UPNPCOMMAND_SUCCESS);
+	CHECK(sent == before + 2);
+	verify(714, UPNPCOMMAND_SUCCESS, 0);
+	CHECK(miniupnpc_mappings_verify(m, UPNPMAPPINGS_OK) == UPNPCOMMAND_SUCCESS);
+	CHECK(sent == before + 4 && !strncmp(args, "check6 ", 7));
+	CHECK(miniupnpc_mappings_verify(m, UPNPMAPPINGS_FAILED) == UPNPCOMMAND_SUCCESS);
+	CHECK(sent == before + 5 && !strncmp(args, "get ", 4));
+	status(0);
+	CHECK(st.present == 1);
+	delete_all();
+
+	CHECK(pinhole("51413", "UDP", "7") == UPNPCOMMAND_SUCCESS);
+	verify(UPNPCOMMAND_SUCCESS, UPNPCOMMAND_SUCCESS, 1);
+	CHECK(!strcmp(args, "check6 " A " " FIREWALL " 7"));
+	verify(704, UPNPCOMMAND_SUCCESS, 0);
+	verify(501, UPNPCOMMAND_SUCCESS, 0);
+	verify(UPNPCOMMAND_HTTP_ERROR, UPNPCOMMAND_HTTP_ERROR, -1);
+	verify(709, UPNPCOMMAND_SUCCESS, 1);
 	delete_all();
 }
 
@@ -855,6 +987,7 @@ int main(void)
 	test_pinhole();
 	test_errors();
 	test_last_check();
+	test_verify();
 	test_many();
 	miniupnpc_mappings_free(m);
 	miniupnpc_mappings_free(NULL);

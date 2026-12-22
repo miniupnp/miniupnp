@@ -489,7 +489,9 @@ static int is_selected(const struct UPNPMappings * m, int i, int index)
 	}
 }
 
-int miniupnpc_mappings_update(struct UPNPMappings * m, int index)
+/* Calls request() for each selected mapping. Returns the first error. */
+static int request_selected(struct UPNPMappings * m, int index,
+                            int (*request)(const struct setup *, struct mapping *))
 {
 	/* for AF_INET, AF_INET6 */
 	int searched[2] = {0, 0}, found[2] = {UPNPCOMMAND_SUCCESS, UPNPCOMMAND_SUCCESS};
@@ -502,6 +504,7 @@ int miniupnpc_mappings_update(struct UPNPMappings * m, int index)
 		struct mapping * e = &m->list[i];
 		int ipv6 = e->family == AF_INET6;
 		struct setup * s = &m->setup[ipv6];
+		int error;
 
 		if(!is_selected(m, i, index))
 			continue;
@@ -511,17 +514,24 @@ int miniupnpc_mappings_update(struct UPNPMappings * m, int index)
 			found[ipv6] = find_router(s, e->family);
 		}
 		if(found[ipv6] != UPNPCOMMAND_SUCCESS)
-			set_result(e, found[ipv6], e->present ? -1 : 0);
-		else if(send_mapping(s, e) >= 0)
+			error = set_result(e, found[ipv6], e->present ? -1 : 0);
+		else
+			error = request(s, e);
+		if(error >= 0)
 			replied[ipv6] = 1;
 		if(ret == UPNPCOMMAND_SUCCESS)
-			ret = e->last_error;
+			ret = error;
 	}
 	if(replied[0])
 		get_external_ip(&m->setup[0], AF_INET);
 	if(replied[1])
 		get_external_ip(&m->setup[1], AF_INET6);
 	return ret;
+}
+
+int miniupnpc_mappings_update(struct UPNPMappings * m, int index)
+{
+	return request_selected(m, index, send_mapping);
 }
 
 /* The router does not have the mapping. miniupnpd can answer 501 for an unknown
@@ -558,4 +568,36 @@ int miniupnpc_mappings_delete(struct UPNPMappings * m, int index)
 	}
 	m->list[index] = m->list[--m->count];
 	return UPNPCOMMAND_SUCCESS;
+}
+
+static int ask_mapping(const struct setup * s, struct mapping * e)
+{
+	int ret, present = 1;
+
+	if(e->family == AF_INET6) {
+		int isWorking;
+		if(!e->uniqueID[0])	/* never accepted */
+			return UPNPCOMMAND_SUCCESS;
+		ret = UPNP_CheckPinholeWorking(s->controlURL, s->servicetype,
+		                               e->uniqueID, &isWorking);
+		if(ret == 709)	/* NoTrafficReceived: the pinhole exists */
+			ret = UPNPCOMMAND_SUCCESS;
+	} else {
+		char intClient[16], intPort[6];
+		ret = UPNP_GetSpecificPortMappingEntry(s->controlURL, s->servicetype,
+		                                       e->extPort, proto_name(e), e->remoteHost,
+		                                       intClient, intPort, NULL, NULL, NULL);
+		/* the port can belong to another host now */
+		if(ret == UPNPCOMMAND_SUCCESS)
+			present = !strcmp(intClient, s->intClient) &&
+			          atoi(intPort) == atoi(e->intPort);
+	}
+	if(is_missing(e, ret))
+		return set_result(e, UPNPCOMMAND_SUCCESS, 0);
+	return set_result(e, ret, ret == UPNPCOMMAND_SUCCESS ? present : -1);
+}
+
+int miniupnpc_mappings_verify(struct UPNPMappings * m, int index)
+{
+	return request_selected(m, index, ask_mapping);
 }

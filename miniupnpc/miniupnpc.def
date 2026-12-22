@@ -51,6 +51,7 @@ EXPORTS
    miniupnpc_mappings_count
    miniupnpc_mappings_next
    miniupnpc_mappings_status
+   miniupnpc_mappings_verify
 ; upnperrors
    strupnperror
 ; portlistingparse

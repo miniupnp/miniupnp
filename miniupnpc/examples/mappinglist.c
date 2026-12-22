@@ -10,16 +10,23 @@
  *
  * usage: mappinglist [IPv4 router [IPv6 router]]
  * A router is its address or the URL of its description. Default: search. */
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 #ifdef _WIN32
 #include <winsock2.h>
+#define sleep(s) Sleep((s) * 1000)
 #else
 #include <sys/socket.h>
+#include <unistd.h>
 #endif
 #include "upnpmapping.h"
 #include "upnperrors.h"
+
+#define VERIFY_INTERVAL 300	/* seconds */
+
+static volatile sig_atomic_t stop;
 
 /* A return value is 0, an error of the library (negative) or the error code in
  * the SOAP reply of the router, for example 718. strupnperror() has a text for
@@ -78,6 +85,10 @@ static void help(void)
 	       "u [N]  update mapping N, or all: sends it, or renews the lease\n"
 	       "u f    update only the mappings that failed\n"
 	       "u o    update only the mappings that are OK\n"
+	       "v [N]  verify mapping N, or all: asks the router\n"
+	       "v f    verify only the mappings that failed\n"
+	       "v o    verify only the mappings that are OK\n"
+	       "w      watch: verify and update without a command, until Ctrl-C\n"
 	       "d [N]  delete mapping N, or all\n"
 	       "h      help\n"
 	       "q      delete all and quit\n");
@@ -92,6 +103,36 @@ static void delete(struct UPNPMappings * m, int n)
 	/* last first, because a delete moves the last entry */
 	for(; i >= first; i--)
 		check("delete", miniupnpc_mappings_delete(m, i));
+}
+
+static void on_sigint(int sig)
+{
+	(void)sig;
+	stop = 1;
+}
+
+/* Renews the mappings when it is time. Between that, sends again those that
+ * the router lost or refused. */
+static void watch(struct UPNPMappings * m)
+{
+	int i, next;
+
+	stop = 0;
+	(void)signal(SIGINT, on_sigint);
+	while(!stop && (next = miniupnpc_mappings_next(m)) >= 0) {
+		if(next == 0) {
+			check("update", miniupnpc_mappings_update(m, UPNPMAPPINGS_ALL));
+		} else {
+			check("verify", miniupnpc_mappings_verify(m, UPNPMAPPINGS_OK));
+			check("update", miniupnpc_mappings_update(m, UPNPMAPPINGS_FAILED));
+		}
+		show(m);
+		(void)fflush(stdout);
+		next = miniupnpc_mappings_next(m);
+		for(i = 0; !stop && i < next && i < VERIFY_INTERVAL; i++)
+			sleep(1);
+	}
+	(void)signal(SIGINT, SIG_DFL);
 }
 
 int main(int argc, char * * argv)
@@ -129,6 +170,13 @@ int main(int argc, char * * argv)
 		case 'u':
 			check("update", miniupnpc_mappings_update(m, n));
 			show(m);
+			break;
+		case 'v':
+			check("verify", miniupnpc_mappings_verify(m, n));
+			show(m);
+			break;
+		case 'w':
+			watch(m);
 			break;
 		case 'd':
 			delete(m, n);

@@ -10,6 +10,7 @@ API version 22
   miniupnpc_mappings_setup(),
   miniupnpc_mappings_add_port(),
   miniupnpc_mappings_update(),
+  miniupnpc_mappings_verify(),
   miniupnpc_mappings_delete(),
   miniupnpc_mappings_count(),
   miniupnpc_mappings_next(),

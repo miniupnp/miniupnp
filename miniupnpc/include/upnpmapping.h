@@ -23,8 +23,9 @@ extern "C" {
  * the application wants. miniupnpc_mappings_update() finds the router and sends
  * the mappings. A mapping that fails stays in the list, with its error.
  *
- * miniupnpc_mappings_update() and miniupnpc_mappings_delete() wait for the
- * router. No other call uses the network.
+ * miniupnpc_mappings_update(), miniupnpc_mappings_verify() and
+ * miniupnpc_mappings_delete() wait for the router. No other call uses the
+ * network.
  *
  * Threads can use different lists at the same time. Calls on the same list
  * need a lock in the application.
@@ -43,12 +44,12 @@ struct UPNPMappings;
  * when there is no router. "" before that, or when there is no such address.
  *
  * rootdescURL, controlURL, servicetype and externalIP are "" until the router is
- * found. externalIP is the address that the router gave in the last
- * update; for AF_INET6 it is intClient, because a pinhole has no NAT.
+ * found. externalIP is the address that the router gave in the last update or
+ * verify; for AF_INET6 it is intClient, because a pinhole has no NAT.
  *
  * present is 1 when the router accepted the mapping, 0 when it does not have it:
- * not sent yet or refused. It is -1 when a mapping that it had, or can have, got
- * an error or a new setup.
+ * not sent yet, refused, or missing in a verify. It is -1 when a mapping that it
+ * had, or can have, got an error or a new setup.
  *
  * last_check is 0 before the first update. It is also set when the update failed.
  * It is the time of day, so it can jump when the clock is set. */
@@ -71,7 +72,7 @@ struct UPNPMappingStatus {
 	unsigned int requested_lease;       /* seconds */
 	unsigned int age;                   /* seconds since the last successful update */
 	unsigned int lease_left;            /* local estimate; 0 when expired or not present */
-	int last_error;                     /* result of the last update or delete; 0 = success */
+	int last_error;                     /* result of the last update, verify or delete; 0 = success */
 	unsigned int last_check;            /* time of last_error, seconds since 1970; 0 = never */
 	const char * last_error_text;       /* strupnperror(last_error) */
 	int present;                        /* on the router: 1 yes, 0 no, -1 not known */
@@ -136,14 +137,14 @@ miniupnpc_mappings_add_port(struct UPNPMappings * m, int family,
                             const char * proto, const char * remoteHost,
                             const char * remotePort, int anyPort);
 
-/*! \brief index of miniupnpc_mappings_update() for all mappings: renews them */
+/*! \brief index of miniupnpc_mappings_update() and miniupnpc_mappings_verify()
+ * for all mappings */
 #define UPNPMAPPINGS_ALL (-1)
-/*! \brief index of miniupnpc_mappings_update() for the mappings that are not on
- * the router: present is not 1, or the lease ended. The others get no request. */
+/*! \brief the same, for the mappings that are not on the router: present is not 1,
+ * or the lease ended. The others get no request. */
 #define UPNPMAPPINGS_FAILED (-2)
-/*! \brief index of miniupnpc_mappings_update() for the other mappings: present is
- * 1 and the lease did not end. A renewal that does not wait for a router that is
- * missing. */
+/*! \brief the same, for the other mappings: present is 1 and the lease did not
+ * end. A renewal that does not wait for a router that is missing. */
 #define UPNPMAPPINGS_OK (-3)
 
 /*! \brief Create a mapping on the router, or renew its lease.
@@ -164,6 +165,17 @@ miniupnpc_mappings_add_port(struct UPNPMappings * m, int family,
 MINIUPNP_LIBSPEC int
 miniupnpc_mappings_update(struct UPNPMappings * m, int index);
 
+/*! \brief Ask the router if it still has a mapping, and set present.
+ *
+ * index, the return value and the search for the router are those of
+ * miniupnpc_mappings_update().
+ *
+ * present is 0 also when the external port now belongs to another host. The
+ * mapping stays in the list: miniupnpc_mappings_update() creates it again.
+ * A pinhole that the router never accepted has no uniqueID: no request is made. */
+MINIUPNP_LIBSPEC int
+miniupnpc_mappings_verify(struct UPNPMappings * m, int index);
+
 /*! \brief Delete a mapping on the router and in the list.
  *
  * The last entry moves to index: delete from the last to the first in a loop.
@@ -181,8 +193,8 @@ MINIUPNP_LIBSPEC int miniupnpc_mappings_count(const struct UPNPMappings * m);
  *
  * It is the shortest time of all mappings. A mapping is due half of its lease
  * after the last successful update, or after the last error. It is due now (0)
- * when it was not sent yet. An application can wait less, to try the
- * mappings that failed again. */
+ * when it was not sent yet, or when miniupnpc_mappings_verify() did not find it.
+ * An application can wait less, to try the mappings that failed again. */
 MINIUPNP_LIBSPEC int miniupnpc_mappings_next(const struct UPNPMappings * m);
 
 /*! \brief Read an entry. Set st->size to sizeof(*st) first.

@@ -151,6 +151,12 @@ int main(int argc, char * * argv)
 	check_int("mappings_update", miniupnpc_mappings_update(m, UPNPMAPPINGS_ALL), UPNPCOMMAND_SUCCESS);
 	check_int("mappings_status pinhole", miniupnpc_mappings_status(m, 1, &st), UPNPCOMMAND_SUCCESS);
 	check_str("pinhole uniqueID", st.uniqueID, "7");
+	check_int("mappings_verify port", miniupnpc_mappings_verify(m, 0), UPNPCOMMAND_SUCCESS);
+	check_int("mappings_verify pinhole", miniupnpc_mappings_verify(m, 1), UPNPCOMMAND_SUCCESS);
+	check_int("mappings_status port", miniupnpc_mappings_status(m, 0, &st), UPNPCOMMAND_SUCCESS);
+	check_int("verified port present", st.present, 1);
+	check_int("mappings_status pinhole", miniupnpc_mappings_status(m, 1, &st), UPNPCOMMAND_SUCCESS);
+	check_int("verified pinhole present", st.present, 1);
 	check_int("mappings_delete pinhole", miniupnpc_mappings_delete(m, 1), UPNPCOMMAND_SUCCESS);
 	check_int("mappings_delete port", miniupnpc_mappings_delete(m, 0), UPNPCOMMAND_SUCCESS);
 	check_int("mappings_count", miniupnpc_mappings_count(m), 0);
