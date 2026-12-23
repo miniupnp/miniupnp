@@ -1,7 +1,7 @@
 # $Id: Makefile,v 1.7 2020/05/21 00:10:56 nanard Exp $
 # made for GNU Make (and BSD make)
 # only for testing purposes.
-# Please follow instructions in INSTALL file for building miniUPnPd
+# Please follow instructions in INSTALL.md file for building miniUPnPd
 CFLAGS = -Wall -g -DTEST
 CFLAGS += -Wextra
 CFLAGS += -I.. -I../build
