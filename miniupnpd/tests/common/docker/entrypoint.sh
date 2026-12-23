@@ -37,6 +37,13 @@ else
 	ip address add "$PCP_TEST_WAN4.1/24" dev wan0
 fi
 
+for alias in ${PCP_TEST_ROUTER_ALIASES:-}; do
+	case "$alias" in
+	*:*) ip -6 address add "${alias#*=}" dev "${alias%%=*}" nodad ;;
+	*) ip address add "${alias#*=}" dev "${alias%%=*}" ;;
+	esac
+done
+
 # Like a real router, optionally send the default route out of the WAN so
 # multicast without an explicit output interface would leave through it.
 if [ "${PCP_TEST_WAN_DEFAULT_ROUTE:-0}" = 1 ]; then

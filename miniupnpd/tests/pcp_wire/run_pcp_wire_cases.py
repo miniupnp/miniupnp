@@ -6,6 +6,9 @@ Pass --no-mutating to skip mapping changes.
 """
 
 import argparse
+import contextlib
+import io
+import json
 import os
 import sys
 
@@ -15,9 +18,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.p
 from lib_test import (  # noqa: E402
     CorpusError,
     add_status_arguments,
+    add_machine_arguments,
+    machine_selection,
+    skip_machines,
+    second_caller,
     add_target_arguments,
     capture_name,
-    lease_ports,
     packet_capture,
     prepare_capture_directory,
     print_summary,
@@ -34,6 +40,10 @@ from lib_test import (  # noqa: E402
 
 CORPUS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pcp-wire-cases.yaml")
 
+# A run that cannot run these cases keeps their results of an earlier run in status.md.
+KEPT_SKIPS = ("requires daemon-restart fixture", "requires wan-renumber fixture", "requires lease-restart driver",
+              "requires --scale", "requires second-client address", "unsupported machines")
+
 
 def self_test():
     """The corpus of this runner reads, expands and checks (case shapes, profiles, dependencies). The
@@ -44,6 +54,13 @@ def self_test():
         print(f"FAIL corpus {CORPUS}: {error}")
         return 1
     print(f"PASS corpus: {len(sections)} sections, {len(cases)} cases, profiles {', '.join(profiles)}")
+    skipped = [case for case in cases if second_caller(case)]
+    with contextlib.redirect_stdout(io.StringIO()):
+        outcomes = skip_machines(skipped)
+    if not skipped or not all(detail.startswith(KEPT_SKIPS) for _status, detail in outcomes.values()):
+        print("FAIL kept results: a run without the second caller must keep the results of its cases")
+        return 1
+    print(f"PASS kept results ({len(skipped)} cases of a second caller)")
     return 0
 
 
@@ -51,6 +68,8 @@ def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true",
                         help="check runner mechanics using simulated replies and loopback sockets; no daemon needed")
+    add_machine_arguments(parser)
+    parser.add_argument("--continue-results", action="store_true")
     add_target_arguments(parser, "server address (default: 127.0.0.1)")
     parser.add_argument("--protocol", choices=("pcp", "natpmp", "both"), default="both")
     parser.add_argument("--profile", default="baseline",
@@ -67,24 +86,18 @@ def build_parser():
     parser.add_argument("--scale", action="store_true",
                         help="also run the cases requiring scale (thousands of mappings; tens of minutes)")
     parser.add_argument("--second-client", metavar="ADDRESS",
-                        help="a second LAN address of this host (same family as --family); the steps with "
-                             "'from: second-client' of the cases requiring second-client are sent from it")
+                        help="a second LAN address of this host (same family as --family); the "
+                             "'from: second-client' steps are sent from it")
     parser.add_argument("--fixture-only", action="store_true",
                         help="run only the cases that need a fixture this invocation provides")
     parser.add_argument("--state-file", metavar="PATH", action="append",
                         help="a lease file of the daemon (lease_file, and again for lease_file6), shared with this "
                              "runner; the lifecycle steps "
                              "with a 'state' check then verify the mapping is added to it and removed again")
-    parser.add_argument("--phase", choices=("create", "verify"),
-                        help="run one phase of the cases that require lease-restart: the driver restarts the daemon "
-                             "between create and verify")
+    parser.add_argument("--router-call-dir", help="directory for requests to the router driver")
     parser.add_argument("--state-command", metavar="COMMAND",
                         help="a command which prints the daemon's lease files, instead of --state-file, "
                              "for a daemon in a VM (only the lease_file steps use it)")
-    parser.add_argument("--snapshot-dir", metavar="DIR",
-                        help="where the create phase keeps the lease-file lines the verify phase compares")
-    parser.add_argument("--list-lease-ports", action="store_true",
-                        help="print the internal ports the selected lease-restart cases look at, and exit")
     parser.add_argument("--allow-empty-selection", action="store_true",
                         help="write SKIP results if selection excludes this profile/family/protocol")
     parser.add_argument("--mutating", action="store_true", default=True,
@@ -129,12 +142,6 @@ def load_selection(parser, args):
     return corpus_path, sections, cases, profiles, selected
 
 
-def print_lease_ports(selected):
-    for case in selected:
-        if case["request"]["kind"] == "lease_restart":
-            print(" ".join(str(port) for port in lease_ports(case)))
-
-
 def run_selected(args, selected):
     """Run the selected cases against the daemon. Returns {(protocol, name): (status, detail)}."""
     return run_on_socket(args, selected,
@@ -164,9 +171,7 @@ def write_reports(args, sections, cases, outcomes, corpus_path):
         extra = [f"- Capture directory ({args.platform}, last run): `{args.capture_dir}`"] if args.capture_dir else []
         write_suite_report(args, "PCP/NAT-PMP", "pcp_wire", args.family, sections, outcomes, run=status_run(args),
                            extra_lines=extra,
-                           keep_if_skipped=("requires daemon-restart fixture", "requires wan-renumber fixture",
-                                            "requires lease-restart driver", "requires --scale",
-                                            "requires second-client address"))
+                           keep_if_skipped=KEPT_SKIPS)
     except OSError as error:
         # the report is written beside the runner by default, which is not always writable (a read-only
         # checkout); it is an error only for a run that was asked to record its results or captures
@@ -178,6 +183,12 @@ def write_reports(args, sections, cases, outcomes, corpus_path):
         results_file = os.path.join(args.capture_dir, f"results-{args.family}.json")
     if results_file:
         try:
+            if args.continue_results:
+                with open(results_file, encoding="utf-8") as previous:
+                    for row in json.load(previous)["cases"]:
+                        key = row["protocol"], row["name"]
+                        if outcomes[key] == ("SKIP", "not selected for this invocation"):
+                            outcomes[key] = row["status"], row["detail"]
             write_results(results_file, args, cases, outcomes, corpus_path)
         except OSError as error:
             print(f"Unable to write results {results_file}: {error}", file=sys.stderr)
@@ -191,15 +202,17 @@ def main():
     if args.self_test:
         return self_test()
     corpus_path, sections, cases, profiles, selected = load_selection(parser, args)
+    if args.list_machines:
+        # an empty selection still runs in the default group, which writes its empty results
+        machine_selection(args, selected or [case for case in cases if case["machines"] == "default"][:1])
+        return 0
+    selected = machine_selection(args, selected)
     if args.render_status:
         write_suite_report(args, "PCP/NAT-PMP", "pcp_wire", None, sections, {})
         return 0
-    if args.list_lease_ports:
-        print_lease_ports(selected)
-        return 0
     prepare_capture_directory(args)
     try:
-        outcomes = run_selected(args, selected)
+        outcomes = skip_machines(selected) if args.skip_machines else run_selected(args, selected)
     except KeyboardInterrupt:
         # an interrupted run writes no report: the cases it did not reach would replace earlier results
         print("Interrupted: no status report or results written.", file=sys.stderr)

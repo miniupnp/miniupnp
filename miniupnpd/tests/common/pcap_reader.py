@@ -6,6 +6,8 @@ import struct
 import subprocess
 from pathlib import Path
 
+CONVERSION_TIMEOUT = 60  # Allow a minute to read a large capture on a slow disk.
+
 
 def named(value, names):
     name = names.get(value, 'UNKNOWN') if isinstance(names, dict) else (
@@ -19,8 +21,8 @@ def read_pcap(path):
     if data[:4] == b'\x0a\x0d\x0d\x0a':
         try:
             result = subprocess.run(['tcpdump', '-r', str(path.resolve()), '-w', '-'],
-                                    capture_output=True, check=True)
-        except (OSError, subprocess.CalledProcessError) as error:
+                                    capture_output=True, check=True, timeout=CONVERSION_TIMEOUT)
+        except (OSError, subprocess.SubprocessError) as error:
             raise ValueError(f'{path}: pcapng conversion requires working tcpdump: {error}') from error
         data = result.stdout
     formats = {b'\xd4\xc3\xb2\xa1': ('<', 1000000),

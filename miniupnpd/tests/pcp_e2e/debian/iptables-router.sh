@@ -3,7 +3,8 @@
 # (../run-debian-iptables.sh) does to the iptables router. The commands are those of
 # ../freebsd/pf-router.sh.
 #
-#   iptables-router.sh build [OPTIONS]  configure (extra OPTIONS, default --igd2 --pcp-peer) and make miniupnpd
+#   iptables-router.sh build [OPTIONS]  configure (extra OPTIONS, which may be empty; default or the word
+#                              default: --igd2 --pcp-peer) and make miniupnpd
 #   iptables-router.sh net LAN4 LAN6 WAN4 WAN6   name the LAN and WAN interfaces, give them the
 #                                    addresses of the fixture slot and start the firewall
 #   iptables-router.sh has-net LAN4  has the VM got the addresses of this slot?
@@ -11,9 +12,6 @@
 #   iptables-router.sh stop          stop the daemon
 #   iptables-router.sh nat66 on|off  NAT for IPv6 on the WAN, for the sections which need it
 #   iptables-router.sh restart       stop the daemon, flush its chains, start it again
-#   iptables-router.sh rules PORTS   the rules of miniupnpd for the internal ports PORTS (an
-#                                    extended regular expression, 43333|44444)
-#   iptables-router.sh restored      how many times the daemon logged the restore of its PCP lease file
 #   iptables-router.sh snapshot      print the router state, for the per-case snapshots
 #   iptables-router.sh capture start|stop   tcpdump on lan0 and wan0 into /tmp/pcp-e2e/cap-*.pcap
 #
@@ -100,7 +98,9 @@ cmd_net() {
 cmd_build() {
 	set -e
 	mkdir -p "$WORK"
-	options="--firewall=iptables --ipv6 --leasefile --disable-tests ${1:---igd2 --pcp-peer}"
+	extra=${1-default}
+	[ "$extra" != default ] || extra="--igd2 --pcp-peer"
+	options="--firewall=iptables --ipv6 --leasefile --disable-tests $extra"
 	stamp=$( { echo "$options $(uname -r)"
 		cat miniupnpd/configure miniupnpd/VERSION miniupnpd/Makefile.linux; } | cksum)
 	: >"$WORK/build.log"
@@ -140,15 +140,6 @@ cmd_restart() {
 	echo $! >"$WORK/miniupnpd.pid"
 	sleep 3
 	kill -0 "$(cat "$WORK/miniupnpd.pid")" || { echo "FAIL: daemon" >&2; exit 1; }
-}
-
-# The rules of the daemon without their counters.
-cmd_rules() {
-	{ iptables-save; ip6tables-save; } | grep -E "$1" | sed 's/^\[[0-9:]*\] //' | sort || true
-}
-
-cmd_restored() {
-	grep -c 'Restored .* PCP and NAT-PMP mappings' "$WORK/miniupnpd.log"
 }
 
 cmd_snapshot() {
@@ -230,9 +221,7 @@ nat66) cmd_nat66 "$@" ;;
 restart) cmd_restart ;;
 lose-rules) cmd_lose_rules ;;
 host) cmd_host "$@" ;;
-rules) cmd_rules "$@" ;;
-restored) cmd_restored ;;
 snapshot) cmd_snapshot ;;
 capture) cmd_capture "$@" ;;
-*) echo "usage: $0 build | net | has-net | start | stop | nat66 on|off | restart | rules PORTS | restored | snapshot | capture start|stop" >&2; exit 2 ;;
+*) echo "usage: $0 build | net | has-net | start | stop | nat66 on|off | restart | snapshot | capture start|stop" >&2; exit 2 ;;
 esac

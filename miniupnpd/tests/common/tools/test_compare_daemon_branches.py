@@ -399,5 +399,17 @@ class SuiteTests(unittest.TestCase):
                 self.parse(suites, '--suite', 'one', '--results', 'a', 'b', '--case', 'x')
 
 
+class DriverTimeoutTests(unittest.TestCase):
+    def test_a_driver_past_its_timeout_runs_its_cleanup_trap(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder, cleaned = Path(temporary) / 'run', Path(temporary) / 'cleaned'
+            driver = ['sh', '-c', f'trap "touch {cleaned}; exit 143" TERM; sleep 30 & wait']
+            with unittest.mock.patch.object(suite_compare, 'DRIVER_TIMEOUT', 0.5), \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    self.assertRaises(suite_compare.subprocess.TimeoutExpired):
+                suite_compare.run_driver('x', temporary, folder, driver, os.environ)
+            self.assertTrue(cleaned.exists())
+
+
 if __name__ == '__main__':
     unittest.main()

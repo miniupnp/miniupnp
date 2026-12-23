@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run a command of a test suite in a throwaway FreeBSD or OpenBSD VM (QEMU), for the BSD drivers of
-# the suites (pcp_wire/run-freebsd.sh, daemon_options/run-freebsd.sh, daemon_options/run-openbsd.sh):
+# the suites (pcp_wire/run-freebsd.sh, pcp_wire/run-openbsd.sh, daemon_options/run-freebsd.sh,
+# daemon_options/run-openbsd.sh):
 # boot the VM, copy the checkout
 # into /root/miniupnp, run the command there as root and bring its results back. The VM steps
 # are those of vm_lib.sh, which pcp_e2e/run-freebsd.sh uses as well.
@@ -11,6 +12,8 @@
 # Set by the driver:
 #   PCP_TEST_VM_COMMAND        what runs in the VM, from /root/miniupnp; it writes its
 #                              status.md and status-data.json to /tmp/pcp-results
+#                              (it gets PCP_TEST_SLOT, the slot of its address plan:
+#                              e2e_address_plan)
 #   PCP_TEST_OUT_DIR           where run.log, summary.txt, console.log and /tmp/pcp-results
 #                              (as results/) are saved
 #   PCP_TEST_RESULTS_DIR       where status.md is written
@@ -47,9 +50,9 @@ esac
 . "$COMMON/e2e_lib.sh"
 # shellcheck disable=SC1091
 . "$COMMON/vm_lib.sh"
-# an SSH port of its own for each VM, unless the caller names one
-SSH_PORT=${PCP_TEST_FREEBSD_SSH_PORT:-}
-[ -n "$SSH_PORT" ] || reserve_slot pcp_qemu_plan ""
+# a slot for each VM: its SSH port, unless the caller names one, and the address plan of its fixture
+reserve_slot pcp_qemu_plan ""
+SSH_PORT=${PCP_TEST_FREEBSD_SSH_PORT:-$SSH_PORT}
 # a VM kept by an earlier run (this one, or pcp_e2e/run-freebsd.sh up) may hold the port
 if command -v ss >/dev/null 2>&1 && ss -ltn "sport = :$SSH_PORT" 2>/dev/null | grep -q LISTEN; then
 	echo "Host port $SSH_PORT is in use (a VM kept by another run?). Stop it, or set PCP_TEST_FREEBSD_SSH_PORT." >&2
@@ -121,7 +124,7 @@ elif [ -f "$STATUS_FILE" ]; then
 fi
 {
 	rc=0
-	$SSH "cd /root/miniupnp && $PRIV $PCP_TEST_VM_COMMAND" 2>&1 || rc=$?
+	$SSH "cd /root/miniupnp && $PRIV env PCP_TEST_SLOT=$SLOT $PCP_TEST_VM_COMMAND" 2>&1 || rc=$?
 	echo $rc >"$OUT_DIR/exit-status"
 } | tee "$OUT_DIR/run.log"
 status=$(cat "$OUT_DIR/exit-status")

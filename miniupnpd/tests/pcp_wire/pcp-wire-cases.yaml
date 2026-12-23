@@ -216,6 +216,14 @@ defs:
       request:
         pcp: MAP
 # Sections document protocol scope; each case declares its request and expected behavior.
+machines:
+  default:
+    caller: { interfaces: { lan: { addresses: [LAN.2] } } }
+    router: { interfaces: { lan: { addresses: [LAN.1] }, wan: { addresses: [WAN.1] } } }
+    endpoint: { interfaces: { wan: { addresses: [WAN.2] } } }
+  two-clients:
+    extends: default
+    caller: { interfaces: { lan: { addresses: [LAN.2, LAN.3] } } }
 sections:
 - title: 'RFC 6887 PCP: Base protocol and malformed packets'
   description: Header handling, core opcodes, error responses, address-family behavior, and malformed datagrams.
@@ -13912,9 +13920,9 @@ sections:
       \ private port the mapping is removed and its public port can be used again."
 - title: Lease files across a daemon restart and expiry
   description: 'The daemon records its PCP and NAT-PMP mappings in lease_file (IPv4) and lease_file6 (IPv6) and
-    creates them again after a restart. The driver runs each lease-restart case in two phases,
-    restarting the daemon in between: "create" makes the mappings and checks the lease file lines (and keeps them),
-    "verify" checks that the same lines are back, then deletes the mappings. The lease-expiry cases need the
+    creates them again after a restart. Each lease-restart case makes the mappings and checks the lease file
+    lines, has the driver restart the daemon, checks that the same lines are back, then
+    deletes the mappings. The lease-expiry cases need the
     short-lifetime profile (pcp_min_lifetime_override=2).'
   cases:
   # The runner reads each line of lease_file (PROTO:eport:iaddr:iport:timestamp:desc) and lease_file6
@@ -14122,65 +14130,64 @@ sections:
     description: min_lifetime=2 without pcp_min_lifetime_override does not go under the 120 s minimum.
   - name: lease-expiry
     profiles: [short-lifetime]
-    requires: [lease-restart, pcp-peer]
+    requires: [lease-file, pcp-peer]
     protocol: pcp
     families: [ipv4]
     mutating: true
     request:
-      kind: lease_restart
-      phases:
-        create:
-        # short lived (6 s, as the check of the file can take 3 s): MAP 43001, filtered MAP 43002, PEER 43003, NAT-PMP 43004; lasting: MAP 43005
-        - protocol: pcp
-          request: {pcp: MAP, lifetime: 6, nonce: '010101010101010101010101', protocol: UDP, internal_port: 43001, external_port: 43001}
-          expect: &exp-ok {version: 2, opcode: MAP_RESPONSE, result: [SUCCESS], length: [60, 72, 84, 96, 108]}
-        - protocol: pcp
-          request:
-            pcp: MAP
-            lifetime: 6
-            nonce: '020202020202020202020202'
-            protocol: UDP
-            internal_port: 43002
-            external_port: 43002
-            options:
-            - {FILTER: 0078000000000000000000000000ffffc6336400}
-            - {FILTER: 008001bb00000000000000000000ffffcb007107}
-          expect: *exp-ok
-        - protocol: pcp
-          request: {pcp: PEER, lifetime: 6, nonce: '030303030303030303030303', protocol: UDP, internal_port: 43003, external_port: 43003,
-                    peer: 198.51.100.20, peer_port: 6000}
-          expect: {version: 2, opcode: PEER_RESPONSE, result: [SUCCESS], length: 80}
-        - protocol: natpmp
-          request: {natpmp: MAP_UDP, private_port: 43004, public_port: 43004, lifetime: 6}
-          expect: {version: 0, opcode: MAP_UDP_RESPONSE, result: [SUCCESS], length: 16}
-        - protocol: pcp
-          request: {pcp: MAP, lifetime: 600, nonce: '050505050505050505050505', protocol: UDP, internal_port: 43005, external_port: 43005}
-          expect: *exp-ok
-        - kind: lease_file
-          lines:
-          - {kind: PCP-M, internal_port: 43001, count: 1}
-          - {kind: PCP-M, internal_port: 43002, count: 1}
-          - {kind: PCP-F, internal_port: 43002, count: 2}
-          - {kind: PCP-P, internal_port: 43003, count: 1}
-          - {kind: NAT-PMP, internal_port: 43004, count: 1}
-          - {kind: PCP-M, internal_port: 43005, count: 1}
-        verify:
-        # the daemon removes the expired mappings and their lines by itself, and only theirs
-        - kind: lease_file
-          wait_seconds: 40
-          lines:
-          - {kind: PCP-M, internal_port: 43001, count: 0}
-          - {kind: PCP-M, internal_port: 43002, count: 0}
-          - {kind: PCP-F, internal_port: 43002, count: 0}
-          - {kind: PCP-P, internal_port: 43003, count: 0}
-          - {kind: NAT-PMP, internal_port: 43004, count: 0}
-          - {kind: PCP-M, internal_port: 43005, count: 1}
+      kind: protocol_sequence
+      steps:
+      # short lived (6 s, as the check of the file can take 3 s): MAP 43001, filtered MAP 43002, PEER 43003, NAT-PMP 43004; lasting: MAP 43005
+      - protocol: pcp
+        request: {pcp: MAP, lifetime: 6, nonce: '010101010101010101010101', protocol: UDP, internal_port: 43001, external_port: 43001}
+        expect: &exp-ok {version: 2, opcode: MAP_RESPONSE, result: [SUCCESS], length: [60, 72, 84, 96, 108]}
+      - protocol: pcp
+        request:
+          pcp: MAP
+          lifetime: 6
+          nonce: '020202020202020202020202'
+          protocol: UDP
+          internal_port: 43002
+          external_port: 43002
+          options:
+          - {FILTER: 0078000000000000000000000000ffffc6336400}
+          - {FILTER: 008001bb00000000000000000000ffffcb007107}
+        expect: *exp-ok
+      - protocol: pcp
+        request: {pcp: PEER, lifetime: 6, nonce: '030303030303030303030303', protocol: UDP, internal_port: 43003, external_port: 43003,
+                  peer: 198.51.100.20, peer_port: 6000}
+        expect: {version: 2, opcode: PEER_RESPONSE, result: [SUCCESS], length: 80}
+      - protocol: natpmp
+        request: {natpmp: MAP_UDP, private_port: 43004, public_port: 43004, lifetime: 6}
+        expect: {version: 0, opcode: MAP_UDP_RESPONSE, result: [SUCCESS], length: 16}
+      - protocol: pcp
+        request: {pcp: MAP, lifetime: 600, nonce: '050505050505050505050505', protocol: UDP, internal_port: 43005, external_port: 43005}
+        expect: *exp-ok
+      - kind: lease_file
+        lines:
+        - {kind: PCP-M, internal_port: 43001, count: 1}
+        - {kind: PCP-M, internal_port: 43002, count: 1}
+        - {kind: PCP-F, internal_port: 43002, count: 2}
+        - {kind: PCP-P, internal_port: 43003, count: 1}
+        - {kind: NAT-PMP, internal_port: 43004, count: 1}
+        - {kind: PCP-M, internal_port: 43005, count: 1}
+      # the daemon removes the expired mappings and their lines by itself, and only theirs
+      - kind: lease_file
+        wait_seconds: 40
+        lines:
+        - {kind: PCP-M, internal_port: 43001, count: 0}
+        - {kind: PCP-M, internal_port: 43002, count: 0}
+        - {kind: PCP-F, internal_port: 43002, count: 0}
+        - {kind: PCP-P, internal_port: 43003, count: 0}
+        - {kind: NAT-PMP, internal_port: 43004, count: 0}
+        - {kind: PCP-M, internal_port: 43005, count: 1}
       cleanup:
       - protocol: pcp
         request: {pcp: MAP, lifetime: 0, nonce: '050505050505050505050505', protocol: UDP, internal_port: 43005}
         expect: *exp-ok
     expect:
-      kind: lease_restart
+      kind: lifecycle
+      result: [SUCCESS]
     description: Short lived MAP, filtered MAP, PEER and NAT-PMP mappings leave the lease files when they expire, without
       any request; the MAP which lasts stays.
 - title: Two LAN clients
@@ -14194,7 +14201,7 @@ sections:
   - name: pcp-two-clients-same-suggested-port
     protocol: pcp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14228,7 +14235,7 @@ sections:
   - name: pcp-two-clients-delete-is-isolated
     protocol: pcp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14264,7 +14271,7 @@ sections:
   - name: natpmp-two-clients-same-public-port
     protocol: natpmp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14294,7 +14301,7 @@ sections:
   - name: natpmp-two-clients-delete-all-isolated
     protocol: natpmp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14331,7 +14338,7 @@ sections:
   - name: natpmp-two-clients-companion-port-reserved
     protocol: natpmp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14391,7 +14398,7 @@ sections:
   - name: pcp-two-clients-companion-port-reserved
     protocol: pcp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence
@@ -14461,7 +14468,7 @@ sections:
   - name: natpmp-holder-blocks-pcp-other-client
     protocol: pcp
     families: [ipv4]
-    requires: [second-client]
+    machines: two-clients
     mutating: true
     request:
       kind: protocol_sequence

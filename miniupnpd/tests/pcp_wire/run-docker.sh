@@ -17,6 +17,7 @@ CONTAINER=${PCP_TEST_CONTAINER:-miniupnpd-pcp-test-$$}
 NETWORK=${PCP_TEST_NETWORK:-miniupnpd-pcp-net-$$}
 WAN_NETWORK=$NETWORK-wan
 PEER_CONTAINER=$CONTAINER-peer
+RUNNER_CONTAINER=$CONTAINER-runner
 WAN_PEER=${PCP_TEST_WAN_PEER:-0}
 KEEP_CONTAINER=${PCP_TEST_KEEP_CONTAINER:-0}
 SECOND_CLIENT=${PCP_TEST_SECOND_CLIENT:-1}
@@ -40,6 +41,8 @@ TESTS_MOUNT=$SCRIPT_DIR/..:/pcp-tests:ro
 cleanup() {
 	status=$?
 	trap - EXIT HUP INT TERM
+	"$DOCKER_BIN" rm -f "$RUNNER_CONTAINER" >/dev/null 2>&1 || true
+	[ -z "${CALL_DIR:-}" ] || rm -rf "$CALL_DIR" || true
 	if [ "$KEEP_CONTAINER" = 1 ]; then
 		echo "Keeping Docker container $CONTAINER" >&2
 	else
@@ -89,12 +92,11 @@ if [ "$WAN_PEER" = 1 ]; then
 	# IPv6 is routed through the fixture firewall, not translated by Docker.
 	"$DOCKER_BIN" network create --driver bridge --ipv6 \
 		--opt com.docker.network.bridge.gateway_mode_ipv6=routed \
-		--subnet "$LAN4.0/24" --gateway "$LAN4.254" --subnet "$LAN6_PREFIX::/64" "$NETWORK" >/dev/null
+		--subnet "$LAN4.0/24" --gateway "$LAN4.254" --subnet "$LAN6_PREFIX::/64" --gateway "$LAN6_PREFIX::ffff" "$NETWORK" >/dev/null
 else
 	"$DOCKER_BIN" network create --driver bridge --ipv6 \
-		--subnet "$LAN4.0/24" --gateway "$LAN4.254" --subnet "$LAN6_PREFIX::/64" "$NETWORK" >/dev/null
+		--subnet "$LAN4.0/24" --gateway "$LAN4.254" --subnet "$LAN6_PREFIX::/64" --gateway "$LAN6_PREFIX::ffff" "$NETWORK" >/dev/null
 fi
-LAN_SUBNET4=$LAN4.0/24
 
 if [ "$WAN_PEER" = 1 ]; then
 	"$DOCKER_BIN" network create --driver bridge --ipv6 \
@@ -102,12 +104,12 @@ if [ "$WAN_PEER" = 1 ]; then
 		--subnet $WAN4.0/24 --gateway $WAN4.254 \
 		--subnet $WAN6_PREFIX::/64 --gateway $WAN6_PREFIX::ff "$WAN_NETWORK" >/dev/null
 	"$DOCKER_BIN" create --name "$CONTAINER" --network "$NETWORK" \
-		--network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" --cap-add NET_ADMIN --env PCP_TEST_REAL_WAN=1 \
+		--ip "$LAN4.1" --ip6 "${LAN6}1" --network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" --cap-add NET_ADMIN --env PCP_TEST_REAL_WAN=1 \
 		--volume "$STATE_DIR:/var/lib/miniupnpd" --volume "$DAEMON_MOUNT" \
 		--sysctl net.ipv4.ip_forward=1 --sysctl net.ipv6.conf.all.forwarding=1 "$IMAGE" >/dev/null
 	"$DOCKER_BIN" network connect --ip $WAN4.1 --ip6 $WAN6_PREFIX::1 "$WAN_NETWORK" "$CONTAINER"
 	"$DOCKER_BIN" start "$CONTAINER" >/dev/null
-	"$DOCKER_BIN" create --name "$PEER_CONTAINER" --network "$NETWORK" \
+	"$DOCKER_BIN" create --name "$PEER_CONTAINER" --network "$NETWORK" --ip "$LAN4.12" --ip6 "${LAN6}12" \
 		--cap-add NET_ADMIN --volume "$TESTS_MOUNT" --entrypoint python3 "$IMAGE" \
 		/pcp-tests/common/traffic_agent.py --host 0.0.0.0 \
 		--source4 $WAN4.2 --source6 $WAN6_PREFIX::2 \
@@ -134,7 +136,7 @@ else
 	"$DOCKER_BIN" run --detach \
 	--name "$CONTAINER" \
 	--network "$NETWORK" \
-	--network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" \
+	--ip "$LAN4.1" --ip6 "${LAN6}1" --network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" \
 	--cap-add NET_ADMIN --env MINIUPNPD_LOG_LEVEL \
 	--volume "$STATE_DIR:/var/lib/miniupnpd" --volume "$DAEMON_MOUNT" \
 	"$IMAGE"
@@ -168,14 +170,38 @@ fi
 run_tests() {
 	test_family=$1
 	shift
+	if [ "$test_family" = ipv6 ]; then set -- --protocol pcp --allow-empty-selection "$@"
+	else set -- --mutating "$@"; fi
+	plans=$(python3 "$SCRIPT_DIR/run_pcp_wire_cases.py" --list-machines --family "$test_family" --platform linux "$@") || return 1
+	group_status=0
+	resume=
+	e2e_each_group "$plans" docker_group "$@"
+	return "$group_status"
+}
+
+# docker_group MACHINES PLAN RUNNER_OPTION ...: one machine group of run_tests; the groups after the first
+# add to its results. A failed run sets group_status.
+docker_group() {
+	machines=$1 plan=$2; shift 2
+	skip=
+	if ! wire_machines "$plan" || { [ -n "$second" ] && [ "$SECOND_CLIENT" = 0 ]; }; then
+		second=
+		skip=--skip-machines
+	fi
+	set -- --machines "$machines" ${skip:+"$skip"} ${resume:+"$resume"} "$@"
+	resume=--continue-results
+	run_group "$test_family" "$@" || group_status=1
+}
+
+run_group() {
+	test_family=$1
+	shift
 	set -- --host pcp-router --port 5351 --family "$test_family" --platform linux \
 		--state-file /pcp-wire-daemon-state/miniupnpd.leases --state-file /pcp-wire-daemon-state/miniupnpd.leases6 \
 		--status-file /pcp-wire-results/status.md \
 		--status-data-file /pcp-wire-data/status-data.json "$@"
-	if [ "$test_family" = ipv6 ]; then
-		set -- --protocol pcp --allow-empty-selection "$@"
-	else
-		set -- --mutating "$@"
+	if [ -n "$CALL_DIR" ]; then
+		set -- --router-call-dir "/pcp-wire-data/${CALL_DIR##*/}" "$@"
 	fi
 	if [ "$WAN_PEER" = 1 ]; then
 		set -- --peer-url "http://$PEER4:18080" "$@"
@@ -186,13 +212,12 @@ run_tests() {
 	if [ "$CAPTURE" = 1 ]; then
 		set -- --capture-dir /pcp-wire-captures --capture-interface eth0 "$@"
 	fi
-	# the second LAN client: one more address of the client container (.200); its cases are IPv4
-	second=
-	if [ "$SECOND_CLIENT" = 1 ] && [ "$test_family" = ipv4 ]; then
-		second=$(python3 -c 'import ipaddress, sys; n = ipaddress.ip_network(sys.argv[1])
-print(f"{n.network_address + 200}/{n.prefixlen}")' "$LAN_SUBNET4")
+	if [ -n "$second" ]; then
+		if [ "$test_family" = ipv4 ]; then second=$LAN4.$second/24
+		else second=$LAN6$second/64; fi
 		set -- --second-client "${second%/*}" "$@"
 	fi
+	set -- /pcp-tests/pcp_wire/run_pcp_wire_cases.py "$@"
 	if [ "$WAN_PEER" = 1 ] || [ "$SECOND_CLIENT" = 1 ]; then
 		set -- --cap-add NET_ADMIN --env "PCP_TEST_SECOND_CLIENT_CIDR=$second" \
 			--entrypoint sh "$IMAGE" /pcp-tests/common/docker/client-entrypoint.sh "$@"
@@ -201,7 +226,7 @@ print(f"{n.network_address + 200}/{n.prefixlen}")' "$LAN_SUBNET4")
 				--env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" "$@"
 		fi
 	else
-		set -- --entrypoint python3 "$IMAGE" /pcp-tests/pcp_wire/run_pcp_wire_cases.py "$@"
+		set -- --entrypoint python3 "$IMAGE" "$@"
 	fi
 	set -- --volume "$TESTS_MOUNT" \
 		--volume "$SCRIPT_DIR:/pcp-tests/pcp_wire:rw" \
@@ -214,21 +239,14 @@ print(f"{n.network_address + 200}/{n.prefixlen}")' "$LAN_SUBNET4")
 			--env "PCP_TEST_CAPTURE_TIMESTAMP=$CAPTURE_TIMESTAMP" \
 			--volume "$CAPTURE_DIR:/pcp-wire-captures:rw" "$@"
 	fi
-	"$DOCKER_BIN" run --rm --network "$NETWORK" "$@"
+	if [ -z "$CALL_DIR" ]; then
+		"$DOCKER_BIN" run --rm --name "$RUNNER_CONTAINER" --network "$NETWORK" --ip "$LAN4.2" --ip6 "${LAN6}2" "$@"
+		return
+	fi
+	"$DOCKER_BIN" run --rm --name "$RUNNER_CONTAINER" --network "$NETWORK" --ip "$LAN4.2" --ip6 "${LAN6}2" "$@" &
+	e2e_serve_process "$!" "$CALL_DIR"
 }
 
-test_status=0
-# PCP_TEST_LEASE_ONLY=1: only the lease-restart cases and the profile passes below.
-# PCP_TEST_BREAK=1: lose the lease file before the restart; the cases then have to FAIL.
-if [ "${PCP_TEST_LEASE_ONLY:-0}" != 1 ]; then
-	run_tests ipv4 "$@" || test_status=1
-	run_tests ipv6 "$@" || test_status=1
-fi
-
-# The cases which require lease-restart (pcp-wire-cases.yaml) run in two phases, the
-# daemon is restarted in between: "create" makes the mappings, "verify" checks that the
-# lease files (lease_file, lease_file6) have the same lines again and the daemon has created the
-# firewall rules again. PCP_TEST_LEASE_CASES=0 skips them, as do selected cases.
 wait_for_daemon() {
 	attempt=0
 	while [ "$attempt" -lt 30 ]; do
@@ -243,39 +261,27 @@ wait_for_daemon() {
 	echo "FAIL: the daemon did not answer again" >&2
 	return 1
 }
-# firewall rules of the mappings of a lease case, by their internal ports
-lease_rules() {
-	"$DOCKER_BIN" exec "$CONTAINER" sh -c "nft list ruleset | grep -E '$1' | sort" || true
-}
-run_lease_restart() {
-	lease_family=$1
-	lease_case=lease-restart-$lease_family
-	lease_args="--snapshot-dir /pcp-wire-data --case $lease_case --profile baseline"
-	# shellcheck disable=SC2086
-	ports=$(run_tests "$lease_family" --list-lease-ports $lease_args | tr ' ' '|')
-	[ -n "$ports" ] || return 0
-	# shellcheck disable=SC2086
-	run_tests "$lease_family" --phase create $lease_args || return 1
-	rules_before=$(lease_rules "$ports")
+
+restart_daemon() {
 	if [ "${PCP_TEST_BREAK:-0}" = 1 ]; then
-		# to check the test itself: lose the lease file, the verify phase has to fail
-		"$DOCKER_BIN" exec "$CONTAINER" rm -f /var/lib/miniupnpd/miniupnpd.leases /var/lib/miniupnpd/miniupnpd.leases6
+		"$DOCKER_BIN" exec "$CONTAINER" rm -f /var/lib/miniupnpd/miniupnpd.leases /var/lib/miniupnpd/miniupnpd.leases6 || return 1
 	fi
-	"$DOCKER_BIN" restart "$CONTAINER" >/dev/null
-	wait_for_daemon || return 1
-	# the daemon creates the rules again from the lease file; compare them before the
-	# verify phase deletes the mappings
-	rules_after=$(lease_rules "$ports")
-	if [ "$rules_before" != "$rules_after" ]; then
-		echo "FAIL $lease_case: firewall rules of the mappings changed over the restart:" >&2
-		echo "before: $rules_before" >&2
-		echo "after:  $rules_after" >&2
-		return 1
-	fi
-	# shellcheck disable=SC2086
-	run_tests "$lease_family" --phase verify $lease_args
+	"$DOCKER_BIN" restart "$CONTAINER" || return 1
+	wait_for_daemon
 }
-# A daemon with other settings, for the cases of a profile (pcp-wire-cases.yaml)
+
+test_status=0
+CALL_DIR=
+if [ "${PCP_TEST_LEASE_CASES:-1}" = 1 ]; then
+	CALL_DIR=$(mktemp -d "$DATA_DIR/calls.XXXXXX")
+fi
+for test_family in ipv4 ipv6; do
+	if [ "${PCP_TEST_LEASE_ONLY:-0}" != 1 ]; then
+		run_tests "$test_family" "$@" || test_status=1
+	elif [ -n "$CALL_DIR" ]; then
+		run_tests "$test_family" --case "lease-restart-$test_family" || test_status=1
+	fi
+done
 run_profile() {
 	profile=$1
 	extra_conf=$2
@@ -283,7 +289,7 @@ run_profile() {
 	"$DOCKER_BIN" rm -f "$CONTAINER" >/dev/null 2>&1 || true
 	"$DOCKER_BIN" run --rm --volume "$STATE_DIR:/state" --entrypoint sh "$IMAGE" \
 		-c 'rm -rf /state/* /state/.[!.]*' >/dev/null 2>&1 || true
-	"$DOCKER_BIN" run --detach --name "$CONTAINER" --network "$NETWORK" --network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" \
+	"$DOCKER_BIN" run --detach --name "$CONTAINER" --network "$NETWORK" --ip "$LAN4.1" --ip6 "${LAN6}1" --network-alias pcp-router --env "PCP_TEST_WAN4=$WAN4" --env "PCP_TEST_WAN6_PREFIX=$WAN6_PREFIX" \
 		--cap-add NET_ADMIN --env "PCP_TEST_EXTRA_CONF=$extra_conf" --env MINIUPNPD_LOG_LEVEL \
 		--volume "$STATE_DIR:/var/lib/miniupnpd" --volume "$DAEMON_MOUNT" "$IMAGE" >/dev/null
 	wait_for_daemon || return 1
@@ -291,22 +297,8 @@ run_profile() {
 	for profile_case in "$@"; do case_args="$case_args --case $profile_case"; done
 	# shellcheck disable=SC2086
 	run_tests ipv4 --profile "$profile" $case_args
-	# the cases which make mappings and wait for them to expire have no restart in between
-	for profile_case in "$@"; do
-		case "$profile_case" in
-		lease-expiry)
-			for phase in create verify; do
-				run_tests ipv4 --profile "$profile" --case "$profile_case" --phase "$phase" || return 1
-			done ;;
-		esac
-	done
 }
 if [ "${PCP_TEST_LEASE_CASES:-1}" = 1 ] && [ "$#" -eq 0 ]; then
-	# Lease restart: create, restart the daemon, verify
-	for lease_family in ipv4 ipv6; do
-		run_lease_restart "$lease_family" || test_status=1
-	done
-
 	if [ "$WAN_PEER" = 0 ]; then
 		# Profile short-lifetime: PCP lifetimes of a few seconds
 		run_profile short-lifetime 'pcp_min_lifetime_override=2' lease-short-lifetime-granted map-renewal-extends-expiry lease-expiry || test_status=1
@@ -322,6 +314,10 @@ if [ "${PCP_TEST_LEASE_CASES:-1}" = 1 ] && [ "$#" -eq 0 ]; then
 		run_tests ipv6 --profile udplite --case map-udplite-lifecycle || test_status=1
 		DAEMON_MOUNT=$default_mount
 	fi
+fi
+
+if [ -n "$CALL_DIR" ]; then
+	rmdir "$CALL_DIR"
 fi
 
 # The containers write their results as root; give the files back to the caller

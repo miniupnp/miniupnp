@@ -52,7 +52,7 @@ set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../../.." && pwd)
 DIR=$ROOT/miniupnpd/tests/pcp_e2e
-PMP=$ROOT/miniupnpd/tests/pcp_wire
+E2E_RUNNER=run_pcp_e2e_cases.py
 COMMON=$ROOT/miniupnpd/tests/common
 DOCKER=${DOCKER:-docker}
 SUFFIX=$$
@@ -154,6 +154,13 @@ while [ "$argc" -gt 0 ]; do
   esac
 done
 e2e_parse_args "$@"
+if [ -z "${PCP_E2E_SUITE_HOOKS:-}" ]; then
+  if [ "${PCP_E2E_ONLY_RESTART:-0}" = 1 ] || [ "$FROM" = restart ]; then
+    SELECTED_CASES=lease-restart
+  elif [ "${PCP_E2E_RESTART:-1}" = 0 ]; then
+    E2E_RUNNER_ARGS=--no-restart
+  fi
+fi
 e2e_output "$ARTIFACTS"
 ARTIFACTS=${E2E_OUTPUT_DIR:-$ARTIFACTS}
 # --freebsd-version or PCP_TEST_FREEBSD_VERSION; empty: the newest (vmlib_freebsd_image)
@@ -542,6 +549,7 @@ snapshot_daemon_state() {
   } >"$1" 2>&1 || true
 }
 set_nat66() { vm sh $ROUTER_SCRIPT nat66 "$1" >/dev/null 2>&1; }
+
 lose_rules() { vm sh $ROUTER_SCRIPT lose-rules; }
 
 start_packet_capture() { vm sh $ROUTER_SCRIPT capture start >/dev/null 2>&1 || true; }
@@ -568,7 +576,7 @@ run_family() {
   active_section=
   active_section_nat66=0
   # shellcheck disable=SC2086 # E2E_NAT66 is a list of options
-  e2e_run_family "$family" $E2E_NAT66
+  E2E_CLIENT6=${E2E_NAT66:+fd42:1::2} e2e_run_family "$family" $E2E_NAT66
   if [ "$active_section_nat66" = 1 ]; then set_nat66 off; fi
   return 0
 }
@@ -591,61 +599,11 @@ e2e_case_end() {
   $SSH "$PRIV cat /tmp/pcp-e2e/miniupnpd.log" >"$case_dir/daemon.log" 2>&1 || true
 }
 
-# Restart check : the lease-restart cases of the pcp_wire corpus (lease-restart-ipv4 and
-# -ipv6) run from the host in two phases, as with the Docker driver. The daemon is
-# stopped and its anchor flushed between them and has to create the mappings again from
-# the PCP lease file: the runner reads the file in the VM (--state-command) and compares
-# its lines, and the rules of the anchor are compared here. PCP_E2E_RESTART=0 skips it,
-# PCP_E2E_ONLY_RESTART=1 skips the cases.
-run_restart_check() {
-  echo "Restart check of the lease files"
-  restart_dir=$RUN_DIR/restart
-  mkdir -p "$restart_dir"
-  lease_runner="python3 -I $PMP/run_pcp_wire_cases.py --port 5351 --platform $E2E_PLATFORM --mutating
-    --profile baseline --snapshot-dir $restart_dir
-    --state-command '$RSH $VM_USER@127.0.0.1 \"for f in /var/tmp/miniupnpd.leases /var/tmp/miniupnpd.leases6; do [ ! -e \$f ] || cat \$f; done\"'"
-  ports=
-  for family in ipv4 ipv6; do
-    [ "$family" = ipv4 ] && router=$LAN4.1 || router=${LAN6}1
-    # shellcheck disable=SC2086
-    ports="$ports $(eval $lease_runner --host $router --family $family --case lease-restart-$family \
-      --list-lease-ports)"
-  done
-  ports=$(echo $ports | tr ' ' '|')
-  for family in ipv4 ipv6; do
-    [ "$family" = ipv4 ] && router=$LAN4.1 || router=${LAN6}1
-    # shellcheck disable=SC2086
-    eval $lease_runner --host $router --family $family --case lease-restart-$family --phase create \
-      || { echo "FAIL restart: the create phase failed ($family)"; STATUS=1; return 0; }
-  done
-  vm sh $ROUTER_SCRIPT rules "'$ports'" >"$restart_dir/before.txt" 2>&1 || true
+restart_daemon() {
   if [ "${PCP_E2E_BREAK_RESTART:-0}" = 1 ]; then
-    # to check the test itself : lose the lease files, this has to fail
-    $SSH "$PRIV rm -f /var/tmp/miniupnpd.leases /var/tmp/miniupnpd.leases6"
+    $SSH "$PRIV rm -f /var/tmp/miniupnpd.leases /var/tmp/miniupnpd.leases6" || return 1
   fi
-  vm sh $ROUTER_SCRIPT restart >"$restart_dir/restart.log" 2>&1 || \
-    { echo "FAIL restart: the daemon did not start again"; STATUS=1; return 0; }
-  vm sh $ROUTER_SCRIPT rules "'$ports'" >"$restart_dir/after.txt" 2>&1 || true
-  restart_ok=1
-  [ -s "$restart_dir/before.txt" ] || { echo "FAIL restart: no rules for the mappings before the restart"; restart_ok=0; }
-  if ! diff "$restart_dir/before.txt" "$restart_dir/after.txt" >"$restart_dir/diff.txt"; then
-    echo "FAIL restart: the rules of the anchor changed over the restart:"
-    cat "$restart_dir/diff.txt"
-    restart_ok=0
-  fi
-  [ "$(vm sh $ROUTER_SCRIPT restored 2>/dev/null)" -ge 1 ] 2>/dev/null || \
-    { echo "FAIL restart: the daemon did not log the restored mappings"; restart_ok=0; }
-  for family in ipv4 ipv6; do
-    [ "$family" = ipv4 ] && router=$LAN4.1 || router=${LAN6}1
-    # shellcheck disable=SC2086
-    eval $lease_runner --host $router --family $family --case lease-restart-$family --phase verify \
-      || { echo "FAIL restart: the verify phase failed ($family)"; restart_ok=0; }
-  done
-  if [ "$restart_ok" = 1 ]; then
-    echo "PASS restart: the PCP lease file and the rules of the anchor are the same after the restart"
-  else
-    STATUS=1
-  fi
+  vm sh "$ROUTER_SCRIPT" restart
 }
 
 # The cases of both families; a suite's hooks may replace it (upnp_wire runs the families at once).
@@ -712,15 +670,7 @@ for phase in $E2E_PHASES; do
   enter_phase "$phase"
   RESULTS_FILE=$RUN_DIR/results.tsv
   : > "$RESULTS_FILE"
-  if [ "${PCP_E2E_ONLY_RESTART:-0}" != 1 ] && stage_on cases; then
-    run_families
-  fi
-  if [ "${PCP_E2E_RESTART:-1}" = 1 ] && stage_on restart; then
-    run_restart_check
-  fi
-  if [ "${PCP_E2E_ONLY_RESTART:-0}" = 1 ]; then
-    exit "$STATUS"
-  fi
+  run_families
   e2e_write_report "${RUN_DIR#"$ROOT"/}" "router=$ROUTER_NAME" "peers=Linux Docker"
   cat "$RESULTS_FILE" >> "$ALL_RESULTS"
 done

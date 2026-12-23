@@ -5,11 +5,19 @@ if [ -n "${PCP_TEST_ROUTER4:-}" ]; then
 	ip route replace "$PCP_TEST_WAN4.0/24" via "$PCP_TEST_ROUTER4" dev eth0
 	ip -6 route replace "$PCP_TEST_WAN6_PREFIX::/64" via "$PCP_TEST_ROUTER6" dev eth0
 fi
-# A second LAN address for the cases with a second client (the runner's --second-client).
-if [ -n "${PCP_TEST_SECOND_CLIENT_CIDR:-}" ]; then
-	case "$PCP_TEST_SECOND_CLIENT_CIDR" in
-	*:*) ip -6 address add "$PCP_TEST_SECOND_CLIENT_CIDR" dev eth0 nodad ;;
-	*) ip address add "$PCP_TEST_SECOND_CLIENT_CIDR" dev eth0 ;;
-	esac
+if [ -n "${CLIENT_ROUTE:-}" ]; then
+	ip route replace "$CLIENT_ROUTE" via "$CLIENT_GATEWAY" dev eth0
 fi
-exec python3 /pcp-tests/pcp_wire/run_pcp_wire_cases.py "$@"
+case "${PCP_TEST_SECOND_CLIENT_CIDR:-}" in
+"") ;;
+*:*)
+	if [ -n "${CLIENT_ROUTE:-}" ]; then
+		ip -6 address replace "$PCP_TEST_SECOND_CLIENT_CIDR" dev eth0 nodad
+	elif [ -n "${CLIENT_GATEWAY:-}" ]; then
+		ip -6 address add "$PCP_TEST_SECOND_CLIENT_CIDR" dev eth0 nodad preferred_lft 0
+	else
+		ip -6 address add "$PCP_TEST_SECOND_CLIENT_CIDR" dev eth0 nodad
+	fi ;;
+*) ip address add "$PCP_TEST_SECOND_CLIENT_CIDR" dev eth0 ;;
+esac
+exec python3 "$@"

@@ -35,7 +35,6 @@ upnp_run "${UPNP_WIRE_PHASES%% *}"
 export E2E_CONFIGURE_OPTIONS="$UPNP_RUN_CONFIGURE"
 export E2E_EXTRA_CONF="$UPNP_WIRE_CONF${UPNP_RUN_CONF:+,$UPNP_RUN_CONF}"
 export PCP_E2E_SUITE_HOOKS="$HERE/freebsd-hooks.sh"
-export PCP_E2E_RESTART=0
 export PCP_E2E_ARTIFACT_DIR="${PCP_E2E_ARTIFACT_DIR:-$HERE/../../../.tmp/tests/upnp_wire/freebsd}"
 export E2E_STATUS_FILE="${UPNP_WIRE_STATUS_FILE:-$HERE/status.md}"
 export E2E_STATUS_DATA_FILE="${UPNP_WIRE_STATUS_DATA_FILE:-$HERE/../../../.tmp/tests/upnp_wire/status-data.json}"

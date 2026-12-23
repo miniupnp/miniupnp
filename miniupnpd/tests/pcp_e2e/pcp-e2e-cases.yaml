@@ -3,6 +3,11 @@
 version: 1
 description: End-to-end checks for PCP mappings installed by miniupnpd. A passing case requires observing
   the expected packet delivery behavior through the daemon's forwarding path.
+machines:
+  default:
+    caller: { interfaces: { lan: { addresses: [LAN.2] } } }
+    router: { interfaces: { lan: { addresses: [LAN.1] }, wan: { addresses: [WAN.1] } } }
+    endpoint: { interfaces: { wan: { addresses: [WAN.2, WAN.130, WAN.200] } } }
 sections:
   - name: MAP
     description: PCP MAP mapping lifecycle and protocol scenarios.
@@ -27,6 +32,25 @@ sections:
             - from: allowed-peer
               protocol: tcp
               expect: blocked
+      - name: lease-restart
+        families: [ipv4, ipv6]
+        requires: [lease-restart]
+        description: The daemon restores the UDP mapping and forwards traffic after a restart.
+        request:
+          pcp: MAP
+          lifetime: 3000
+          protocol: udp
+          internal_port: 43333
+          suggested_external_port: 43333
+        expect:
+          result: SUCCESS
+          traffic_stages:
+            - after_request: 1
+              restart: daemon
+              traffic:
+                - from: allowed-peer
+                  protocol: udp
+                  expect: delivered
       - name: map-single-tcp-only
         families:
           - ipv4

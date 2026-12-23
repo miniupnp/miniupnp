@@ -52,8 +52,8 @@ the first free one, so it runs beside the other suites.
 
 ## How a run works
 
-1. `run_daemon_options_cases.py --list-runs` prints the runs: `SIDE FAMILY CONFIG-LINE...`, one
-   line per configuration, side and family that has cases, the configurations in corpus order.
+1. `run_daemon_options_cases.py --list-runs` prints the runs: `NAME PLAN SIDE FAMILY CONFIG-LINE...`, one
+   line per machine setup, daemon configuration, side and family that has cases, the configurations in corpus order.
 2. For each configuration, the driver starts a fresh router container on a LAN and a WAN bridge
    (`PCP_TEST_REAL_WAN=1`), with the configuration lines in `PCP_TEST_EXTRA_CONF` and
    `PCP_TEST_CONF_REPLACE=1`. It is ready when miniupnpd listens on a socket (UPnP TCP or the
@@ -75,7 +75,7 @@ engine: `run_case`), plus:
   default line of the same option (see below). `allow` / `deny` lines may be listed too; they
   replace all the default ones, and `--list-runs` and `--config` carry them with `+` for blanks.
 - `from: lan | wan` (default `lan`).
-- `requires:` may name a router setup (`lib_test.MACHINE_REQUIRES`), which the driver makes before
+- `machines:` names a machine setup of the corpus (default `default`), which the driver makes before
   the daemon starts; cases with the same configuration and another setup get a daemon of their own.
   `lan4-secondary-router` makes the router's LAN address a secondary address of its interface, after
   another address of its subnet, as a CARP or VRRP address is.

@@ -5,10 +5,10 @@
 #
 # The topology, with hosts that share the root filesystem (bsd_host in common/guest_lib.sh: vnet
 # jails on FreeBSD, as pcp_wire/freebsd, routing domains on OpenBSD):
-#   LAN 172.28.41.1: host client (.2), host neighbour (.3, an HTTP server)
-#   WAN 198.51.100.1: host wan (.3, the runner; .5, the STUN server)
+#   LAN $LAN4.1: host client (.2), host neighbour (.3, an HTTP server)
+#   WAN $WAN4.1: host wan (.3, the runner; .5, the STUN server)
+# (the slot plan of common/address-plan.yaml, for the slot of freebsd_vm.sh)
 # The runner cannot run on the router: the daemon ignores a sender it routes through lo0.
-# OpenBSD translates in its filter rules: its main ruleset has no rdr-anchor and no nat-anchor.
 set -eu
 
 [ "$#" -eq 1 ] || { echo "usage: $0 RESULTS_DIR" >&2; exit 2; }
@@ -18,7 +18,10 @@ RUNNER=$HERE/run_daemon_options_cases.py
 WORK=/tmp/daemon-options
 LOG=$WORK/miniupnpd.log
 CALLS=$WORK/calls
-LAN4=172.28.41 LAN6=2001:db8:1:: WAN4=198.51.100 WAN6=2001:db8:9000::
+# shellcheck disable=SC2034 # read by e2e_address_plan
+ROOT=$(CDPATH='' cd -- "$HERE/../../.." && pwd)
+. "$HERE/../common/e2e_lib.sh"
+e2e_address_plan "${PCP_TEST_SLOT:-}"
 LEASES="/var/tmp/miniupnpd.leases /var/tmp/miniupnpd.leases6 /var/tmp/other.leases /var/tmp/pinholes.leases"
 STATUS=0
 OS=$(uname)
@@ -26,20 +29,11 @@ PLATFORM=$(echo "$OS" | tr '[:upper:]' '[:lower:]')
 rm -rf "$WORK"
 mkdir -p "$CALLS"
 . "$HERE/../common/guest_lib.sh"
-. "$HERE/../common/e2e_lib.sh"
 
 # the build of run-docker.sh, as pcp_e2e builds it: PCP PEER only where pf supports it, and no
 # PF_ENABLE_FILTER_RULES (pf/obsdrdr.c does not compile with it, so queue, quickrules and the
 # STUN filter test fail)
-peer=$(freebsd_peer_option)     # reads miniupnpd/pcpserver.c, so before the cd
-(cd miniupnpd && ./configure --firewall=pf --ipv6 --leasefile $peer --igd2 --vendorcfg --https --disable-tests >/dev/null \
-	&& freebsd_link_pfctl \
-	&& { grep -q lssl bsdmake.inc || echo 'LIBS += -lssl -lcrypto' >> bsdmake.inc; } \
-	&& make -f Makefile.bsd >"$WORK/build.log" 2>&1) || {
-	tail -40 "$WORK/build.log" >&2
-	echo "FAIL: build" >&2
-	exit 1
-}
+bsd_build "$WORK/build.log" --igd2 --vendorcfg --https
 mkdir -p /etc/miniupnpd
 openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=router -days 2 \
 	-keyout /etc/miniupnpd/private-key.pem -out /etc/miniupnpd/certificate.pem 2>/dev/null
@@ -57,25 +51,16 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-[ "$OS" = OpenBSD ] || kldload -n if_epair if_bridge pf || true
-bsd_switch lan "$LAN4.1" "${LAN6}1"
-LAN_IF=$SWITCH_IF
-bsd_switch wan "$WAN4.1" "${WAN6}1"
-WAN_IF=$SWITCH_IF
+bsd_router 3
 sysctl net.inet.ip.forwarding=1 >/dev/null
 sysctl net.inet6.ip6.forwarding=1 >/dev/null
-# pf sees the bridge, where the rules of the daemon are, not its members (OpenBSD: the vport)
-[ "$OS" = OpenBSD ] || sysctl net.link.bridge.pfil_member=0 net.link.bridge.pfil_bridge=1 >/dev/null
 bsd_host client lan "$LAN4.2" "${LAN6}2" "$LAN4.1" "${LAN6}1"
+# shellcheck disable=SC2034 # bsd_machines
+CLIENT_IF=$HOST_IF
 bsd_host neighbour lan "$LAN4.3" "${LAN6}3" "$LAN4.1" "${LAN6}1"
 bsd_host wan wan "$WAN4.3" "${WAN6}3" "$WAN4.1" "${WAN6}1"
 bsd_exec wan ifconfig "$HOST_IF" inet "$WAN4.5/32" alias
 sleep 3 # let IPv6 DAD finish
-
-# the VM's own default routes would win over the WAN; SSH keeps the connected route
-freebsd_clear_default_routes
-route -n add -net default "$WAN4.3" >/dev/null
-route -n add -inet6 default "${WAN6}3" >/dev/null
 
 mkdir -p "$WORK/srv"
 echo neighbour-served >"$WORK/srv/index.html"
@@ -91,22 +76,13 @@ until bsd_exec client sh -c ". '$HERE/../common/guest_lib.sh' && bsd_fetch http:
 	sleep 0.1
 done
 
-{
-	if [ "$OS" != OpenBSD ]; then
-		echo 'nat-anchor "miniupnpd"'
-		echo 'rdr-anchor "miniupnpd"'
-	fi
-	cat <<PF
+bsd_pf "$WORK/pf.conf" <<PF
 block in on $WAN_IF all
 pass in quick on $WAN_IF inet6 proto icmp6 icmp6-type { neighbrsol, neighbradv }
 anchor "miniupnpd"
 pass in on $LAN_IF all keep state
 pass out all keep state
 PF
-} >"$WORK/pf.conf"
-pfctl -F all >/dev/null 2>&1 || true
-pfctl -e >/dev/null 2>&1 || true
-pfctl -f "$WORK/pf.conf"
 
 cat >"$WORK/base.conf" <<CONF
 ext_ifname=$WAN_IF
@@ -162,7 +138,10 @@ router_call() {
 			for child in $(pfctl -a miniupnpd -sA); do pfctl -a "$child" -F all; done >/dev/null 2>&1
 			pfctl -a miniupnpd -F all >/dev/null 2>&1
 			echo flushed ;;
-		wan-reserved) echo changed ;;	# the WAN of this fixture is reserved already
+		# the WAN of the plan is public: this one is reserved, and SIGUSR1 has the daemon look at it again
+		wan-reserved)
+			ifconfig "$WAN_IF" inet "$RESERVED_WAN4/24" alias && ifconfig "$WAN_IF" inet "$WAN4.1" -alias &&
+				pkill -USR1 -x miniupnpd && sleep 1 && echo changed ;;
 		wan-probe:*) bsd_exec wan python3 -c "
 import urllib.request
 try:
@@ -180,13 +159,14 @@ except OSError as error:
 ) &
 CALL_LOOP=$!
 
-# start_daemon MACHINE CONFIG-WORD...: this router setup (fixtures separated by commas, or -) and the
-# base configuration with these lines in place of its own
+# start_daemon CONFIG-WORD...: the base configuration with these lines in place of its own
 start_daemon() {
-	lan_addresses "$1"
-	shift
 	anchor=miniupnpd
 	pkill -x miniupnpd 2>/dev/null || true
+	# the WAN address of the plan again, after wan-reserved (Docker recreates the router)
+	if ifconfig "$WAN_IF" inet "$RESERVED_WAN4" -alias 2>/dev/null; then
+		ifconfig "$WAN_IF" inet "$WAN4.1/24" alias
+	fi
 	# a daemon with PCP lease records keeps them in FILE.pcp beside each lease file
 	for lease in $LEASES; do rm -f "$lease" "$lease.pcp"; done
 	: >"$LOG"
@@ -207,40 +187,25 @@ start_daemon() {
 	start_process
 }
 
-# lan_addresses MACHINE: with lan4-secondary-router, the router's LAN address becomes a secondary
-# address, after .253 of its subnet, as a CARP or VRRP address is; the next setup without it gets the
-# LAN address alone again. Other setups change nothing.
-LAN_SECONDARY=
-lan_addresses() {
-	if case ",$1," in *,lan4-secondary-router,*) true ;; *) false ;; esac; then
-		[ -z "$LAN_SECONDARY" ] || return 0
-		ifconfig "$LAN_IF" inet "$LAN4.1" delete
-		ifconfig "$LAN_IF" inet "$LAN4.253/24" alias
-		ifconfig "$LAN_IF" inet "$LAN4.1/32" alias
-		LAN_SECONDARY=1
-	elif [ -n "$LAN_SECONDARY" ]; then
-		ifconfig "$LAN_IF" inet "$LAN4.1" delete
-		ifconfig "$LAN_IF" inet "$LAN4.253" delete
-		ifconfig "$LAN_IF" inet "$LAN4.1/24" alias
-		LAN_SECONDARY=
-	fi
-}
-
 case_args=
 for selected in ${DAEMON_OPTIONS_CASES:-}; do case_args="$case_args --case $selected"; done
 # shellcheck disable=SC2086
 runs=$(python3 "$RUNNER" --list-runs --platform "$PLATFORM" $case_args)
 active=-
-while read -r side family machine config; do
+while read -r machines plan side family config; do
 	[ -n "$side" ] || continue
-	if [ "$machine $config" != "$active" ]; then
-		active="$machine $config"
-		label=${config:-fixture defaults}
-		[ "$machine" = - ] || label="$label; router: $machine"
-		echo "=== daemon: $label"
-		down=
-		# shellcheck disable=SC2086
-		start_daemon "$machine" $config || down=--daemon-down
+	if [ "$machines $config" != "$active" ]; then
+		active="$machines $config"
+		skip=
+		if ! bsd_machines "$plan"; then
+			skip=--skip-machines
+			down=
+		else
+			echo "=== daemon: ${config:-fixture defaults}"
+			down=
+			# shellcheck disable=SC2086
+			start_daemon $config || down=--daemon-down
+		fi
 	fi
 	if [ "$side" = lan ]; then jail=client host4=$LAN4.1 host6=${LAN6}1
 	else jail=wan host4=$WAN4.1 host6=${WAN6}1; fi
@@ -248,12 +213,9 @@ while read -r side family machine config; do
 	[ "$family" = ipv4 ] || host=$host6
 	set --
 	for word in $config; do set -- "$@" --config "$word"; done
-	for fixture in $(printf '%s' "$machine" | tr , ' '); do
-		[ "$fixture" = - ] || set -- "$@" --machine "$fixture"
-	done
 	# shellcheck disable=SC2086
-	bsd_exec "$jail" env PYTHONDONTWRITEBYTECODE=1 python3 "$RUNNER" --router-call-dir "$CALLS" $down $case_args \
-		--host "$host" --family "$family" --side "$side" --platform "$PLATFORM" \
+	bsd_exec "$jail" env PYTHONDONTWRITEBYTECODE=1 python3 "$RUNNER" --router-call-dir "$CALLS" $down $skip $case_args \
+		--machines "$machines" --host "$host" --family "$family" --side "$side" --platform "$PLATFORM" \
 		--status-file "$RESULTS/status.md" --status-data-file "$RESULTS/status-data.json" \
 		--run-info "daemon=${DAEMON_OPTIONS_DAEMON:-unknown}" --run-info "router=$OS pf" "$@" </dev/null || STATUS=1
 done <<EOF

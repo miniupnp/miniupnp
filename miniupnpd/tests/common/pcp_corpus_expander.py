@@ -21,7 +21,7 @@ Request forms (anything containing `kind:` is passed through unchanged):
                                         given next to `use` override the template
 
 A `lease_restart` request has `phases: {create: [steps], verify: [steps]}` (and a `cleanup`) of the
-same steps; the driver runs the phases around a daemon restart (pcp_wire/run-docker.sh).
+same steps; the runner asks the driver to restart the daemon between phases.
 
 Steps of a `protocol_sequence` request (and its `cleanup`) can also use:
 
@@ -314,7 +314,7 @@ def _expand_case_steps(case, templates):
     if isinstance(request, dict) and request.get("kind") == "protocol_sequence":
         case = dict(case, request=expand_sequence(request, case.get("protocol"), templates))
     elif isinstance(request, dict) and request.get("kind") == "lease_restart":
-        # phases: {create: [steps], verify: [steps]}, run by the driver around a daemon restart
+        # phases: {create: [steps], verify: [steps]}, run around a daemon restart
         protocol = case.get("protocol")
         expanded = dict(request, phases={
             name: expand_sequence({"steps": steps}, protocol, templates)["steps"]

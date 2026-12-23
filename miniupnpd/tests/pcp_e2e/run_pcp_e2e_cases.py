@@ -4,7 +4,6 @@
 import argparse
 import contextlib
 import os
-import subprocess
 import sys
 import tempfile
 
@@ -84,7 +83,8 @@ def selected_cases(corpus, args):
     if not args.enable_upnp:
         corpus["sections"] = [section for section in corpus["sections"] if section.get("requires") != "upnp"]
     return select_family_cases(corpus, args,
-                               lambda case: dict(case_for_family(case, args.family), protocol=case_protocol(case)))
+                               lambda case: dict(case_for_family(case, args.family), protocol=case_protocol(case)),
+                               lambda case: not args.no_restart or "lease-restart" not in case.get("requires", []))
 
 
 def nat66_flag(corpus):
@@ -93,12 +93,9 @@ def nat66_flag(corpus):
 
 
 def nat66_options(args, cases, nat66):
-    """The options of the IPv6 cases of a NAT66 section: the client is the LAN ULA (--nat66-client, which
-    the runner adds to --interface), the router its ULA (--nat66-router). None when no such case runs."""
+    """Use the caller and router ULAs for IPv6 NAT66 cases."""
     if args.family != "ipv6" or not args.nat66_client or not any(nat66(case) for case in cases):
         return None
-    subprocess.run(["ip", "-6", "address", "replace", args.nat66_client + "/64", "dev", args.interface, "nodad"],
-                   check=True)
     return argparse.Namespace(**dict(vars(args), client_address=args.nat66_client, router=args.nat66_router))
 
 
@@ -125,11 +122,11 @@ def main():
     add_corpus_arguments(parser, CORPUS, "print section, case and nat66 flag of every case that runs on --family, then exit",
                          "validate YAML cases and PCP/NAT-PMP encoding without a daemon")
     add_e2e_arguments(parser)
+    parser.add_argument("--no-restart", action="store_true", help="skip lease restart cases")
     parser.add_argument("--enable-upnp", action="store_true",
                         help="also run sections marked requires: upnp (the daemon must have enable_upnp=yes)")
     parser.add_argument("--nat66-client", help="the client address of the IPv6 cases of a NAT66 section")
     parser.add_argument("--nat66-router", help="the router address of the IPv6 cases of a NAT66 section")
-    parser.add_argument("--interface", default="eth0", help="the LAN interface, for --nat66-client")
     add_status_arguments(parser, os.path.dirname(os.path.abspath(__file__)), SUITE)
     return run_driver_suite(parser, load, write_report, self_test, selected_cases, validate_corpus, run_selected,
                             nat66_flag, empty_case_ok=True)
