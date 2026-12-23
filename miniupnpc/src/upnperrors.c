@@ -31,6 +31,9 @@ const char * strupnperror(int err)
 	case UPNPCOMMAND_HTTP_ERROR:
 		s = "Miniupnpc HTTP error";
 		break;
+	case UPNPCOMMAND_NO_IGD:
+		s = "Miniupnpc No Internet Gateway Device";
+		break;
 	case UPNPDISCOVER_SOCKET_ERROR:
 		s = "Miniupnpc Socket error";
 		break;

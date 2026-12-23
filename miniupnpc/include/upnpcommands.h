@@ -38,6 +38,8 @@
 #define UPNPCOMMAND_INVALID_RESPONSE (-4)
 /*! \brief Memory allocation error */
 #define UPNPCOMMAND_MEM_ALLOC_ERROR (-5)
+/*! \brief No Internet Gateway Device with the needed service */
+#define UPNPCOMMAND_NO_IGD (-6)
 
 #ifdef __cplusplus
 extern "C" {

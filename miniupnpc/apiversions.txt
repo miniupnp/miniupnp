@@ -2,6 +2,21 @@ $Id: apiversions.txt,v 1.15 2025/03/18 23:40:14 nanard Exp $
 
 Differences in API between miniUPnPc versions
 
+API version 22
+  Add upnpmapping.h with struct UPNPMappings, a list of port mappings and pinholes with their
+  lease, and struct UPNPMappingStatus:
+  miniupnpc_mappings_new(),
+  miniupnpc_mappings_free(),
+  miniupnpc_mappings_setup(),
+  miniupnpc_mappings_add_port(),
+  miniupnpc_mappings_update(),
+  miniupnpc_mappings_verify(),
+  miniupnpc_mappings_delete(),
+  miniupnpc_mappings_count(),
+  miniupnpc_mappings_next(),
+  miniupnpc_mappings_status()
+  Add UPNPCOMMAND_NO_IGD
+
 API version 21
   Add UPNP_GetSpecificPortMappingEntryExt() and
   UPNP_GetGenericPortMappingEntryExt() functions to support retrieving

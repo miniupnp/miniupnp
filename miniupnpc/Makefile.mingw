@@ -38,7 +38,7 @@ LDLIBS = -lws2_32 -liphlpapi
 PYTHON=\utils\python25\python
 OBJS=miniwget.o minixml.o igd_desc_parse.o minisoap.o \
      minissdpc.o \
-     miniupnpc.o upnpreplyparse.o upnpcommands.o upnperrors.o \
+     miniupnpc.o upnpreplyparse.o upnpcommands.o upnpmapping.o upnperrors.o \
      connecthostport.o portlistingparse.o receivedata.o \
      upnpdev.o addr_is_reserved.o
 OBJSDLL=$(addprefix dll-, $(OBJS)) winres.o
@@ -187,6 +187,9 @@ miniupnpc.o:	$(SRCDIR)/miniupnpc.c include/miniupnpc.h $(SRCDIR)/minisoap.h \
 igd_desc_parse.o:	$(SRCDIR)/igd_desc_parse.c include/igd_desc_parse.h
 
 upnpreplyparse.o:	$(SRCDIR)/upnpreplyparse.c include/upnpreplyparse.h $(SRCDIR)/minixml.h
+
+upnpmapping.o:	$(SRCDIR)/upnpmapping.c include/upnpmapping.h include/upnpcommands.h include/miniupnpc.h \
+	$(SRCDIR)/minissdpc.h $(SRCDIR)/miniwget_private.h $(SRCDIR)/win32_snprintf.h
 
 upnpcommands.o:	$(SRCDIR)/upnpcommands.c include/upnpcommands.h include/upnpreplyparse.h \
 	include/miniupnpc.h include/portlistingparse.h

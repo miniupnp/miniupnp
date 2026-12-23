@@ -85,13 +85,13 @@ ifneq (, $(findstring sun, $(OS))$(findstring solaris, $(OS)))
 endif
 
 # APIVERSION is used to build SONAME
-APIVERSION = 21
+APIVERSION = 22
 
 SRCS = $(wildcard $(SRCDIR)/*.c)
 PRIVATE_HEADERS = $(wildcard $(SRCDIR)/*.h)
 
 LIBOBJS = $(addprefix $(BUILD)/,miniwget.o minixml.o igd_desc_parse.o minisoap.o \
-          miniupnpc.o upnpreplyparse.o upnpcommands.o upnperrors.o \
+          miniupnpc.o upnpreplyparse.o upnpcommands.o upnpmapping.o upnperrors.o \
           connecthostport.o portlistingparse.o receivedata.o upnpdev.o \
           addr_is_reserved.o)
 
@@ -124,7 +124,7 @@ endif
 EXECUTABLES = $(addprefix $(BUILD)/, upnpc-static upnp-listdevices-static)
 EXECUTABLES_ADDTESTS = $(addprefix $(BUILD)/, testminixml minixmlvalid \
     testupnpreplyparse testigddescparse testminiwget testportlistingparse \
-    testupnpcommands)
+    testupnpcommands testupnpmapping mappinglist)
 
 TESTMINIXMLOBJS = $(addprefix $(BUILD)/, minixml.o igd_desc_parse.o testminixml.o)
 
@@ -135,6 +135,10 @@ TESTUPNPREPLYPARSE = $(addprefix $(BUILD)/, testupnpreplyparse.o minixml.o upnpr
 TESTPORTLISTINGPARSE = $(addprefix $(BUILD)/, testportlistingparse.o minixml.o portlistingparse.o)
 
 TESTADDR_IS_RESERVED = $(addprefix $(BUILD)/, testaddr_is_reserved.o addr_is_reserved.o)
+
+# the test has its own UPNP_*() commands and clock
+TESTUPNPMAPPINGOBJS = $(addprefix $(BUILD)/, testupnpmapping.o upnpmapping.o \
+                      miniwget.o connecthostport.o receivedata.o upnperrors.o)
 
 TESTIGDDESCPARSE = $(addprefix $(BUILD)/, testigddescparse.o igd_desc_parse.o minixml.o \
                    miniupnpc.o miniwget.o upnpcommands.o upnpreplyparse.o \
@@ -147,9 +151,9 @@ CFLAGS += -fPIC
 endif
 EXECUTABLES += $(BUILD)/upnpc-shared $(BUILD)/upnp-listdevices-shared
 TESTMINIWGETOBJS += $(BUILD)/minissdpc.o
+endif
 TESTIGDDESCPARSE += $(BUILD)/minissdpc.o
 LIBOBJS += $(BUILD)/minissdpc.o
-endif
 
 LIBDIR ?= lib
 # install directories
@@ -179,7 +183,7 @@ test:	check
 
 check:	validateminixml validateminiwget validateupnpreplyparse \
 	validateportlistingparse validateigddescparse validateaddr_is_reserved \
-	validateupnpcommands
+	validateupnpcommands validateupnpmapping
 
 everything:	all $(EXECUTABLES_ADDTESTS)
 
@@ -209,6 +213,11 @@ validateminixml:	$(BUILD)/minixmlvalid
 
 validateminiwget:	testminiwget.sh $(BUILD)/testminiwget $(BUILD)/minihttptestserver
 	@echo "miniwget validation test"
+	./$<
+	touch $@
+
+validateupnpmapping:	$(BUILD)/testupnpmapping
+	@echo "upnpmapping validation test"
 	./$<
 	touch $@
 
@@ -244,7 +253,7 @@ clean:
 	# clean python stuff
 	$(RM) pythonmodule pythonmodule3
 	$(RM) validateminixml validateminiwget validateupnpreplyparse
-	$(RM) validateigddescparse validateupnpcommands
+	$(RM) validateigddescparse validateupnpcommands validateupnpmapping
 	$(RM) minihttptestserver
 	$(RM) testaddr_is_reserved
 	$(RM) -r build/ dist/
@@ -374,7 +383,12 @@ $(BUILD)/testportlistingparse:	$(TESTPORTLISTINGPARSE)
 
 $(BUILD)/testaddr_is_reserved:	$(TESTADDR_IS_RESERVED)
 
+$(BUILD)/testupnpmapping:	$(TESTUPNPMAPPINGOBJS)
+
 $(BUILD)/testupnpcommands:	$(BUILD)/testupnpcommands.o $(LIBRARY)
+
+$(BUILD)/mappinglist:	examples/mappinglist.c $(LIBRARY) $(HEADERS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIBRARY) $(LDLIBS)
 
 $(BUILD)/miniupnpcstrings.h:	miniupnpcstrings.h.in updateminiupnpcstrings.sh VERSION
 	@$(MKDIR) $(@D)
@@ -388,7 +402,7 @@ jnaerator-%.jar:
 
 jar: $(SHAREDLIBRARY)  $(JNAERATOR)
 	$(JAVA) -jar $(JNAERATOR) $(JNAERATORARGS) \
-	miniupnpc.h miniupnpc_declspec.h upnpcommands.h upnpreplyparse.h \
+	miniupnpc.h miniupnpc_declspec.h upnpcommands.h upnpmapping.h upnpreplyparse.h \
 	igd_desc_parse.h miniwget.h upnperrors.h $(SHAREDLIBRARY) \
 	-package fr.free.miniupnp -o . -jar java/miniupnpc_$(JARSUFFIX).jar -v
 
