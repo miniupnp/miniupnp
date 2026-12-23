@@ -1840,13 +1840,26 @@ void PCPSendUnsolicitedAnnounce(int * sockets, int n_sockets)
 	}
 #ifdef ENABLE_IPV6
 	if (socket6 >= 0) {
+		struct lan_addr_s * lan_addr;
+		struct lan_addr_s * lan_addr2;
 		memset(&addr6, 0, sizeof(struct sockaddr_in6));
 		addr6.sin6_family = AF_INET6;
 		inet_pton(AF_INET6, "FF02::1", &(addr6.sin6_addr));
 		addr6.sin6_port = htons(5350);
-		len = sendto_or_schedule(socket6, buff, PCP_MIN_LEN, 0, (struct sockaddr *)&addr6, sizeof(struct sockaddr_in6));
-		if( len < 0 ) {
-			syslog(LOG_ERR, "PCPSendUnsolicitedAnnounce() IPv6 sendto(): %m");
+		/* ff02::1 is link-local: the one IPv6 socket serves every LAN
+		 * interface, so name each interface in the destination scope id.
+		 * Without it (index 0) the announce follows the default route. */
+		for(lan_addr = lan_addrs.lh_first; lan_addr != NULL; lan_addr = lan_addr->list.le_next) {
+			/* once per interface: stops at lan_addr at the latest */
+			for(lan_addr2 = lan_addrs.lh_first; lan_addr2->index != lan_addr->index; lan_addr2 = lan_addr2->list.le_next)
+				;
+			if(lan_addr2 != lan_addr)
+				continue;
+			addr6.sin6_scope_id = lan_addr->index;
+			len = sendto_or_schedule(socket6, buff, PCP_MIN_LEN, 0, (struct sockaddr *)&addr6, sizeof(struct sockaddr_in6));
+			if( len < 0 ) {
+				syslog(LOG_ERR, "PCPSendUnsolicitedAnnounce() IPv6 sendto(%s): %m", lan_addr->ifname);
+			}
 		}
 	}
 #endif /* ENABLE_IPV6 */
