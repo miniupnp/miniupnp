@@ -29,8 +29,8 @@
 /* httpWrite sends the headers and the body to the socket
  * and returns the number of bytes sent */
 static int
-httpWrite(SOCKET fd, const char * body, int bodysize,
-          const char * headers, int headerssize)
+httpWrite(SOCKET fd, const char * body, size_t bodysize,
+		  const char * headers, size_t headerssize)
 {
 	int n = 0;
 	/*n = write(fd, headers, headerssize);*/
@@ -39,6 +39,7 @@ httpWrite(SOCKET fd, const char * body, int bodysize,
 	/* Note : my old linksys router only took into account
 	 * soap request that are sent into only one packet */
 	char * p;
+	size_t totalsize = headerssize + bodysize;
 	/* TODO: AVOID MALLOC, we could use writev() for that */
 	p = malloc(headerssize+bodysize);
 	if(!p)
@@ -46,7 +47,11 @@ httpWrite(SOCKET fd, const char * body, int bodysize,
 	memcpy(p, headers, headerssize);
 	memcpy(p+headerssize, body, bodysize);
 	/*n = write(fd, p, headerssize+bodysize);*/
-	n = send(fd, p, headerssize+bodysize, 0);
+#ifdef _WIN32
+	n = send(fd, p, (int)totalsize, 0);
+#else
+	n = (int)send(fd, p, totalsize, 0);
+#endif
 	if(n<0) {
 	  PRINT_SOCKET_ERROR("send");
 	}
@@ -77,22 +82,22 @@ int soapPostSubmit(SOCKET fd,
 	char headerbuf[512];
 	int headerssize;
 	char portstr[8];
-	int bodysize = (int)strlen(body);
+	size_t bodysize = strlen(body);
 	/* We are not using keep-alive HTTP connections.
 	 * HTTP/1.1 needs the header Connection: close to do that.
 	 * This is the default with HTTP/1.0
 	 * Using HTTP/1.1 means we need to support chunked transfer-encoding :
 	 * When using HTTP/1.1, the router "BiPAC 7404VNOX" always use chunked
 	 * transfer encoding. */
-    /* Connection: close is normally there only in HTTP/1.1 but who knows */
+	/* Connection: close is normally there only in HTTP/1.1 but who knows */
 	portstr[0] = '\0';
 	if(port != 80)
 		snprintf(portstr, sizeof(portstr), ":%hu", port);
 	headerssize = snprintf(headerbuf, sizeof(headerbuf),
-                       "POST %s HTTP/%s\r\n"
-	                   "Host: %s%s\r\n"
+					   "POST %s HTTP/%s\r\n"
+					   "Host: %s%s\r\n"
 					   "User-Agent: " OS_STRING " " UPNP_VERSION_STRING " MiniUPnPc/" MINIUPNPC_VERSION_STRING "\r\n"
-	                   "Content-Length: %d\r\n"
+					   "Content-Length: %lu\r\n"
 #if (UPNP_VERSION_MAJOR == 1) && (UPNP_VERSION_MINOR == 0)
 					   "Content-Type: text/xml\r\n"
 #else
@@ -101,20 +106,20 @@ int soapPostSubmit(SOCKET fd,
 					   "SOAPAction: \"%s\"\r\n"
 					   "Connection: close\r\n"
 					   "\r\n",
-					   url, httpversion, host, portstr, bodysize, action);
-	if ((unsigned int)headerssize >= sizeof(headerbuf))
+					   url, httpversion, host, portstr, (unsigned long)bodysize, action);
+	if (headerssize < 0 || (size_t)headerssize >= sizeof(headerbuf))
 		return -1;
 #ifdef DEBUG
-	/*printf("SOAP request : headersize=%d bodysize=%d\n",
-	       headerssize, bodysize);
+	/*printf("SOAP request : headersize=%d bodysize=%lu\n",
+		   headerssize, (unsigned long)bodysize);
 	*/
 	printf("SOAP request : POST %s HTTP/%s - Host: %s%s\n",
-	        url, httpversion, host, portstr);
-	printf("SOAPAction: \"%s\" - Content-Length: %d\n", action, bodysize);
+			url, httpversion, host, portstr);
+	printf("SOAPAction: \"%s\" - Content-Length: %lu\n", action, (unsigned long)bodysize);
 	printf("Headers :\n%s", headerbuf);
 	printf("Body :\n%s\n", body);
 #endif
-	return httpWrite(fd, body, bodysize, headerbuf, headerssize);
+	return httpWrite(fd, body, bodysize, headerbuf, (size_t)headerssize);
 }
 
 
