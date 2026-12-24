@@ -25,7 +25,7 @@ void test(const char * buffer, size_t n)
 	dummy_sender.sin_family = AF_INET;
 
 	ProcessSSDPData(s, buffer, n,
-	                (struct sockaddr *)&dummy_sender, 0,
+	                (struct sockaddr *)&dummy_sender, 0, NULL,
 #ifdef ENABLE_HTTPS
 	                80, 443
 #else

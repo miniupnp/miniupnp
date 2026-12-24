@@ -1310,11 +1310,13 @@ EXPECT_KINDS = {"response", "silence", "lifecycle", "auth_sequence", "unsolicite
 
 
 REQUIRES = {"wan-peer", "daemon-restart", "pcp-peer", "wan-renumber", "lease-restart", "lease-file",
-            "second-client", "scale", "lan4-secondary-router"}
+            "second-client", "scale", "lan4-secondary-router", "lan6-secondary-router"}
 # the required fixtures that are a setup of the router, which its driver makes before the daemon starts:
 # lan4-secondary-router makes the router's LAN address a secondary address of its interface, after
-# another address of the subnet, as a CARP or VRRP address is
-MACHINE_REQUIRES = ("lan4-secondary-router",)
+# another address of the subnet, as a CARP or VRRP address is; lan6-secondary-router gives the
+# interface another address of the LAN prefix and deprecates the LAN address, so that the kernel
+# picks the other one as a source address, as it may for a CARP or VRRP address
+MACHINE_REQUIRES = ("lan4-secondary-router", "lan6-secondary-router")
 
 
 def load_corpus(data):
@@ -4260,15 +4262,53 @@ def upnp_get_step(address, spec):
 
 def check_ssdp_messages(where, messages, spec, router):
     """SSDP messages (receive_ssdp) against a step: between `min` and `max` of them, and with
-    location_host / source "@ROUTER_LAN4@", each one's LOCATION host and sender is the router's address."""
+    location_host / source "@ROUTER_LAN4@" (or "@ROUTER_LAN6@"), each one's LOCATION host and sender is
+    the router's address; with source "!@ROUTER_LAN4@" (or "!@ROUTER_LAN6@"), no sender is."""
     count = len(messages)
     assert spec.get("min", 0) <= count <= spec.get("max", 10**6), f"{where}: {count} messages"
+    router_tokens = ("@ROUTER_LAN4@", "@ROUTER_LAN6@")
     for message in messages:
-        if spec.get("location_host") == "@ROUTER_LAN4@":
+        if spec.get("location_host") in router_tokens:
             host = urllib.parse.urlsplit(message["headers"].get("location", "")).hostname
             assert host == router, f"{where}: LOCATION {message['headers'].get('location')!r}, not {router}"
-        if spec.get("source") == "@ROUTER_LAN4@":
-            assert message["source"] == router, f"{where}: sent from {message['source']}, not {router}"
+        if spec.get("source") in router_tokens:
+            source = message["source"].split("%")[0]
+            assert ipaddress.ip_address(source) == ipaddress.ip_address(router), \
+                f"{where}: sent from {message['source']}, not {router}"
+        if spec.get("source") in tuple("!" + token for token in router_tokens):
+            source = message["source"].split("%")[0]
+            assert ipaddress.ip_address(source) != ipaddress.ip_address(router), \
+                f"{where}: sent from {message['source']}"
+
+
+def client_interface(address):
+    """(index, network) of the interface carrying `address`, from `ip -o address` or else `ifconfig`."""
+    wanted = ipaddress.ip_address(address)
+    for command in (["ip", "-o", "address"], ["ifconfig"]):
+        try:
+            output = subprocess.run(command, capture_output=True, text=True, check=False).stdout
+        except FileNotFoundError:
+            continue
+        name = None
+        for line in output.splitlines():
+            fields = line.split()
+            candidate = None
+            if command[0] == "ip":     # "2: eth0    inet6 2001:db8::2/64 scope global ..."
+                if len(fields) > 3 and fields[2] in ("inet", "inet6"):
+                    name, candidate = fields[1], fields[3]
+            elif line and not line[0].isspace():     # "epair0b: flags=..."
+                name = line.split(":")[0]
+            elif len(fields) > 3 and fields[0] == "inet" and fields[2] == "netmask":
+                # "\tinet 192.0.2.2 netmask 0xffffff00 broadcast 192.0.2.255"
+                candidate = f"{fields[1]}/{bin(int(fields[3], 16)).count('1')}"
+            elif len(fields) > 3 and fields[0] == "inet6" and fields[2] == "prefixlen":
+                # "\tinet6 2001:db8::2 prefixlen 64"
+                candidate = f"{fields[1].split('%')[0]}/{fields[3]}"
+            if name and candidate:
+                interface = ipaddress.ip_interface(candidate.split("%")[0])
+                if interface.ip == wanted:
+                    return socket.if_nametoindex(name), interface.network
+    raise AssertionError(f"no interface carries {address}")
 
 
 def ssdp_step(sock, address, spec):
@@ -4279,11 +4319,31 @@ def ssdp_step(sock, address, spec):
 
 
 def msearch_step(sock, address, spec):
-    """A unicast M-SEARCH from the client to the router's SSDP port and the responses to it."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as search:
-        search.bind((client_address(sock, address), 0))
-        replies = ssdp_msearch(search, (address[0], SSDP_PORT), spec.get("st", "upnp:rootdevice"),
-                               host=f"{address[0]}:{SSDP_PORT}")
+    """An M-SEARCH from the client and the responses to it: unicast to the router's SSDP port; with
+    `target: multicast` to the SSDP group on the client's interface; with `target: broadcast` (IPv4)
+    to the broadcast address of the client's subnet, from which no response may come."""
+    client = client_address(sock, address)
+    target_kind = spec.get("target", "unicast")
+    with socket.socket(sock.family, socket.SOCK_DGRAM) as search:
+        search.bind((client, 0))
+        if target_kind == "broadcast":
+            search.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            target = (str(client_interface(client)[1].broadcast_address), SSDP_PORT)
+        elif target_kind != "multicast":
+            target = (address[0], SSDP_PORT)
+        elif sock.family == socket.AF_INET:
+            # the default TTL, 1, stays on the LAN (OpenBSD refuses an int for IP_MULTICAST_TTL)
+            search.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(client))
+            target = (SSDP_GROUPS["ipv4"], SSDP_PORT)
+        else:
+            ifindex = client_interface(client)[0]
+            search.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_IF, ifindex)
+            target = (SSDP_GROUPS["ipv6"], SSDP_PORT, 0, ifindex)
+        replies = ssdp_msearch(search, target, spec.get("st", "upnp:rootdevice"),
+                               host=f"{host_literal(target[0])}:{SSDP_PORT}")
+    if target_kind == "broadcast":
+        for reply in replies:
+            assert reply["source"] != target[0], f"M-SEARCH responses: sent from the broadcast address {target[0]}"
     check_ssdp_messages("M-SEARCH responses", replies, spec, address[0])
 
 

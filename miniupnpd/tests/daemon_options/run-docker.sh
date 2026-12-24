@@ -148,6 +148,8 @@ router_call() {
     wan-reserved)
       "$DOCKER" exec "$ROUTER" sh -c "ip address add 198.51.100.1/24 dev wan0 && ip address del $WAN4.1/24 dev wan0 && kill -USR1 1" &&
         sleep 1 && echo changed ;;
+    # with lan4-secondary-router: the secondary LAN address goes, as a VRRP address does on a backup router
+    lan4-secondary-drop) "$DOCKER" exec "$ROUTER" ip address del "$ROUTER_LAN4/24" dev eth0 && echo dropped ;;
     *) echo "unknown router command: $1" ;;
   esac
 }
@@ -172,6 +174,9 @@ start_router() {
   # lan4-secondary-router: .253 of the LAN subnet comes first, so the LAN address is a secondary one
   export PCP_TEST_LAN4_FIRST=
   case ",$machine," in *,lan4-secondary-router,*) PCP_TEST_LAN4_FIRST=$LAN4.253 ;; esac
+  # lan6-secondary-router: ::fd of the LAN prefix is preferred, the LAN address deprecated
+  export PCP_TEST_LAN6_PREFERRED=
+  case ",$machine," in *,lan6-secondary-router,*) PCP_TEST_LAN6_PREFERRED=${LAN6}fd ;; esac
   export PCP_TEST_EXTRA_CONF
   PCP_TEST_EXTRA_CONF=$(printf '%s\n' "$@" | tr + ' ' | sed -e "s/@WAN4@/$WAN4/g" -e "s/@LAN4@/$LAN4/g" -e "s/@LAN6@/$LAN6/g")
   e2e_compose up --detach --force-recreate --no-deps router >/dev/null 2>&1 ||

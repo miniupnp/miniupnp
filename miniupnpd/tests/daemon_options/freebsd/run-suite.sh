@@ -148,6 +148,46 @@ start_process() {
 	return 1
 }
 
+# the router's LAN address .1, with lan4-secondary-router (lan_addresses below)
+lan_has_router_address() {
+	ifconfig "$LAN_IF" | grep -qF "inet $LAN4.1 "
+}
+# on FreeBSD the CARP address is on the LAN interface, with a vhid; on OpenBSD on carp1, whose
+# carpdev is the LAN interface
+lan_router_address_is_carp() {
+	if [ "$OS" = OpenBSD ]; then
+		ifconfig carp1 2>/dev/null | grep -qF "inet $LAN4.1 "
+	else
+		ifconfig "$LAN_IF" | grep -F "inet $LAN4.1 " | grep -q vhid
+	fi
+}
+lan_carp_interface() {
+	if [ "$OS" = OpenBSD ]; then echo carp1; else echo "$LAN_IF"; fi
+}
+# lan_carp_state STATE: the CARP address .1 of vhid 1 in STATE; with advbase 254 a backup, which
+# hears no master, keeps its state for 762 seconds
+lan_carp_state() {
+	if ! lan_router_address_is_carp; then
+		! lan_has_router_address || ifconfig "$LAN_IF" inet "$LAN4.1" delete || return
+		if [ "$OS" = OpenBSD ]; then
+			ifconfig carp1 create && ifconfig carp1 carpdev "$LAN_IF" vhid 1 advbase 254 &&
+				ifconfig carp1 inet "$LAN4.1/32" up || return
+		else
+			kldload -n carp && ifconfig "$LAN_IF" inet vhid 1 advbase 254 "$LAN4.1/32" alias || return
+		fi
+	fi
+	ifconfig "$(lan_carp_interface)" vhid 1 state "$1" &&
+		ifconfig "$(lan_carp_interface)" | sed -n 's/.*carp: \([A-Z]*\).*/carp: \1/p'
+}
+# lan_carp_remove: no CARP address .1 any more
+lan_carp_remove() {
+	if [ "$OS" = OpenBSD ]; then
+		! ifconfig carp1 >/dev/null 2>&1 || ifconfig carp1 destroy
+	else
+		! lan_router_address_is_carp || ifconfig "$LAN_IF" inet "$LAN4.1" delete
+	fi
+}
+
 router_call() {
 	case $1 in
 		# OpenBSD has no separate nat ruleset to show
@@ -163,6 +203,12 @@ router_call() {
 			pfctl -a miniupnpd -F all >/dev/null 2>&1
 			echo flushed ;;
 		wan-reserved) echo changed ;;	# the WAN of this fixture is reserved already
+		# with lan4-secondary-router: the secondary LAN address goes, as a VRRP address does on a
+		# backup router (lan_addresses puts it back for the next daemon)
+		lan4-secondary-drop) ifconfig "$LAN_IF" inet "$LAN4.1" delete && echo dropped ;;
+		# with lan4-secondary-router: .1 becomes the CARP address of vhid 1, in STATE (backup or master),
+		# as on a CARP router, which keeps the address in either state
+		lan4-secondary-carp:*) lan_carp_state "${1#lan4-secondary-carp:}" ;;
 		wan-probe:*) bsd_exec wan python3 -c "
 import urllib.request
 try:
@@ -184,6 +230,7 @@ CALL_LOOP=$!
 # base configuration with these lines in place of its own
 start_daemon() {
 	lan_addresses "$1"
+	lan6_addresses "$1"
 	shift
 	anchor=miniupnpd
 	pkill -x miniupnpd 2>/dev/null || true
@@ -209,21 +256,54 @@ start_daemon() {
 
 # lan_addresses MACHINE: with lan4-secondary-router, the router's LAN address becomes a secondary
 # address, after .253 of its subnet, as a CARP or VRRP address is; the next setup without it gets the
-# LAN address alone again. Other setups change nothing.
+# LAN address alone again. Other setups change nothing. The router call lan4-secondary-drop may have
+# removed .1, and lan4-secondary-carp made it a CARP address: it is put back as a plain one.
 LAN_SECONDARY=
 lan_addresses() {
 	if case ",$1," in *,lan4-secondary-router,*) true ;; *) false ;; esac; then
-		[ -z "$LAN_SECONDARY" ] || return 0
-		ifconfig "$LAN_IF" inet "$LAN4.1" delete
-		ifconfig "$LAN_IF" inet "$LAN4.253/24" alias
-		ifconfig "$LAN_IF" inet "$LAN4.1/32" alias
-		LAN_SECONDARY=1
+		if [ -z "$LAN_SECONDARY" ]; then
+			ifconfig "$LAN_IF" inet "$LAN4.1" delete
+			ifconfig "$LAN_IF" inet "$LAN4.253/24" alias
+			LAN_SECONDARY=1
+		fi
+		lan_carp_remove
+		lan_has_router_address || ifconfig "$LAN_IF" inet "$LAN4.1/32" alias
 	elif [ -n "$LAN_SECONDARY" ]; then
-		ifconfig "$LAN_IF" inet "$LAN4.1" delete
+		lan_carp_remove
+		! lan_has_router_address || ifconfig "$LAN_IF" inet "$LAN4.1" delete
 		ifconfig "$LAN_IF" inet "$LAN4.253" delete
 		ifconfig "$LAN_IF" inet "$LAN4.1/24" alias
 		LAN_SECONDARY=
 	fi
+}
+
+# lan6_addresses MACHINE: with lan6-secondary-router, the router's LAN gets ::fd of its prefix too and
+# its LAN address is deprecated (pltime 0), so that the kernel picks ::fd as a source address, as it
+# may for a CARP or VRRP address; the next setup without it gets the LAN address alone again. Both
+# wait for duplicate address detection.
+LAN6_SECONDARY=
+lan6_addresses() {
+	if case ",$1," in *,lan6-secondary-router,*) true ;; *) false ;; esac; then
+		[ -z "$LAN6_SECONDARY" ] || return 0
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" delete
+		ifconfig "$LAN_IF" inet6 "${LAN6}fd" prefixlen 64 alias
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" prefixlen 64 alias pltime 0
+		LAN6_SECONDARY=1
+	elif [ -n "$LAN6_SECONDARY" ]; then
+		ifconfig "$LAN_IF" inet6 "${LAN6}fd" delete
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" delete
+		ifconfig "$LAN_IF" inet6 "${LAN6}1" prefixlen 64 alias
+		LAN6_SECONDARY=
+	else
+		return 0
+	fi
+	# duplicate address detection takes about a second; 20 tries of 0.5 s
+	tries=0
+	while ifconfig "$LAN_IF" | grep -q tentative && [ "$tries" -lt 20 ]; do
+		sleep 0.5
+		tries=$((tries + 1))
+	done
+	ifconfig "$LAN_IF" | grep inet6
 }
 
 case_args=

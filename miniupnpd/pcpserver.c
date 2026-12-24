@@ -1732,7 +1732,7 @@ int ProcessIncomingPCPPacket(int s, unsigned char *buff, int len,
 		           (senderaddr->sa_family == AF_INET) ?
 		                  sizeof(struct sockaddr_in) :
 		                  sizeof(struct sockaddr_in6),
-		           receiveraddr);
+		           (const struct sockaddr *)receiveraddr);
 		if( len < 0 ) {
 			syslog(LOG_ERR, "sendto(pcpserver): %m");
 		}
