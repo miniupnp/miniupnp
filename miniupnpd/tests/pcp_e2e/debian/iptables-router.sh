@@ -203,6 +203,7 @@ lease_file=/var/tmp/miniupnpd.leases
 lease_file6=/var/tmp/miniupnpd.leases6
 max_lifetime=600
 secure_mode=yes
+#default_min_port=80
 allow 1024-65535 0.0.0.0/0 1024-65535
 deny 0-65535 0.0.0.0/0 0-65535
 CONF

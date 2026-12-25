@@ -55,6 +55,7 @@ lease_file6=/var/lib/miniupnpd/miniupnpd.leases6
 max_lifetime=600
 log_level=info
 secure_mode=yes
+#default_min_port=80
 allow 1024-65535 0.0.0.0/0 1024-65535
 deny 0-65535 0.0.0.0/0 0-65535
 EOF
