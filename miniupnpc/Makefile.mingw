@@ -10,6 +10,7 @@
 # set USE_DLLWRAP=1 to use dllwrap instead of gcc -shared
 #
 SRCDIR = src
+TESTSRCDIR = tests/units
 INCDIR = include
 
 CC ?= gcc
@@ -29,7 +30,7 @@ CFLAGS += -Wall
 CFLAGS += -W -Wstrict-prototypes
 
 CPPFLAGS += -DNDEBUG -D_WIN32_WINNT=0x501
-CPPFLAGS += -Iinclude
+CPPFLAGS += -Iinclude -I$(SRCDIR)
 CPPFLAGS += -I.
 
 # -liphlpapi is needed for GetBestRoute() and GetIpAddrTable()
@@ -108,6 +109,9 @@ endif
 miniupnpc.lib:	miniupnpc.dll
 
 %.o:	$(SRCDIR)/%.c
+	$(CC) $(CFLAGS) $(CPPFLAGS) -DMINIUPNP_STATICLIB -c -o $@ $<
+
+%.o:	$(TESTSRCDIR)/%.c
 	$(CC) $(CFLAGS) $(CPPFLAGS) -DMINIUPNP_STATICLIB -c -o $@ $<
 
 dll-%.o:	$(SRCDIR)/%.c
