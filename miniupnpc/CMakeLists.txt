@@ -202,22 +202,23 @@ if (UPNPC_BUILD_TESTS)
   add_library(miniupnpc-tests INTERFACE)
   target_link_libraries(miniupnpc-tests INTERFACE miniupnpc-private)
   target_compile_definitions(miniupnpc-tests INTERFACE MINIUPNP_STATICLIB)
+  target_include_directories(miniupnpc-tests INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 
-  add_executable (testminixml src/testminixml.c src/minixml.c src/igd_desc_parse.c)
+  add_executable (testminixml tests/units/testminixml.c src/minixml.c src/igd_desc_parse.c)
   target_include_directories (testminixml PRIVATE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
   target_link_libraries (testminixml PRIVATE miniupnpc-tests)
 
-  add_executable (minixmlvalid src/minixmlvalid.c src/minixml.c)
+  add_executable (minixmlvalid tests/units/minixmlvalid.c src/minixml.c)
   target_link_libraries (minixmlvalid PRIVATE miniupnpc-tests)
 
-  add_executable (testupnpreplyparse src/testupnpreplyparse.c
+  add_executable (testupnpreplyparse tests/units/testupnpreplyparse.c
                                      src/minixml.c src/upnpreplyparse.c)
   target_include_directories (testupnpreplyparse PRIVATE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
   target_link_libraries (testupnpreplyparse PRIVATE miniupnpc-tests)
 
-  add_executable (testigddescparse src/testigddescparse.c
+  add_executable (testigddescparse tests/units/testigddescparse.c
                                    src/igd_desc_parse.c src/minixml.c src/miniupnpc.c src/miniwget.c src/minissdpc.c
                                    src/upnpcommands.c src/upnpreplyparse.c src/minisoap.c src/connecthostport.c
                                    src/portlistingparse.c src/receivedata.c src/addr_is_reserved.c
@@ -226,7 +227,7 @@ if (UPNPC_BUILD_TESTS)
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
   target_link_libraries (testigddescparse PRIVATE miniupnpc-tests)
 
-  add_executable (testminiwget src/testminiwget.c
+  add_executable (testminiwget tests/testminiwget.c
                                src/miniwget.c src/miniupnpc.c src/minisoap.c src/upnpcommands.c src/minissdpc.c
                                src/upnpreplyparse.c src/minixml.c src/igd_desc_parse.c src/connecthostport.c
                                src/portlistingparse.c src/receivedata.c src/addr_is_reserved.c
@@ -235,12 +236,12 @@ if (UPNPC_BUILD_TESTS)
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
   target_link_libraries (testminiwget PRIVATE miniupnpc-tests)
 
-  add_executable (testaddr_is_reserved src/testaddr_is_reserved.c
+  add_executable (testaddr_is_reserved tests/units/testaddr_is_reserved.c
                                        src/addr_is_reserved.c
   )
   target_link_libraries (testaddr_is_reserved PRIVATE miniupnpc-tests)
 
-  add_executable (testportlistingparse src/testportlistingparse.c
+  add_executable (testportlistingparse tests/units/testportlistingparse.c
                                        src/minixml.c src/portlistingparse.c)
   target_include_directories (testportlistingparse PRIVATE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
@@ -256,7 +257,7 @@ if (UPNPC_BUILD_TESTS)
   target_link_libraries (testupnpcommands PRIVATE miniupnpc-tests)
 
   if (NOT WIN32)
-    add_executable (minihttptestserver src/minihttptestserver.c)
+    add_executable (minihttptestserver tests/minihttptestserver.c)
   endif()
 
 # set (UPNPC_INSTALL_TARGETS ${UPNPC_INSTALL_TARGETS} testminixml minixmlvalid testupnpreplyparse testigddescparse testminiwget)
@@ -264,7 +265,7 @@ if (UPNPC_BUILD_TESTS)
   add_test(NAME validateminixml
            COMMAND minixmlvalid)
   add_test(NAME validateminiwget
-           COMMAND ${CMAKE_SOURCE_DIR}/testminiwget.sh)
+           COMMAND ${CMAKE_SOURCE_DIR}/tests/testminiwget.sh)
   if (NOT WIN32)
     set_property(TEST validateminiwget
                  PROPERTY ENVIRONMENT
@@ -278,8 +279,8 @@ if (UPNPC_BUILD_TESTS)
                  TESTUPNPCOMMANDS=${CMAKE_BINARY_DIR}/testupnpcommands)
   endif()
   add_test(NAME validateupnpreplyparse
-           COMMAND ${CMAKE_SOURCE_DIR}/testupnpreplyparse.sh
-           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+           COMMAND ${CMAKE_SOURCE_DIR}/tests/testupnpreplyparse.sh
+           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
   set_property(TEST validateupnpreplyparse
                PROPERTY ENVIRONMENT
                TESTUPNPREPLYPARSE=${CMAKE_BINARY_DIR}/testupnpreplyparse)
@@ -287,10 +288,10 @@ if (UPNPC_BUILD_TESTS)
            COMMAND testportlistingparse)
   add_test(NAME validateigddescparse1
            COMMAND testigddescparse new_LiveBox_desc.xml new_LiveBox_desc.values
-           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/testdesc)
+           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests/testdesc)
   add_test(NAME validateigddescparse2
            COMMAND testigddescparse linksys_WAG200G_desc.xml linksys_WAG200G_desc.values
-           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/testdesc)
+           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests/testdesc)
   add_test(NAME validateaddr_is_reserved
            COMMAND testaddr_is_reserved)
 
