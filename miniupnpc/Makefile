@@ -30,6 +30,7 @@ export HAVE_IPV6
 # directories
 INCDIR = include
 SRCDIR = src
+TESTDIR = tests
 TESTSRCDIR = tests/units
 BUILD = build
 
@@ -100,9 +101,10 @@ BUILDINCLUDES = $(addprefix $(BUILD)/, miniupnpcstrings.h)
 OBJS = $(patsubst $(SRCDIR)/%.c,$(BUILD)/%.o,$(SRCS))
 DEPS = $(patsubst $(SRCDIR)/%.c,$(BUILD)/%.d,$(SRCS))
 DEPS += $(patsubst $(TESTSRCDIR)/%.c,$(BUILD)/%.d,$(wildcard $(TESTSRCDIR)/*.c))
+DEPS += $(patsubst $(TESTDIR)/%.c,$(BUILD)/%.d,$(wildcard $(TESTDIR)/*.c))
 
 # HEADERS to install
-CPPFLAGS += -I$(INCDIR)
+CPPFLAGS += -I$(INCDIR) -I$(SRCDIR)
 HEADERS = $(wildcard $(INCDIR)/*.h)
 
 # library names
@@ -207,7 +209,7 @@ validateminixml:	$(BUILD)/minixmlvalid
 	./$<
 	touch $@
 
-validateminiwget:	testminiwget.sh $(BUILD)/testminiwget $(BUILD)/minihttptestserver
+validateminiwget:	$(TESTDIR)/testminiwget.sh $(BUILD)/testminiwget $(BUILD)/minihttptestserver
 	@echo "miniwget validation test"
 	./$<
 	touch $@
@@ -217,9 +219,9 @@ validateupnpcommands:	$(TESTSRCDIR)/testupnpcommands.sh $(BUILD)/testupnpcommand
 	./$<
 	touch $@
 
-validateupnpreplyparse:	testupnpreplyparse.sh $(BUILD)/testupnpreplyparse
+validateupnpreplyparse:	$(TESTDIR)/testupnpreplyparse.sh $(BUILD)/testupnpreplyparse
 	@echo "upnpreplyparse validation test"
-	./$<
+	cd $(TESTDIR) && TESTUPNPREPLYPARSE=../$(BUILD)/testupnpreplyparse ./testupnpreplyparse.sh
 	touch $@
 
 validateportlistingparse:	$(BUILD)/testportlistingparse
@@ -229,8 +231,8 @@ validateportlistingparse:	$(BUILD)/testportlistingparse
 
 validateigddescparse:	$(BUILD)/testigddescparse
 	@echo "igd desc parse validation test"
-	./$< testdesc/new_LiveBox_desc.xml testdesc/new_LiveBox_desc.values
-	./$< testdesc/linksys_WAG200G_desc.xml testdesc/linksys_WAG200G_desc.values
+	./$< $(TESTDIR)/testdesc/new_LiveBox_desc.xml $(TESTDIR)/testdesc/new_LiveBox_desc.values
+	./$< $(TESTDIR)/testdesc/linksys_WAG200G_desc.xml $(TESTDIR)/testdesc/linksys_WAG200G_desc.values
 	touch $@
 
 validateaddr_is_reserved:	$(BUILD)/testaddr_is_reserved
@@ -345,6 +347,13 @@ $(BUILD)/%.o:	$(TESTSRCDIR)/%.c $(BUILD)/%.d
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/%.d:	$(TESTSRCDIR)/%.c
+	@$(MKDIR) $(@D)
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) -MT $@ -o $@ $<
+
+$(BUILD)/%.o:	$(TESTDIR)/%.c $(BUILD)/%.d
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/%.d:	$(TESTDIR)/%.c
 	@$(MKDIR) $(@D)
 	$(CC) $(CPPFLAGS) $(DEPFLAGS) -MT $@ -o $@ $<
 
