@@ -198,6 +198,10 @@ Or, with `--systemd`:
 systemctl enable --now miniupnpd
 ```
 
+The unit runs the daemon as a temporary user, and the scripts as root. The
+daemon can write only to `/var/lib/miniupnpd` and `/run/miniupnpd`, so keep
+`lease_file` and `lease_file6` in `/var/lib/miniupnpd`.
+
 ### Remove the rules
 
 To flush all rules that the daemon added, at any time:
@@ -318,6 +322,10 @@ Or, with `--systemd`:
 ```sh
 systemctl enable --now miniupnpd
 ```
+
+The unit runs the daemon as a temporary user, and the scripts as root. The
+daemon can write only to `/var/lib/miniupnpd` and `/run/miniupnpd`, so keep
+`lease_file` and `lease_file6` in `/var/lib/miniupnpd`.
 
 ### Remove the rules
 
