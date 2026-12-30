@@ -8,7 +8,7 @@ Wants=network-online.target
 Type=notify
 ExecStart=/bin/sh -c 'exec %BINDIR%/miniupnpd -D \
 	-f %CONFIGDIR%/miniupnpd.conf \
-	-p /run/miniupnpd/miniupnpd.pid \
+	-P /run/miniupnpd/miniupnpd.pid \
 	-u "$(systemd-id128 --uuid machine-id)" "$@" \
 ' - $MINIUPNPD_ARGS
 ExecStartPre=%CONFIGDIR%/nft_init.sh
