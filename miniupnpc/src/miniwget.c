@@ -14,6 +14,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#if defined(_WIN32_WINNT) && (_WIN32_WINNT < 0x0501)
+#include <wspiapi.h>	/* getnameinfo() before Windows XP */
+#endif
 #include <io.h>
 #define MAXHOSTNAMELEN 64
 #include "win32_snprintf.h"
