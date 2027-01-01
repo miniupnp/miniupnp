@@ -1,7 +1,7 @@
 /* $Id: minissdpd.c,v 1.61 2021/11/04 23:27:28 nanard Exp $ */
 /* vim: tabstop=4 shiftwidth=4 noexpandtab
  * MiniUPnP project
- * (c) 2007-2026 Thomas Bernard
+ * (c) 2007-2027 Thomas Bernard
  * website : http://miniupnp.free.fr/ or https://miniupnp.tuxfamily.org/
  * This software is subject to the conditions detailed
  * in the LICENCE file provided within the distribution */
@@ -979,8 +979,10 @@ static ssize_t processRequestSub(struct reqelem * req, const unsigned char * buf
 				  + d->headers[HEADER_USN].l + 6
 				  + (rp - rbuf) >= (int)sizeof(rbuf))
 					break;
-				if( (type==MINISSDPD_SEARCH_TYPE && 0==memcmp(d->headers[HEADER_NT].p, p, baselen))
-				  ||(type==MINISSDPD_SEARCH_USN && 0==memcmp(d->headers[HEADER_USN].p, p, l))
+				if( (type==MINISSDPD_SEARCH_TYPE && baselen <= (unsigned)d->headers[HEADER_NT].l
+				     && 0==memcmp(d->headers[HEADER_NT].p, p, baselen))
+				  ||(type==MINISSDPD_SEARCH_USN && l <= (unsigned)d->headers[HEADER_USN].l
+				     && 0==memcmp(d->headers[HEADER_USN].p, p, l))
 				  ||(type==MINISSDPD_SEARCH_ALL) ) {
 					/* response :
 					 * 1 - Location
