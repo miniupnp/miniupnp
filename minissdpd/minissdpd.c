@@ -502,6 +502,15 @@ SendSSDPMSEARCHResponse(int s, const struct sockaddr * sockname,
 		(int)st_len, st, usn,
 		server, location,
 		upnp_bootid, upnp_bootid, upnp_configid);
+	if(l < 0) {
+		syslog(LOG_ERR, "%s: snprintf failed", __func__);
+		return;
+	} else if((unsigned)l >= sizeof(buf)) {
+		/* do not send a truncated response, and never more than buf */
+		syslog(LOG_WARNING, "%s: response too long (%u>=%u), not sent",
+		       __func__, (unsigned)l, (unsigned)sizeof(buf));
+		return;
+	}
 #ifdef ENABLE_IPV6
 	sockname_len = (sockname->sa_family == PF_INET6)
 	             ? sizeof(struct sockaddr_in6)
