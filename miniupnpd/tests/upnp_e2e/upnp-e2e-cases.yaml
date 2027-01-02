@@ -14,8 +14,8 @@
 # igd2-desc-v1 run only the cases that list them) as it
 # lists its families; a value {igd1: .., igd2: ..} is chosen
 # for the build, igd1-light and igd2-desc-v1 take the igd1 value unless the map has their own. The UPnP port mapping requests of an
-# igd2 run go to WANIPConnection:2. `requires: [restart]`: the runner has the driver restart the daemon after the first
-# request (traffic_stages after_request 1 then run on the restarted daemon). `exposure:` cases send a
+# igd2 run go to WANIPConnection:2. `requires: [restart]`: the driver can restart the daemon; a traffic stage with
+# `restart: daemon` has it restart before the stage's traffic. `exposure:` cases send a
 # payload from a WAN peer to the router's WAN address and check that nothing answers.
 
 # builds: a run of the drivers each, in this order (runner --list-runs); configure: its configure options
@@ -31,6 +31,11 @@ builds:
   igd2-desc-v1: {wanipc: "urn:schemas-upnp-org:service:WANIPConnection:1", configure: --igd2,
                  conf: force_igd_desc_v1=yes, like: igd1, opt_in: true, extra: true}
 
+machines:
+  default:
+    caller: { interfaces: { lan: { addresses: [LAN.2] } } }
+    router: { interfaces: { lan: { addresses: [LAN.1] }, wan: { addresses: [WAN.1] } } }
+    endpoint: { interfaces: { wan: { addresses: [WAN.2, WAN.130, WAN.200] } } }
 sections:
   - name: PortMapping
     description: IPv4 port mappings made with AddPortMapping / AddAnyPortMapping (WANIPC1 §2.4.16, WANIPC2
@@ -356,6 +361,7 @@ sections:
           result: SUCCESS
           traffic_stages:
             - after_request: 1
+              restart: daemon
               traffic:
                 - {from: allowed-peer, protocol: udp, service_port: 45300, external_port: 45300, expect: delivered}
       - name: upnp-e2e-permanent-mapping-survives-restart
@@ -368,6 +374,7 @@ sections:
           result: SUCCESS
           traffic_stages:
             - after_request: 1
+              restart: daemon
               traffic:
                 - {from: allowed-peer, protocol: tcp, service_port: 45301, external_port: 45301, expect: delivered}
 

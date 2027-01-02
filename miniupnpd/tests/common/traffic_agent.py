@@ -22,6 +22,7 @@ import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+IP_TIMEOUT = 5  # Local route changes need no network round trip.
 SOURCE_PORTS = itertools.count(40000)
 
 
@@ -298,12 +299,12 @@ def main():
     if len(args.route6) != len(args.gateway6):
         parser.error('supply one --gateway6 for every --route6')
     if args.route6:
-        interfaces = json.loads(subprocess.check_output(['ip', '-j', 'address']))
+        interfaces = json.loads(subprocess.check_output(['ip', '-j', 'address'], timeout=IP_TIMEOUT))
         interface = next(item['ifname'] for item in interfaces
                          if any(addr.get('local') == args.source4 for addr in item['addr_info']))
         for route6, gateway6 in zip(args.route6, args.gateway6):
             subprocess.run(['ip', '-6', 'route', 'replace', route6,
-                            'via', gateway6, 'dev', interface, 'metric', '1'], check=True)
+                            'via', gateway6, 'dev', interface, 'metric', '1'], check=True, timeout=IP_TIMEOUT)
 
     peer_echo = PeerEcho(args.source4, args.source6, args.peer_port) if args.peer_port else None
     try:

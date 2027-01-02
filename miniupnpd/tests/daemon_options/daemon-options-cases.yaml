@@ -13,6 +13,16 @@
 # enable_natpmp and enable_pcp_pmp are one option of miniupnpd (options.c: both NAT-PMP and PCP);
 # there is no switch for one of the two protocols alone.
 version: 1
+machines:
+  default:
+    caller: { interfaces: { lan: { addresses: [LAN.2] } } }
+    router: { interfaces: { lan: { addresses: [LAN.1] }, wan: { addresses: [WAN.1] } } }
+    endpoint: { interfaces: { wan: { addresses: [WAN.2] } } }
+  # the router's LAN address LAN.1 is a secondary address of its interface, after LAN.253, as a CARP
+  # or VRRP address is
+  lan4-secondary-router:
+    extends: default
+    router: { interfaces: { lan: { addresses: [LAN.253, LAN.1] } } }
 defs:
   packets:
     natpmp-public-address:
@@ -813,8 +823,7 @@ sections:
     description: listening_ip by address keeps IPv6 on, as the address names its interface.
   - name: listening-ip-secondary-address
     protocol: daemon
-    requires:
-    - lan4-secondary-router
+    machines: lan4-secondary-router
     families:
     - ipv4
     mutating: true
@@ -830,8 +839,7 @@ sections:
       (a CARP or VRRP address).
   - name: listening-ip-secondary-address-ipv6
     protocol: daemon
-    requires:
-    - lan4-secondary-router
+    machines: lan4-secondary-router
     families:
     - ipv6
     mutating: true
@@ -847,8 +855,7 @@ sections:
     description: IPv6 works on the interface of a secondary listening_ip address.
   - name: listening-ip-secondary-address-ssdp-notify
     protocol: daemon
-    requires:
-    - lan4-secondary-router
+    machines: lan4-secondary-router
     families:
     - ipv4
     mutating: true
@@ -870,8 +877,7 @@ sections:
       address in LOCATION.
   - name: listening-ip-secondary-address-msearch
     protocol: daemon
-    requires:
-    - lan4-secondary-router
+    machines: lan4-secondary-router
     families:
     - ipv4
     mutating: true
@@ -892,8 +898,7 @@ sections:
       in LOCATION.
   - name: listening-ip-secondary-address-msearch-source
     protocol: daemon
-    requires:
-    - lan4-secondary-router
+    machines: lan4-secondary-router
     families:
     - ipv4
     mutating: true
@@ -914,8 +919,7 @@ sections:
       address.
   - name: listening-ip-interface-secondary-address-silent
     protocol: natpmp
-    requires:
-    - lan4-secondary-router
+    machines: lan4-secondary-router
     families:
     - ipv4
     config:

@@ -120,7 +120,9 @@ VM), that the relay and peers run, and falls back to a fresh start of what is mi
 `--keep-vm` starts a fresh fixture and leaves it up. `--from sync|build|daemon|cases|restart`
 starts at that stage (default with `--reuse`: `sync`), `--rebuild` configures and builds
 everything again, `--no-build` skips the copy and the build, and `--no-restart` /
-`--only-restart` skip or select the restart check.
+`--only-restart` skip or select the `lease-restart` case. It checks UDP delivery
+after the restart for both address families. Set `PCP_E2E_BREAK_RESTART=1` to delete the
+lease files before the restart and check that the case fails.
 
 The daemon is stopped and started from a clean state on every run (anchor, pf states,
 NAT66, lease files and logs), so cases do not see what an earlier run left. The fixture is

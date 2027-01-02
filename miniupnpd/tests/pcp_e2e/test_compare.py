@@ -23,15 +23,14 @@ def artifacts(root, rows):
 
 
 class End2endComparisonTests(unittest.TestCase):
-    def test_results_and_the_restart_check(self):
+    def test_results(self):
         with tempfile.TemporaryDirectory() as temporary:
             folder = artifacts(Path(temporary), [('ipv4', 'MAP', 'map-a', 'PASS', 'ok'),
                                                  ('ipv6', 'NAT', 'nat-b', 'FAIL', 'timed out')])
-            log = 'x\nFAIL restart: the rules changed\n'
+            log = 'x\n'
             outcomes, digest = compare.read_results(folder, log, 1, 'sha')
             self.assertEqual(digest, 'sha')
             self.assertEqual(outcomes[('ipv6', 'NAT', 'nat-b')], {'status': 'FAIL', 'detail': 'timed out'})
-            self.assertEqual(outcomes[('both', 'restart', 'lease-file')]['status'], 'FAIL')
             with self.assertRaisesRegex(ValueError, 'disagrees'):
                 compare.read_results(folder, log, 0, 'sha')
 

@@ -86,7 +86,8 @@ class WireResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
 
-            def run(command, cwd, env, stdout, stderr):
+            def run(command, cwd, env, stdout, stderr, start_new_session):
+                self.assertTrue(start_new_session)
                 self.assertNotIn('--capture-name', command)
                 self.assertEqual(env['PCP_TEST_CAPTURE'], '0')
                 folder = fixture(Path(env['PCP_TEST_RESULTS_DIR']), ('PASS',))
@@ -94,9 +95,9 @@ class WireResultTests(unittest.TestCase):
                 for pattern in ('*.pcap', '*.tcpdump.log'):
                     for path in folder.glob(pattern):
                         path.unlink()
-                return type('Result', (), {'returncode': 0})()
+                return type('Driver', (), {'returncode': 0, 'wait': lambda _self, timeout: 0})()
 
-            with patch.object(suite_compare.subprocess, 'run', side_effect=run), \
+            with patch.object(suite_compare.subprocess, 'Popen', side_effect=run), \
                     contextlib.redirect_stdout(io.StringIO()):
                 result, _ = compare.run('master', root, root, options())
             self.assertEqual(len(result), 2)

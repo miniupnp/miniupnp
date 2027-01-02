@@ -14,6 +14,8 @@ STUB
 chmod +x "$WORK/docker"
 export DOCKER="$WORK/docker"
 export HERE
+ROOT=$(CDPATH='' cd -- "$HERE/../../.." && pwd)
+export ROOT
 
 reserve() { sh -c '. "$HERE/e2e_lib.sh"
   plan() { e2e_address_plan "$1"; [ "$1" != "${BUSY:-}" ] || SLOT_BUSY=busy; }

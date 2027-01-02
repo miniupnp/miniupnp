@@ -21,6 +21,7 @@ and may define:
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -31,6 +32,8 @@ sys.path.insert(0, str(COMMON))
 from lib_test import is_filtered_skip  # noqa: E402,F401  (the suites' compare.py use it too)
 
 TESTS = Path('miniupnpd/tests')
+DRIVER_TIMEOUT = 2 * 60 * 60  # Allow two hours for VM setup and a full suite.
+DRIVER_STOP_GRACE = 60  # Allow the driver's cleanup trap to remove its containers, networks or VM.
 STATUSES = {'PASS', 'FAIL', 'XFAIL', 'SKIP'}
 
 
@@ -50,7 +53,24 @@ def run_driver(label, tree, folder, command, env):
     # a --case run writes the report the comparison reads, as a full run does (e2e_output)
     env = dict(env, E2E_CASES_TO_REPORT='1')
     with (folder / 'run.log').open('w') as log:
-        return subprocess.run(command, cwd=tree, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
+        # its own session: a stop reaches the driver and what it started, and not this process
+        driver = subprocess.Popen(command, cwd=tree, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                  start_new_session=True)
+        try:
+            return driver.wait(timeout=DRIVER_TIMEOUT)
+        finally:
+            if driver.returncode is None:
+                stop_driver(driver)
+
+
+def stop_driver(driver):
+    """SIGTERM, so the driver's trap cleans up its fixture; SIGKILL if it has not ended after the grace."""
+    os.killpg(driver.pid, signal.SIGTERM)
+    try:
+        driver.wait(timeout=DRIVER_STOP_GRACE)
+    except subprocess.TimeoutExpired:
+        os.killpg(driver.pid, signal.SIGKILL)
+        driver.wait()
 
 
 def check_exit(outcomes, exit_code):

@@ -2,9 +2,10 @@
 # FreeBSD counterpart of run-docker.sh for the cases that restart
 # the daemon (the YAML cases marked "requires: daemon-restart").
 #
-# In a throwaway FreeBSD VM (../common/freebsd_vm.sh), freebsd/ci.sh builds the daemon on an
-# epair(4) router topology (freebsd/setup.sh) and runs the YAML runner with fixtures/freebsd.sh
+# In a throwaway FreeBSD VM (../common/freebsd_vm.sh), freebsd/ci.sh builds the daemon on a
+# router topology of jails (freebsd/setup.sh) and runs the YAML runner with fixtures/freebsd.sh
 # as its fixture.  The runner fills the FreeBSD column of the combined status.md.
+# run-openbsd.sh runs the same in an OpenBSD VM.
 #
 #   miniupnpd/tests/pcp_wire/run-freebsd.sh [--freebsd-version RELEASE] [--output DIR]
 #

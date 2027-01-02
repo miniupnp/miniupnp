@@ -17,13 +17,14 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pcp_corpus_expander
 import pcp_packet_encoding
 import lib_test
-from lib_test import (build_map_packet, upnp_soap_body, v6_address, wan_network,  # noqa: E402
+from lib_test import (build_map_packet, upnp_soap_body, v6_address,  # noqa: E402
                       CorpusError, build_lifecycle_request, run_daemon_restart, filter_reason, run_exchange_case, run_protocol_step,
                       select_cases, skip_reason, unselected_reason, validate_cases, with_dependencies,
                       write_status_report)
@@ -415,17 +416,6 @@ class ResponseCheckTests(unittest.TestCase):
             lib_test.check_protocol_response(request, response, "other", spec, {})
 
 
-class LeasePortsTests(unittest.TestCase):
-    def test_lease_ports_of_a_case(self):
-        case = {"request": {"phases": {
-            "create": [{"kind": "lease_file", "lines": [{"kind": "PCP-M", "internal_port": 43333},
-                                                        {"kind": "PCP-P", "internal_port": 44444}]},
-                       {"protocol": "pcp"}],
-            "verify": [{"kind": "lease_file", "lines": [{"kind": "PCP-M", "internal_port": 43333},
-                                                        {"kind": "PCP-F"}]}]}}}
-        self.assertEqual(lib_test.lease_ports(case), [43333, 44444])
-
-
 # the same mappings as the daemon writes them: lease_file (IPv4) and lease_file6 (IPv6); the nonce of
 # MAP4 as a little-endian host prints it (pcpserver.c: three uint32_t with %08x)
 LEASE_MAP4 = "UDP:43333:10.0.0.2:43333:200:PCP MAP ddccbbaa1100ffee55443322"
@@ -463,101 +453,13 @@ class LeaseRecordTests(unittest.TestCase):
                          [lib_test.lease_record(LEASE_MAP4)])
 
 
-class OptionStepReplyTests(unittest.TestCase):
-    """A short or wrong reply of the daemon fails the step: it must not stop the run."""
-
-    address = ("192.0.2.1", 5351)
-
-    def step(self, step, reply):
-        case = {"request": {"steps": [step]}}
-        with patch.object(lib_test, "exchange", return_value=reply), \
-                patch.object(lib_test, "client_address", return_value="192.0.2.2"):
-            lib_test.run_option_steps(None, self.address, case, None)
-
-    def test_short_replies_fail_the_step(self):
-        for step in ({"natpmp_address": {}}, {"natpmp_map": {"port": 1000}}, {"pcp_map": {"port": 1000}}):
-            for reply in (b"", b"\x00", b"\x00\x81\x00"):
-                with self.assertRaisesRegex(AssertionError, "step 1: "):
-                    self.step(step, reply)
-
-    def test_a_reply_of_another_opcode_fails_the_map_step(self):
-        with self.assertRaisesRegex(AssertionError, "bad NAT-PMP map response"):
-            self.step({"natpmp_map": {"port": 1000}}, bytes((0, 130)) + bytes(14))
-
-    def test_the_fields_of_good_replies(self):
-        address = bytes((0, 128, 0, 0)) + struct.pack("!I", 7) + bytes((203, 0, 113, 9))
-        self.step({"natpmp_address": {"equals": "203.0.113.9", "epoch_below": 8}}, address)
-        with self.assertRaisesRegex(AssertionError, "epoch 7"):
-            self.step({"natpmp_address": {"epoch_below": 7}}, address)
-        self.step({"natpmp_map": {"port": 1000, "result": 2}}, bytes((0, 129, 0, 2)) + bytes(12))
-        external = bytes(10) + b"\xff\xff" + bytes((203, 0, 113, 9))
-        pcp = bytes((2, 129, 0, 0)) + bytes(40) + external
-        self.step({"pcp_map": {"port": 1000, "external": "203.0.113.9"}}, pcp)
-        with self.assertRaisesRegex(AssertionError, "PCP result 8"):
-            self.step({"pcp_map": {"port": 1000}}, bytes((2, 129, 0, 8)) + bytes(56))
-
-
-class SoapSaveTests(unittest.TestCase):
-    """What a soap step saves is for the later steps of its own case only."""
-
-    address = ("192.0.2.1", 5351)
-    save = {"soap": {"path": "/ctl/IPConn", "service": "s", "action": "Add", "save": {"id": "NewUniqueID"}}}
-    use = {"soap": {"path": "/ctl/IPConn", "service": "s", "action": "Delete", "args": {"NewUniqueID": "$id"}}}
-
-    def run_case(self, *steps):
-        calls = []
-
-        def soap_call(_url, _service, action, args):
-            calls.append((action, args))
-            return 200, {"NewUniqueID": "7"}
-        with patch.object(lib_test, "soap_call", side_effect=soap_call), \
-                patch.object(lib_test, "client_address", return_value="192.0.2.2"):
-            lib_test.run_option_steps(None, self.address, {"request": {"steps": list(steps)}}, None)
-        return calls
-
-    def test_a_later_step_reads_the_saved_value(self):
-        self.assertEqual(self.run_case(self.save, self.use)[1], ("Delete", [("NewUniqueID", "7")]))
-
-    def test_the_next_case_does_not_see_it(self):
-        self.run_case(self.save)
-        with self.assertRaisesRegex(AssertionError, "step 1: KeyError"):
-            self.run_case(self.use)
-
-
-class UpnpCaseCleanupTests(unittest.TestCase):
-    """The cleanup DeletePortMapping of a UPnP case runs, and its failure does not hide the result."""
-
-    address = ("192.0.2.1", 5351)
-    request = {"kind": "upnp", "action": "AddPortMapping", "protocol": "tcp", "external_port": 1000,
-               "internal_port": 1000}
-
-    def run_case(self, expected, cleanup):
-        case = {"request": self.request, "expect": {"kind": "upnp", "result": expected}}
-        with patch.object(lib_test, "upnp_outcome", return_value="SUCCESS"), \
-                patch.object(lib_test, "upnp_request", side_effect=cleanup) as request, \
-                patch.object(lib_test, "client_address", return_value="192.0.2.2"):
-            try:
-                lib_test.run_upnp_case(None, self.address, case)
-            finally:
-                self.assertEqual(request.call_args[0][2]["action"], "DeletePortMapping")
-
-    def test_a_wrong_result_is_reported_over_a_failed_cleanup(self):
-        with self.assertRaisesRegex(AssertionError, "expected UPNP_718, got SUCCESS"):
-            self.run_case(["UPNP_718"], ConnectionResetError())
-
-    def test_a_failed_cleanup_fails_a_passing_case(self):
-        with self.assertRaisesRegex(AssertionError, "cleanup DeletePortMapping failed"):
-            self.run_case(["SUCCESS"], ConnectionResetError())
-        self.run_case(["SUCCESS"], None)
-
-
 class LeaseFileStepTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.lease = os.path.join(self.directory.name, "miniupnpd.leases")
         self.lease6 = os.path.join(self.directory.name, "miniupnpd.leases6")
-        self.source = lib_test.LeaseSource([self.lease, self.lease6], None, self.directory.name)
+        self.source = lib_test.LeaseSource([self.lease, self.lease6])
 
     def write(self, *lines, path=None):
         with open(path or self.lease, "w", encoding="utf-8") as handle:
@@ -571,6 +473,7 @@ class LeaseFileStepTests(unittest.TestCase):
         lib_test.run_lease_file_step({"lines": selectors, "save": "before"}, variables, self.source)
         # after the restart the expiry moved by one second
         self.write(LEASE_MAP4.replace(":200:", ":201:"), LEASE_PMP4)
+        variables = {"case_name": "restart-demo"}
         lib_test.run_lease_file_step({"lines": selectors, "same_as": "before", "expiry_tolerance": 1}, variables, self.source)
         with self.assertRaisesRegex(AssertionError, "changed over the restart"):
             lib_test.run_lease_file_step({"lines": selectors, "same_as": "before"}, variables, self.source)
@@ -600,6 +503,14 @@ class LeaseFileStepTests(unittest.TestCase):
         failing = lib_test.LeaseSource(None, "false")
         with self.assertRaisesRegex(AssertionError, "--state-command failed"):
             failing.lines()
+
+    def test_state_command_timeout(self):
+        command = lib_test.LeaseSource(None, "sleep 60")
+        start = time.monotonic()
+        with patch.object(lib_test, "STEP_COMMAND_TIMEOUT", 0.1):
+            with self.assertRaisesRegex(AssertionError, r"sleep.*timed out after 0\.1 seconds"):
+                command.lines()
+        self.assertLess(time.monotonic() - start, 5)
 
     def test_router_call_replaces_the_file(self):
         calls = []
@@ -847,7 +758,7 @@ class FieldCheckTests(unittest.TestCase):
     def test_python_dash_o_is_refused(self):
         here = os.path.dirname(os.path.abspath(__file__))
         result = subprocess.run([sys.executable, "-O", "-c", "import lib_test"], cwd=here,
-                                capture_output=True, text=True, check=False)
+                                capture_output=True, text=True, check=False, timeout=lib_test.ROUTER_CALL_TIMEOUT)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("without python -O", result.stderr)
 
@@ -905,6 +816,31 @@ class RunCasesTests(unittest.TestCase):
         self.assertRegex(text, r"CASE END \S+ a\n")
         self.assertEqual(entered, ["a"])
 
+    def test_a_malformed_http_reply_fails_the_case(self):
+        def run(case):
+            raise lib_test.http.client.BadStatusLine("garbage")
+
+        outcomes, _ = self.run_quietly([{"protocol": "upnp", "name": "a"}], run)
+        self.assertEqual(outcomes[("upnp", "a")][0], "FAIL")
+
+    def test_a_malformed_length_or_xml_of_the_daemon_fails_the_case(self):
+        replies = (b"HTTP/1.1 200 OK\r\nContent-Length: ten\r\n\r\n",
+                   b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n")
+        for reply in replies:
+            with self.subTest(reply=reply), self.assertRaisesRegex(AssertionError, "malformed HTTP length"):
+                lib_test.read_http_response(io.BytesIO(reply))
+        with self.assertRaisesRegex(AssertionError, "malformed XML"):
+            lib_test.parse_scpd(b"<scpd")
+
+    def test_type_error_stops_the_e2e_run(self):
+        def run(case):
+            raise TypeError("boom")
+
+        args = argparse.Namespace(router_call_dir=None, results=None)
+        cases = [{"protocol": "pcp", "name": "a"}]
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(TypeError, "boom"):
+            lib_test.run_e2e_cases(args, cases, run)
+
     def test_an_e2e_runner_frames_each_case_with_router_calls_and_writes_its_results(self):
         calls = []
         cases = [{"protocol": "pcp", "name": "a", "section": "MAP"},
@@ -913,7 +849,7 @@ class RunCasesTests(unittest.TestCase):
         def run(case):
             calls.append("run " + case["name"])
             if case["name"] == "b":
-                raise RuntimeError("boom")
+                raise AssertionError("boom")
         with tempfile.TemporaryDirectory() as directory:
             args = argparse.Namespace(router_call_dir=directory, family="ipv6",
                                       results=os.path.join(directory, "results.tsv"))
@@ -992,7 +928,7 @@ class DriverSuiteTests(unittest.TestCase):
         hooks = dict(load=lambda args: {"path": args.cases},
                      write_report=lambda _corpus, path, _args: calls.append(f"report {path}"),
                      self_test=lambda _corpus: calls.append("self-test"),
-                     select=lambda _corpus, _args: [{"section": "S", "name": "a"}],
+                     select=lambda _corpus, _args: [{"section": "S", "name": "a", "machines": "default", "machine_plan": []}],
                      validate=lambda _corpus: calls.append("validate"), run=run)
         hooks.update(overrides)
         with patch.object(sys, "argv", ["runner"] + argv), contextlib.redirect_stdout(io.StringIO()) as output, \
@@ -1053,7 +989,7 @@ class SelectionOptionTests(unittest.TestCase):
         self.assertEqual([case["name"] for case in lib_test.select_cases(args, self.cases, {"baseline": {}},
                                                                                {"pcp/a": self.cases[0]})], ["a"])
         self.assertIsNone(lib_test.skip_reason(self.cases[0], args, {}))
-        self.assertIn("--phase", lib_test.skip_reason({"requires": ["lease-restart"]}, args, {}))
+        self.assertIn("--router-call-dir", lib_test.skip_reason({"requires": ["lease-restart"]}, args, {}))
 
     def test_target_options_and_a_checked_corpus(self):
         parser = argparse.ArgumentParser()
@@ -1114,7 +1050,7 @@ echo "$STATUS_FILE $E2E_STATUS_DATA_FILE"
         env = dict(os.environ, E2E_SCRIPT=self.script, LOGS=os.path.join(self.directory, "logs"), **env)
         env.pop("E2E_OUTPUT_DIR", None)
         return subprocess.run(["sh", "-c", script, "sh", report or self.report, self.directory, *args], env=env,
-                              capture_output=True, text=True, check=False)
+                              capture_output=True, text=True, check=False, timeout=lib_test.ROUTER_CALL_TIMEOUT)
 
     def test_an_unknown_option_prints_the_usage_of_the_script_called(self):
         result = self.run_lib("--bogus")
@@ -1156,7 +1092,7 @@ echo "$STATUS_FILE $E2E_STATUS_DATA_FILE"
         self.assertFalse(os.path.exists(os.path.join(self.directory, "logs")))
 
 
-class RouterCallTests(unittest.TestCase):
+class RouterDriverTests(unittest.TestCase):
     LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e_lib.sh")
 
     def setUp(self):
@@ -1167,6 +1103,40 @@ class RouterCallTests(unittest.TestCase):
     def test_without_a_driver_the_case_fails(self):
         with self.assertRaisesRegex(AssertionError, "router-call-dir"):
             lib_test.router_call(None, "restart")
+
+    def test_lease_restart(self):
+        args = SimpleNamespace(router_call_dir=self.directory, state_file=None,
+                               state_command=None)
+        create = {"lines": [{"internal_port": 42}, {"internal_port": 21}]}
+        case = {"name": "lease", "expect": {"kind": "lease_restart"},
+                "request": {"kind": "lease_restart", "phases": {"create": [create], "verify": [{"kind": "verify"}]},
+                            "cleanup": ["delete"]}}
+
+        def serve():
+            for answer in answers:
+                while not (request := next(Path(self.directory).glob("*.req"), None)):
+                    if stop.wait(0.01):
+                        return
+                events.append(request.read_text())
+                request.unlink()
+                request.with_suffix(".part").write_text(answer)
+                request.with_suffix(".part").rename(request.with_suffix(".resp"))
+
+        for answers, error in ((["restarted"], None), (["not restarted"], "did not restart")):
+            events = []
+            stop = threading.Event()
+            server = threading.Thread(target=serve)
+            server.start()
+            try:
+                with self.subTest(answers=answers), patch.object(
+                        lib_test, "run_protocol_step", lambda sock, address, step, *rest: events.append(step)):
+                    with self.assertRaisesRegex(AssertionError, error) if error else contextlib.nullcontext():
+                        lib_test.run_case(None, None, case, args=args)
+                    expected = [create, "restart"]
+                    self.assertEqual(events, expected + ([] if error else [{"kind": "verify"}]) + ["delete"])
+            finally:
+                stop.set()
+                server.join()
 
     def test_an_unanswered_call_ends(self):
         with self.assertRaisesRegex(AssertionError, "did not answer 'restart'"):
@@ -1179,9 +1149,23 @@ for _try in $(seq 1 100); do e2e_serve_router_calls "$1" && exit 0; sleep 0.05; 
 exit 1
 """
         server = subprocess.Popen(["sh", "-c", script, "sh", self.directory])
-        self.addCleanup(server.wait)
+        self.addCleanup(server.wait, timeout=lib_test.ROUTER_CALL_TIMEOUT)
         self.assertEqual(lib_test.router_call(self.directory, "restart", timeout=10), "did restart\n")
         self.assertEqual(os.listdir(self.directory), [])
+
+    def test_a_failed_driver_command_fails_the_call(self):
+        def answer():
+            while not any(name.endswith(".req") for name in os.listdir(self.directory)):
+                time.sleep(0.01)
+            script = f'. "{self.LIB}"; restart_daemon() {{ return 1; }}; e2e_serve_router_calls "$1"'
+            subprocess.run(["sh", "-c", script, "sh", self.directory], check=True, timeout=lib_test.ROUTER_CALL_TIMEOUT)
+        thread = threading.Thread(target=answer)
+        thread.start()
+        try:
+            with self.assertRaisesRegex(AssertionError, "the driver command 'restart' failed: .*restarting"):
+                lib_test.run_restart({"router_call_dir": self.directory})
+        finally:
+            thread.join()
 
     def test_a_wipe_of_the_rules_must_remove_some(self):
         for answer, wanted in (("3 0", None), ("0 0", "0 rules before"), ("3 1", "1 after"), ("boom", "answered")):
@@ -1192,12 +1176,14 @@ exit 1
                 else:
                     lib_test.lose_firewall_rules("calls")
 
-    def test_an_unknown_command_of_the_default_driver_is_named_in_the_answer(self):
-        script = f""". "{self.LIB}"; e2e_serve_router_calls "$1"; echo "served $?"; for f in "$1"/*.resp; do cat "$f"; done"""
+    def test_an_unknown_command_of_the_default_driver_fails_with_its_name(self):
+        script = f""". "{self.LIB}"; e2e_serve_router_calls "$1"; echo "served $?"; for f in "$1"/*.fail; do cat "$f"; done"""
         with open(os.path.join(self.directory, "1.req"), "w", encoding="utf-8") as request:
             request.write("nonsense")
-        output = subprocess.run(["sh", "-c", script, "sh", self.directory], capture_output=True, text=True, check=True).stdout
+        output = subprocess.run(["sh", "-c", script, "sh", self.directory], capture_output=True,
+                                text=True, check=True, timeout=lib_test.ROUTER_CALL_TIMEOUT).stdout
         self.assertEqual(output, "served 0\nunknown router command: nonsense\n")
+
 
 
 class StatusReportTests(unittest.TestCase):
@@ -1416,12 +1402,27 @@ class StatusReportTests(unittest.TestCase):
                                                     "lib_test.py")))
         self.assertNotIn(os.path.join("miniupnpd", "tests"), path)
 
-    def test_a_damaged_data_file_starts_again(self):
-        os.makedirs(os.path.dirname(self.data))
-        with open(self.data, "w", encoding="utf-8") as handle:
-            handle.write("not json")
-        report = self.write("linux", "ipv4", {"pcp/a": ("PASS", "")})
-        self.assertIn("| a | pcp | ipv4 | PASS |", report)
+    def test_missing_status_data(self):
+        self.assertEqual(lib_test.load_status_data(self.data), {"version": 1, "platforms": {}})
+
+    def test_invalid_status_data_stops_merge(self):
+        before = self.write("linux", "ipv4", {"pcp/a": ("PASS", "")})
+        for text in ("{", "[]", '{"version": 1, "platforms": []}', '{"version": 2, "platforms": {}}'):
+            with self.subTest(text=text):
+                Path(self.data).write_text(text, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, re.escape(self.data)):
+                    self.write("freebsd", "ipv4", {})
+                self.assertEqual(Path(self.data).read_text(encoding="utf-8"), text)
+                self.assertEqual(Path(self.report).read_text(encoding="utf-8"), before)
+
+    def test_failed_status_write_keeps_old_files(self):
+        before = self.write("linux", "ipv4", {"pcp/a": ("PASS", "")})
+        data = Path(self.data).read_bytes()
+        with patch.object(json, "dump", side_effect=OSError("write failed")):
+            with self.assertRaisesRegex(OSError, "write failed"):
+                self.write("freebsd", "ipv4", {})
+        self.assertEqual(Path(self.data).read_bytes(), data)
+        self.assertEqual(Path(self.report).read_text(encoding="utf-8"), before)
 
 
 # The daemon-restart case
@@ -1625,21 +1626,34 @@ class SecondClientTests(unittest.TestCase):
         run.run_traffic = traffic or (lambda _traffic: None)
         return run
 
-    def test_a_restart_case_has_the_driver_restart_after_its_first_request(self):
+    def test_a_restart_stage_has_the_driver_restart_after_its_request(self):
         calls = []
         original = lib_test.router_call
         lib_test.router_call = lambda _directory, command, _timeout=None: calls.append(command) or "restarted"
         try:
             run = self.case_run(lambda _spec, _nonce: ("SUCCESS", 1, None))
             run.args.router_call_dir = "calls"
-            run.case["requires"] = ["restart"]
+            run.case["expect"]["traffic_stages"] = [{"after_request": 1, "restart": "daemon"}]
             for index in (1, 2):
                 run.run_request(index, {"protocol": "UDP", "internal_port": index}, "SUCCESS")
-            run.case["requires"] = []
-            run.run_request(1, {"protocol": "UDP", "internal_port": 3}, "SUCCESS")
         finally:
             lib_test.router_call = original
-        self.assertEqual(calls, ["snapshot:1", "restart", "snapshot:2", "snapshot:1"])
+        self.assertEqual(calls, ["snapshot:1", "restart", "snapshot:2"])
+
+    def test_a_restart_stage_and_its_requirement_go_together(self):
+        def corpus(requires, stage):
+            case = {"name": "a", "families": ["ipv4"], "requires": requires,
+                    "request": {"pcp": "MAP", "lifetime": 9, "protocol": "udp", "internal_port": 1,
+                                "suggested_external_port": 1},
+                    "expect": {"result": "SUCCESS", "traffic_stages": [dict(stage, after_request=1)]}}
+            return {"sections": [{"name": "s", "cases": [case]}]}
+
+        for requires in (["restart"], ["lease-restart"]):
+            self.assertEqual(lib_test.validate_corpus(corpus(requires, {"restart": "daemon"})), 1)
+        for requires, stage in (([], {"restart": "daemon"}), (["restart"], {}), (["lease-restart"], {}),
+                                (["restart"], {"restart": "later"})):
+            with self.subTest(requires=requires, stage=stage), self.assertRaisesRegex(ValueError, "restart stage"):
+                lib_test.validate_corpus(corpus(requires, stage))
 
     def test_cleanup_tries_every_mapping_and_reports_the_failures(self):
         sent = []
@@ -1665,7 +1679,7 @@ class SecondClientTests(unittest.TestCase):
         self.assertIsNone(skip_reason(case, selection_args(scale=True), {}))
 
     def test_skip_without_a_second_client(self):
-        case = corpus_case("a", requires=["second-client"])
+        case = corpus_case("a", machine_plan=["caller:lan:LAN.2", "caller:lan:LAN.3"])
         self.assertIn("--second-client", skip_reason(case, selection_args(), {}))
         self.assertIsNone(skip_reason(case, selection_args(second_client="192.0.2.200"), {}))
 
@@ -1836,7 +1850,7 @@ def corpus_case(name, protocol="pcp", families=("ipv4",), **extra):
 
 def selection_args(**overrides):
     values = dict(profile="baseline", protocol="both", family="ipv4", fixture_only=False, case=None,
-                  allow_empty_selection=False, mutating=False, peer_url=None, unsupported=[], phase=None,
+                  allow_empty_selection=False, mutating=False, peer_url=None, unsupported=[],
                   fixture=None)
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -1910,8 +1924,8 @@ class CorpusTests(unittest.TestCase):
                          "requires pcp-peer, unsupported on this platform")
         self.assertIn("wan-renumber", skip_reason(corpus_case("a", requires=["wan-renumber"]), selection_args(), outcomes))
         lease = corpus_case("a", requires=["lease-restart"])
-        self.assertEqual(skip_reason(lease, selection_args(), outcomes), "requires lease-restart driver (--phase)")
-        self.assertIsNone(skip_reason(lease, selection_args(phase="create"), outcomes))
+        self.assertIn("--router-call-dir", skip_reason(lease, selection_args(), outcomes))
+        self.assertIsNone(skip_reason(lease, selection_args(router_call_dir="calls"), outcomes))
         restart = corpus_case("a", requires=["daemon-restart"])
         self.assertEqual(skip_reason(restart, selection_args(), outcomes), "requires daemon-restart fixture (--fixture)")
         self.assertIsNone(skip_reason(restart, selection_args(fixture="x"), outcomes))
@@ -2004,8 +2018,6 @@ def check_packet_encoding():
         "protocol": "udp", "lifetime": 60, "internal_port": 1, "suggested_external_port": 1,
         "suggested_external_address": "router-wan"}, {"router-wan": "198.18.1.1"}, nonce)
     assert named[44:60] == v6_address("198.18.1.1")
-    assert str(wan_network("198.18.3.1")) == "198.18.3.0/24"
-    assert str(wan_network("2001:db8:9000:3::1")) == "2001:db8:9000:3::/64"
 
 
 def check_expander():
@@ -2602,152 +2614,7 @@ class WanExposureTests(unittest.TestCase):
             lib_test.check_wan_exposure("http://agent", "udp", "2001:db8:9000::1", 1900, "M-SEARCH")
 
 
-# the daemon_options suite: configurations of cases, UPnP outcomes
-
-
-def option_case(name, config, protocol="natpmp", side=None, **fields):
-    case = {"name": name, "protocol": protocol, "families": ["ipv4"], "config": list(config),
-            "request": {"kind": "raw", "hex": "0000"}, "expect": {"kind": "silence"}}
-    if side:
-        case["from"] = side
-    case.update(fields)
-    return case
-
-
-def upnp_case(name, config=("enable_upnp=yes", "http_port=5000"), result=("SUCCESS",), **request):
-    spec = {"kind": "upnp", "action": "AddPortMapping", "protocol": "tcp", "external_port": 45001,
-            "internal_port": 45001}
-    spec.update(request)
-    return option_case(name, config, protocol="upnp", request=spec,
-                       expect={"kind": "upnp", "result": list(result)})
-
-
-class FakeUpnpServer:
-    """A TCP listener on loopback: mode "ok" answers HTTP 200, "close" closes without a response."""
-
-    def __init__(self, mode):
-        self.mode = mode
-        self.requests = []
-        self.sock = socket.socket()
-        self.sock.bind(("127.0.0.1", 0))
-        self.sock.listen(4)
-        self.sock.settimeout(5)
-        self.port = self.sock.getsockname()[1]
-        self.thread = threading.Thread(target=self.serve, daemon=True)
-        self.thread.start()
-
-    def serve(self):
-        while True:
-            try:
-                connection, _ = self.sock.accept()
-            except OSError:
-                return
-            with connection:
-                connection.settimeout(2)
-                data = b""
-                while b"</s:Envelope>" not in data:
-                    block = connection.recv(4096)
-                    if not block:
-                        break
-                    data += block
-                self.requests.append(data)
-                if self.mode == "ok":
-                    connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-
-    def close(self):
-        self.sock.close()
-        self.thread.join(timeout=2)
-
-
-class DaemonOptionTests(unittest.TestCase):
-    def test_option_names_of_options_c(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "options.c")
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write('#ifdef ENABLE_NATPMP\n\t{ UPNPENABLENATPMP, "enable_natpmp"},\n#endif\n'
-                             '\t{ UPNPEXT_IP,\t"ext_ip" },\n\t{ UPNPUUID, "uuid"},\n/* "port" in a comment */\n')
-            self.assertEqual(lib_test.daemon_option_names(path), {"enable_natpmp", "ext_ip", "uuid"})
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("int x;\n")
-            with self.assertRaises(CorpusError):
-                lib_test.daemon_option_names(path)
-        real = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "options.c")
-        if os.path.exists(real):
-            names = lib_test.daemon_option_names(real)
-            self.assertTrue({"enable_natpmp", "enable_pcp_pmp", "enable_upnp", "http_port", "secure_mode"} <= names)
-
-    def test_config_lines_are_checked(self):
-        names = {"enable_upnp", "http_port"}
-        lib_test.check_case_config(option_case("a", ["enable_upnp=yes"]), names)
-        lib_test.check_case_config(option_case("a", []), names)
-        for bad in (option_case("a", ["enable_upnp = yes"]), option_case("a", ["enable_upnp"]),
-                    option_case("a", ["unknown_option=1"]), option_case("a", ["x=1"], side="dmz"),
-                    dict(option_case("a", []), config="enable_upnp=yes")):
-            with self.subTest(case=bad), self.assertRaises(CorpusError):
-                lib_test.check_case_config(bad, names)
-        lib_test.check_case_config(option_case("a", ["unknown_option=1"]))     # no names: not checked
-
-    def test_ssdp_messages_are_checked_against_the_router(self):
-        def message(location, source="10.0.0.1"):
-            return {"start": "HTTP/1.1 200 OK", "headers": {"location": location}, "source": source}
-        good = [message("http://10.0.0.1:5000/rootDesc.xml")]
-        lib_test.check_ssdp_messages("m", good, {"min": 1, "location_host": "@ROUTER_LAN4@",
-                                                 "source": "@ROUTER_LAN4@"}, "10.0.0.1")
-        for messages, spec in (([], {"min": 1}),
-                               (good * 2, {"max": 1}),
-                               ([message("http://10.0.0.253:5000/rootDesc.xml")], {"location_host": "@ROUTER_LAN4@"}),
-                               ([message("http://10.0.0.1:5000/x", source="10.0.0.253")], {"source": "@ROUTER_LAN4@"})):
-            with self.subTest(spec=spec), self.assertRaises(AssertionError):
-                lib_test.check_ssdp_messages("m", messages, spec, "10.0.0.1")
-
-    def test_a_required_option_the_tree_lacks_skips_the_case(self):
-        names = {"lease_file"}
-        case = dict(option_case("a", ["lease_file6=/tmp/x"]), requires=["option:lease_file6"])
-        lib_test.check_case_config(case, names)                 # required: no corpus error
-        self.assertEqual(lib_test.missing_option(case, names), "lease_file6")
-        self.assertIsNone(lib_test.missing_option(case, names | {"lease_file6"}))
-        self.assertIsNone(lib_test.missing_option(case, None))  # no options.c: not checked
-        with self.assertRaises(CorpusError):                    # not required: a typo still fails
-            lib_test.check_case_config(option_case("a", ["lease_file6=/tmp/x"]), names)
-
-    def test_upnp_cases_are_checked(self):
-        lib_test.check_upnp_case(upnp_case("a"))
-        lib_test.check_upnp_case(upnp_case("a", config=["enable_upnp=no", "port=5000"], result=["NO_LISTENER"]))
-        lib_test.check_upnp_case(upnp_case("a", result=["UPNP_718", "NO_REPLY"]))
-        neighbour = upnp_case("a")
-        neighbour["request"]["internal_client"] = "neighbour"
-        lib_test.check_upnp_case(neighbour)
-        neighbour["request"]["internal_client"] = "192.0.2.1"
-        with self.assertRaises(CorpusError):
-            lib_test.check_upnp_case(neighbour)
-        self.assertEqual(lib_test.lan_neighbour("172.28.41.2"), "172.28.41.3")
-        for bad in (upnp_case("a", config=["enable_upnp=yes"]), upnp_case("a", result=["MAYBE"]),
-                    upnp_case("a", result=[]), upnp_case("a", action="GetStatusInfo"),
-                    upnp_case("a", protocol="sctp"), dict(upnp_case("a"), families=["ipv4", "ipv6"])):
-            with self.subTest(case=bad), self.assertRaises(CorpusError):
-                lib_test.check_upnp_case(bad)
-
-    def test_permission_lines_in_config(self):
-        line = "allow 46000-46100 0.0.0.0/0 46000-46100"
-        lib_test.check_case_config({"name": "a", "config": ["http_port=5000", line]})
-        self.assertEqual(lib_test.config_options(("http_port=5000", line)), {"http_port": "5000"})
-        self.assertEqual(lib_test.config_line(lib_test.config_word(line)), line)
-        self.assertNotIn(" ", lib_test.config_word(line))
-        for bad in ("allow everything", "allow 1-2 0.0.0.0/0", "a=b+c"):
-            with self.subTest(line=bad), self.assertRaises(CorpusError):
-                lib_test.check_case_config({"name": "a", "config": [bad]})
-
-    def test_option_steps(self):
-        lib_test.check_step("a", {"sleep": 1})
-        for bad in ({}, {"sleep": 1, "router": {}}, {"nothing": 1}, "sleep"):
-            with self.subTest(step=bad), self.assertRaises(CorpusError):
-                lib_test.check_step("a", bad)
-        lib_test.check_text("a", "one two", {"contains": ["one"], "absent": ["three"]})
-        with self.assertRaises(AssertionError):
-            lib_test.check_text("a", "one", {"contains": ["two"]})
-        with self.assertRaises(AssertionError):
-            lib_test.check_text("a", "one", {"absent": ["one"]})
-
+class RouterCallTests(unittest.TestCase):
     def test_router_call(self):
         with tempfile.TemporaryDirectory() as directory:
             def driver():
@@ -2767,92 +2634,6 @@ class DaemonOptionTests(unittest.TestCase):
             thread.join()
         with self.assertRaises(AssertionError):
             lib_test.router_call(None, "log")
-
-    def test_validate_option_cases(self):
-        cases = [option_case("a", ["enable_upnp=yes"]), upnp_case("b")]
-        earlier = lib_test.validate_option_cases(cases, {"baseline": {}}, {"enable_upnp", "http_port"})
-        self.assertEqual(set(earlier), {"natpmp/a", "upnp/b"})
-        with self.assertRaises(CorpusError):
-            lib_test.validate_option_cases(cases + [upnp_case("b")], {"baseline": {}})
-        with self.assertRaises(CorpusError):     # the PCP / NAT-PMP cases go through validate_cases
-            lib_test.validate_option_cases([option_case("a", [], request={"kind": "bogus"})], {"baseline": {}})
-
-    def test_runs_and_their_cases(self):
-        cases = [option_case("a", ["x=1"]), option_case("b", ["x=2"], side="wan"),
-                 dict(option_case("c", ["x=1"], side="wan"), families=["ipv4", "ipv6"]),
-                 option_case("d", ["x=1"]), option_case("e", []),
-                 dict(option_case("f", ["x=1"]), requires=["lan4-secondary-router", "wan-peer"])]
-        self.assertEqual(lib_test.config_runs(cases), [
-            ((), ("x=1",), "lan", "ipv4"), ((), ("x=1",), "wan", "ipv4"), ((), ("x=1",), "wan", "ipv6"),
-            ((), ("x=2",), "wan", "ipv4"), ((), (), "lan", "ipv4"),
-            (("lan4-secondary-router",), ("x=1",), "lan", "ipv4")])
-        self.assertEqual([case["name"] for case in lib_test.cases_of_run(cases, [], ["x=1"], "lan")], ["a", "d"])
-        self.assertEqual([case["name"] for case in lib_test.cases_of_run(cases, [], [], "lan")], ["e"])
-        self.assertEqual([case["name"] for case in lib_test.cases_of_run(cases, ["lan4-secondary-router"], ["x=1"],
-                                                                        "lan")], ["f"])
-        sections = lib_test.option_status_sections([{"title": "T", "description": "", "cases": [
-            dict(cases[1], description="why")]}])
-        self.assertEqual(sections[0]["cases"][0]["description"], "[x=2; from wan] why")
-        self.assertEqual(lib_test.config_label(()), "fixture defaults")
-
-    def test_upnp_outcomes(self):
-        spec = {"action": "AddPortMapping", "protocol": "tcp", "external_port": 45001, "internal_port": 45001}
-        closed = free_port(socket.SOCK_STREAM)
-        with patch.object(lib_test, "UPNP_HTTP_PORT", closed):
-            self.assertEqual(lib_test.upnp_outcome("127.0.0.1", "127.0.0.1", spec), "NO_LISTENER")
-        for mode, outcome in (("ok", "SUCCESS"), ("close", "NO_REPLY")):
-            server = FakeUpnpServer(mode)
-            try:
-                with patch.object(lib_test, "UPNP_HTTP_PORT", server.port):
-                    self.assertEqual(lib_test.upnp_outcome("127.0.0.1", "127.0.0.1", spec), outcome)
-            finally:
-                server.close()
-
-    def test_upnp_case_deletes_its_mapping(self):
-        server = FakeUpnpServer("ok")
-        try:
-            with patch.object(lib_test, "UPNP_HTTP_PORT", server.port), \
-                    socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-                lib_test.run_option_case(sock, ("127.0.0.1", 5351), upnp_case("a"))
-                with self.assertRaises(AssertionError):
-                    lib_test.run_option_case(sock, ("127.0.0.1", 5351), upnp_case("b", result=["NO_LISTENER"]))
-        finally:
-            server.close()
-        actions = [b"DeletePortMapping" in request for request in server.requests]
-        self.assertEqual(actions, [False, True, False, True])     # a failed case cleans up too
-
-    def test_pcp_case_goes_to_run_case(self):
-        with patch.object(lib_test, "run_case") as run_case:
-            lib_test.run_option_case("sock", ("192.0.2.1", 5351), option_case("a", []))
-        run_case.assert_called_once()
-        self.assertTrue(run_case.call_args.kwargs["mutating"])
-
-
-class OptionCoverageTests(unittest.TestCase):
-    def test_permission_lines_of_options_c(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "options.c")
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write('if(0 == memcmp(name, "allow", 5) || 0 == memcmp(name, "deny", 4))\n')
-            self.assertEqual(lib_test.permission_line_kinds(path), ["allow", "deny"])
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write('{ UPNPUUID, "uuid"},\n')
-            self.assertEqual(lib_test.permission_line_kinds(path), [])
-        real = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "options.c")
-        if os.path.exists(real):
-            self.assertEqual(lib_test.permission_line_kinds(real), ["allow", "deny"])
-
-    def test_coverage_of_case_configs(self):
-        cases = [option_case("a", ["enable_upnp=no", "http_port=5000"]), option_case("b", ["enable_upnp=yes"]),
-                 option_case("c", ["not_an_option=1"]), option_case("d", ["allow 1-2 0.0.0.0/0 1-2"])]
-        names = {"enable_upnp", "http_port", "uuid", "secure_mode"}
-        self.assertEqual(lib_test.option_coverage(cases, names),
-                         (["enable_upnp", "http_port"], ["secure_mode", "uuid"]))
-        line = lib_test.option_coverage_line(cases, names, ["allow", "deny"])
-        self.assertEqual(line, "INFO options: 2 of 4 varied by a case (enable_upnp, http_port); "
-                               "untested: secure_mode, uuid; permission lines (allow/deny): varied by 1 case(s)")
-        self.assertEqual(lib_test.option_coverage_line([], {"uuid"}),
-                         "INFO options: 0 of 1 varied by a case (none); untested: uuid")
 
 
 if __name__ == "__main__":

@@ -15,15 +15,6 @@ freebsd_link_pfctl() {
 	echo "LIBS += -lnv" >> bsdmake.inc
 }
 
-# freebsd_rules_normalised PATTERN: the rules of the miniupnpd anchor that match PATTERN, in a form to
-# compare over a restart. A restore gives pinholes new uids, in the order of the file. The "ts-N" of a
-# pinhole label is its expiry on the daemon's clock; it is restored from the unix time in the lease file
-# and may move by a second (the runner allows the same with expiry_tolerance), so it is left out.
-freebsd_rules_normalised() {
-	{ pfctl -a 'miniupnpd/*' -sn 2>&1; pfctl -a 'miniupnpd/*' -sr 2>&1; } | grep -E "$1" \
-		| sed 's/ ts-[0-9]*:/ ts-N:/; s/"pinhole-[0-9]*\([: ]\)/"pinhole-N\1/' | sort || true
-}
-
 # freebsd_make_jail NAME INTERFACE ADDRESS4 ADDRESS6 [ROUTER4 ROUTER6]: a vnet jail that shares the root
 # filesystem, with the end INTERFACE of an epair(4), its addresses and default routes.
 freebsd_make_jail() {
@@ -51,9 +42,12 @@ freebsd_clear_default_routes() {
 #                                       the interface of the router on it (where pf and miniupnpd are).
 #   bsd_host NAME SWITCH ADDRESS4 ADDRESS6 [ROUTER4 ROUTER6]
 #                                       a host on the network SWITCH (a NAME of bsd_switch), with its
-#                                       addresses and default routes. Sets HOST_IF, its interface.
+#                                       addresses and default routes. Sets HOST_IF, its interface,
+#                                       and HOST_PORT, its port on the switch (in the router's stack:
+#                                       a capture there sees what the host sends and receives).
 #   bsd_exec NAME COMMAND...            run COMMAND in the host NAME
 #   bsd_remove NAME                     remove the host NAME and stop its processes
+#   bsd_reset                           remove every host and switch
 BSD_HOSTS=/tmp/bsd-hosts
 bsd_switch() {
 	mkdir -p "$BSD_HOSTS"
@@ -99,6 +93,7 @@ bsd_host() {
 		freebsd_make_jail "$name" "$HOST_IF" "$@"
 		echo "jail $outer $HOST_IF" >"$BSD_HOSTS/host-$name"
 	fi
+	HOST_PORT=$outer
 }
 bsd_exec() {
 	name=$1
@@ -119,9 +114,75 @@ bsd_remove() {
 		ifconfig "$inner" destroy 2>/dev/null || true
 		ifconfig "$outer" destroy 2>/dev/null || true
 	else
+		read -r _ outer _ <"$BSD_HOSTS/host-$1"
 		jail -r "$1" >/dev/null 2>&1 || true
+		ifconfig "$outer" destroy 2>/dev/null || true
 	fi
 	rm -f "$BSD_HOSTS/host-$1"
+}
+
+# bsd_reset: remove the hosts and switches an earlier topology left in this VM (the GitHub job runs
+# pcp_wire/freebsd/ci.sh once per daemon tree in one VM)
+bsd_reset() {
+	for reset_file in "$BSD_HOSTS"/host-*; do
+		[ -e "$reset_file" ] && bsd_remove "${reset_file##*/host-}"
+	done
+	for reset_file in "$BSD_HOSTS"/switch-*; do
+		[ -e "$reset_file" ] || continue
+		reset_switch=$(cat "$reset_file")
+		ifconfig "$reset_switch" destroy 2>/dev/null || true
+		case $reset_switch in veb*) ifconfig "vport${reset_switch#veb}" destroy 2>/dev/null || true ;; esac
+		rm -f "$reset_file"
+	done
+}
+
+# bsd_router GATEWAY: the router of an in-VM topology. The switches lan and wan with host 1 of the
+# address plan (LAN_IF, WAN_IF), pf loaded, and the default routes out of the WAN, to its host
+# GATEWAY ("$WAN4.GATEWAY"). The VM's own default routes would win over the WAN; SSH keeps the
+# connected route.
+bsd_router() {
+	[ "$(uname)" = OpenBSD ] || { kldload -n if_epair if_bridge pf || true; }
+	bsd_switch lan "$LAN4.1" "${LAN6}1"
+	LAN_IF=$SWITCH_IF
+	bsd_switch wan "$WAN4.1" "${WAN6}1"
+	WAN_IF=$SWITCH_IF
+	# pf sees the bridge, where the rules of the daemon are, not its members (OpenBSD: the vport)
+	[ "$(uname)" = OpenBSD ] || sysctl net.link.bridge.pfil_member=0 net.link.bridge.pfil_bridge=1 >/dev/null
+	freebsd_clear_default_routes
+	route -n add -net default "$WAN4.$1" >/dev/null
+	route -n add -inet6 default "${WAN6}$1" >/dev/null
+}
+
+# bsd_pf FILE: write the pf ruleset of standard input to FILE, after the translation anchors of
+# miniupnpd, and load it. OpenBSD translates in its filter rules: it has no nat-anchor and no
+# rdr-anchor.
+bsd_pf() {
+	{
+		[ "$(uname)" = OpenBSD ] || printf 'nat-anchor "miniupnpd"\nrdr-anchor "miniupnpd"\n'
+		cat
+	} >"$1"
+	pfctl -F all >/dev/null 2>&1 || true
+	pfctl -e >/dev/null 2>&1 || true
+	pfctl -f "$1"
+}
+
+# bsd_build LOG CONFIGURE_OPTION...: build miniupnpd with pf, IPv6, the lease file, PCP PEER when the
+# daemon has it on pf (freebsd_peer_option) and CONFIGURE_OPTIONs, into LOG; BSD_CPPFLAGS goes to
+# make. Run from the root of the tree. bsdmake.inc of --https has no TLS libraries.
+bsd_build() {
+	build_log=$1
+	shift
+	build_peer=$(freebsd_peer_option)
+	(cd miniupnpd && ./configure --firewall=pf --ipv6 --leasefile $build_peer "$@" --disable-tests >/dev/null \
+		&& freebsd_link_pfctl \
+		&& case " $* " in
+			*" --https "*) grep -q lssl bsdmake.inc || echo 'LIBS += -lssl -lcrypto' >>bsdmake.inc ;;
+		esac \
+		&& CPPFLAGS="${BSD_CPPFLAGS:-}" make -f Makefile.bsd >"$build_log" 2>&1) || {
+		tail -40 "$build_log" >&2
+		echo "FAIL: build" >&2
+		exit 1
+	}
 }
 
 # bsd_fetch URL: exit 0 when an HTTP GET of URL succeeds within a second
@@ -140,4 +201,49 @@ freebsd_peer_option() {
 # refuses to start with an option it lacks). Run from the root of the tree.
 known_option() {
 	if grep -q "\"${1%%=*}\"" miniupnpd/options.c; then echo "$1"; fi
+}
+
+# bsd_machines PLAN: add the extra addresses of PLAN (machine_extras in e2e_lib.sh) to the client host
+# (CLIENT_IF) and the router (LAN_IF, WAN_IF), after it removes those of the plan before, in
+# machine_aliases; false for a plan the fixture cannot build. A first router LAN address goes before
+# LAN4.1, which becomes an alias; machine_lan_first keeps it until the next plan puts LAN4.1 back.
+bsd_machines() {
+  extras=$(machine_extras "$1") || return 1
+  if [ -n "${machine_lan_first:-}" ]; then
+    ifconfig "$LAN_IF" inet "$machine_lan_first" -alias || exit 1
+    ifconfig "$LAN_IF" inet "$LAN4.1" -alias || exit 1
+    ifconfig "$LAN_IF" inet "$LAN4.1/24" alias || exit 1
+    machine_lan_first=
+  fi
+  for alias in ${machine_aliases:-}; do
+    set -- "${alias%%,*}" "${alias#*,}"
+    set -- "$1" "${2%,*}" "${2#*,}"
+    if [ "$1" = "$CLIENT_IF" ]; then set -- bsd_exec client ifconfig "$@"
+    else set -- ifconfig "$@"; fi
+    "$@" -alias || exit 1
+  done
+  machine_aliases=
+  while read -r link v4 v6; do
+    case "$link" in
+      caller:lan) dev=$CLIENT_IF; set -- bsd_exec client ifconfig ;;
+      router:lan-first)
+        ifconfig "$LAN_IF" inet "$LAN4.1" -alias || exit 1
+        ifconfig "$LAN_IF" inet "$v4/24" alias || exit 1
+        ifconfig "$LAN_IF" inet "$LAN4.1/32" alias || exit 1
+        machine_lan_first=$v4
+        ifconfig "$LAN_IF" inet6 "$v6/64" alias || exit 1
+        machine_aliases="$machine_aliases $LAN_IF,inet6,$v6"
+        continue ;;
+      router:lan) dev=$LAN_IF; set -- ifconfig ;;
+      router:wan) dev=$WAN_IF; set -- ifconfig ;;
+      '') continue ;;
+    esac
+    "$@" "$dev" inet "$v4/32" alias || exit 1
+    machine_aliases="$machine_aliases $dev,inet,$v4"
+    "$@" "$dev" inet6 "$v6/64" alias || exit 1
+    machine_aliases="$machine_aliases $dev,inet6,$v6"
+  done <<END
+$extras
+END
+  if [ -n "$machine_aliases" ]; then sleep 3; fi # IPv6 DAD
 }

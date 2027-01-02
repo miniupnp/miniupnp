@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from suite_compare import TESTS, cell, digest, is_filtered_skip, read_status_results  # noqa: E402
 
+GIT_TIMEOUT = 60  # Allow a minute to copy a full tree on a slow disk.
 UNTRACKED = shutil.ignore_patterns('__pycache__', 'status.md', 'status-data.json')
 # the options of the tool, not of a suite (the manifest lists a suite's options apart)
 GENERIC_OPTIONS = {'master_source', 'candidate_source', 'output', 'suite', 'platform', 'results', 'case',
@@ -52,13 +53,13 @@ def load_suites(tests=HERE.parent):
 
 
 def command_output(command):
-    return subprocess.check_output(command, text=True).strip()
+    return subprocess.check_output(command, text=True, timeout=GIT_TIMEOUT).strip()
 
 
 def prepare_tree(source, destination, harness_source=HERE.parent):
     """Build committed daemon sources with exactly this invocation's harness (all of miniupnpd/tests).
     The tree is made a git repository, as run-freebsd.sh copies it with git ls-files."""
-    archive = subprocess.check_output(['git', '-C', str(source), 'archive', 'HEAD'])
+    archive = subprocess.check_output(['git', '-C', str(source), 'archive', 'HEAD'], timeout=GIT_TIMEOUT)
     destination.mkdir()
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
         tree.extractall(destination, filter='data')
@@ -68,9 +69,9 @@ def prepare_tree(source, destination, harness_source=HERE.parent):
     shutil.copytree(harness_source, tests, ignore=UNTRACKED)
     git = ['git', '-C', str(destination), '-c', 'user.name=pcp-compare', '-c', 'user.email=pcp-compare@invalid',
            '-c', 'commit.gpgsign=false']
-    subprocess.run(git + ['init', '-q'], check=True)
-    subprocess.run(git + ['add', '-A', '-f'], check=True)
-    subprocess.run(git + ['commit', '-q', '-m', 'tree under comparison'], check=True)
+    subprocess.run(git + ['init', '-q'], check=True, timeout=GIT_TIMEOUT)
+    subprocess.run(git + ['add', '-A', '-f'], check=True, timeout=GIT_TIMEOUT)
+    subprocess.run(git + ['commit', '-q', '-m', 'tree under comparison'], check=True, timeout=GIT_TIMEOUT)
     return command_output(['git', '-C', str(source), 'rev-parse', 'HEAD'])
 
 
@@ -395,7 +396,7 @@ def main(argv=None):
     title = f'{suite.TITLE} ({args.platform})'
     try:
         code = make_report(output, commits, runs, errors, title, suite, args, reused)
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         code = make_report(output, commits, runs, [('comparison', str(error))], title, suite, args)
     print(f'Comparison report: {output / "summary.md"}', flush=True)
     return code

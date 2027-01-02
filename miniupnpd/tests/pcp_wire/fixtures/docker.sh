@@ -37,7 +37,8 @@ DIRECTORY=$2
 DOCKER_BIN=${DOCKER:-docker}
 # the addresses of the run: run-docker.sh reserves PCP_TEST_SLOT
 # shellcheck disable=SC1091
-. "$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)/common/e2e_lib.sh"
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../../../.." && pwd) # e2e_lib.sh
+. "$ROOT/miniupnpd/tests/common/e2e_lib.sh"
 e2e_address_plan "${PCP_TEST_SLOT:-1}"
 IMAGE=${PCP_TEST_IMAGE:-}
 TESTS=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)

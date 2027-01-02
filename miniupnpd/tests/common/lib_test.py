@@ -109,6 +109,7 @@ class LanEcho:
 
 
 TIMEOUT = 2.0
+ROUTER_CALL_TIMEOUT = 60
 
 
 def drop_waiting(sock):
@@ -718,10 +719,17 @@ class PacketCapture:
         ready, _, _ = select.select([process.stderr], [], [], cls.START_TIMEOUT)
         ready_line = process.stderr.readline() if ready else ""
         if "listening on" not in ready_line:
-            process.kill()
-            details = ready_line + process.communicate()[1]
+            details = ready_line + cls.kill_and_read(process)
             raise SystemExit(f"tcpdump failed to start for case {name}: {details.strip() or 'no output'}")
         return cls(process, pcap_path, log_path, stop_timeout, ready_line)
+
+    @classmethod
+    def kill_and_read(cls, process):
+        process.kill()
+        try:
+            return process.communicate(timeout=cls.START_TIMEOUT)[1]
+        except subprocess.TimeoutExpired as error:
+            raise SystemExit(str(error)) from error
 
     def stop(self):
         process = self.process
@@ -733,8 +741,7 @@ class PacketCapture:
             try:
                 _, details = process.communicate(timeout=3)
             except subprocess.TimeoutExpired:
-                process.kill()
-                _, details = process.communicate()
+                details = self.kill_and_read(process)
         with open(self.log_path, "w", encoding="utf-8") as log_file:
             log_file.write(self.ready_line + details)
         print(f"PCAP {self.pcap_path}")
@@ -798,23 +805,33 @@ def stop_packet_capture(capture):
 # The daemon's lease files: where to read them, and the lease_file / state checks of the corpora
 
 
+# A fixture command can restart the daemon; run_restart gives that 120 s too.
+STEP_COMMAND_TIMEOUT = 120
+
+
+def run_step_command(command):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, check=False, timeout=STEP_COMMAND_TIMEOUT)
+    except subprocess.TimeoutExpired as error:
+        raise AssertionError(str(error)) from error
+
+
 class LeaseSource:
     """Where the lease_file steps and the state checks read the daemon's lease files, as lease records.
 
     files: their paths when the fixture shares them (--state-file, once for lease_file, once for lease_file6);
     command: prints them when the daemon runs elsewhere, a VM (--state-command);
-    call_dir: or the driver prints them (router_call lease-file), for a runner in a container beside a VM;
-    snapshot_dir: where the create and verify phases keep the lease-file snapshots (--snapshot-dir)."""
+    call_dir: the driver prints them in reply to a lease-file router call (upnp_wire --lease-file-call)."""
 
-    def __init__(self, files=None, command=None, snapshot_dir=None, call_dir=None):
+    def __init__(self, files=None, command=None, call_dir=None):
         self.files = [files] if isinstance(files, str) else list(files or [])
         self.command = command
-        self.snapshot_dir = snapshot_dir
+        self.snapshots = {}
         self.call_dir = call_dir
 
     @classmethod
     def from_args(cls, args):
-        return cls(args.state_file, args.state_command, args.snapshot_dir)
+        return cls(args.state_file, args.state_command)
 
     @property
     def file(self):
@@ -840,7 +857,7 @@ class LeaseSource:
         if self.call_dir:
             return router_call(self.call_dir, "lease-file").splitlines()
         if self.command:
-            result = subprocess.run(shlex.split(self.command), capture_output=True, text=True, check=False)
+            result = run_step_command(shlex.split(self.command))
             if result.returncode != 0:
                 raise AssertionError(f"--state-command failed: {(result.stderr or result.stdout).strip()}")
             return result.stdout.splitlines()
@@ -896,7 +913,7 @@ def run_lease_file_step(step, variables, lease):
     lines: [{kind, family?, internal_port?, nonce?, label?, count?}]; without count, at least one line.
     wait_seconds: keep checking for that long, at least LEASE_SAVE_WAIT (the daemon expires mappings by itself).
     expiry_tolerance: seconds the expiry of a line may differ from the saved one (same_as).
-    save: NAME / same_as: NAME keep the matching lines in the snapshot directory and compare them
+    save: NAME / same_as: NAME keep the matching lines in memory and compare them
     after the daemon restart (nonce, created time and expiry have to survive)."""
     deadline = time.monotonic() + max(step.get("wait_seconds", 0), LEASE_SAVE_WAIT)
     while True:
@@ -910,29 +927,13 @@ def run_lease_file_step(step, variables, lease):
     for key in ("save", "same_as"):
         if key not in step:
             continue
-        if lease.snapshot_dir is None:
-            raise AssertionError(f"lease_file {key} needs --snapshot-dir")
-        path = os.path.join(lease.snapshot_dir, f"lease-{variables['case_name']}-{step[key]}.txt")
         if key == "save":
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("\n".join(matched) + "\n")
+            lease.snapshots[step[key]] = matched
         else:
-            with open(path, encoding="utf-8") as handle:
-                saved = handle.read().splitlines()
+            saved = lease.snapshots[step[key]]
             assert same_lease_lines(saved, matched, step.get("expiry_tolerance", 0)), (
                 "lease file changed over the restart:\n  before: "
                 + "\n  before: ".join(saved) + "\n  after:  " + "\n  after:  ".join(matched))
-
-
-def lease_ports(case):
-    """Internal ports a lease-restart case looks at (for the driver's firewall comparison)."""
-    ports = set()
-    for phase in case["request"]["phases"].values():
-        for step in phase:
-            for selector in step.get("lines", []):
-                if "internal_port" in selector:
-                    ports.add(selector["internal_port"])
-    return sorted(ports)
 
 
 # The status report every PCP test writes. The sections and the cases differ from test to test, the
@@ -984,15 +985,33 @@ def status_data_path(suite):
     return os.path.join(repo_root(), ".tmp", "tests", suite, "status-data.json")
 
 
-def load_status_data(path):
+def load_status_data(path, report_path=None):
     try:
         with open(path, encoding="utf-8") as data_file:
             data = json.load(data_file)
-        if data.get("version") == 1 and isinstance(data.get("platforms"), dict):
-            return data
-    except (OSError, ValueError):
-        pass
-    return {"version": 1, "platforms": {}}
+    except FileNotFoundError:
+        return read_status_report(report_path) if report_path else {"version": 1, "platforms": {}}
+    except (OSError, ValueError) as error:
+        raise ValueError(f"Cannot read {path}: {error}") from error
+    if not isinstance(data, dict) or not isinstance(data.get("platforms"), dict):
+        raise ValueError(f"{path}: invalid status data")
+    if data.get("version") != 1:
+        raise ValueError(f"{path}: unsupported status data version {data.get('version')!r}")
+    return data
+
+
+@contextlib.contextmanager
+def atomic_status_file(path):
+    output = tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=os.path.dirname(path), delete=False)
+    try:
+        with output:
+            yield output
+        # The host user must be able to read files written by the container.
+        os.chmod(output.name, 0o644)
+        os.replace(output.name, path)
+    except BaseException:
+        os.unlink(output.name)
+        raise
 
 
 def read_status_report(path):
@@ -1163,14 +1182,14 @@ def rewrite_status(path, title, suite, sections, data_path=None, extra_lines=(),
     with os.fdopen(os.open(data_path + ".lock", os.O_RDONLY | os.O_CREAT, 0o644)) as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         # a worktree without the data (it is not committed) starts from the committed report
-        data = load_status_data(data_path) if os.path.exists(data_path) else read_status_report(path)
+        data = load_status_data(data_path, path)
         if update:
             update(data)
         report = render_status(title, data, data_path, sections, extra_lines, runs)
-        with open(data_path, "w", encoding="utf-8") as data_file:
+        with atomic_status_file(data_path) as data_file:
             json.dump(data, data_file, indent=1)
             data_file.write("\n")
-        with open(path, "w", encoding="utf-8") as report_file:
+        with atomic_status_file(path) as report_file:
             report_file.write(report)
 
 
@@ -1310,11 +1329,7 @@ EXPECT_KINDS = {"response", "silence", "lifecycle", "auth_sequence", "unsolicite
 
 
 REQUIRES = {"wan-peer", "daemon-restart", "pcp-peer", "wan-renumber", "lease-restart", "lease-file",
-            "second-client", "scale", "lan4-secondary-router"}
-# the required fixtures that are a setup of the router, which its driver makes before the daemon starts:
-# lan4-secondary-router makes the router's LAN address a secondary address of its interface, after
-# another address of the subnet, as a CARP or VRRP address is
-MACHINE_REQUIRES = ("lan4-secondary-router",)
+            "scale"}
 
 
 def load_corpus(data):
@@ -1326,11 +1341,120 @@ def load_corpus(data):
     return corpus, profiles
 
 
+MACHINE_LINKS = {"caller": ("lan",), "router": ("lan", "wan"), "endpoint": ("wan",)}
+
+
+def machine_address(link, item):
+    """Check one slot address, such as LAN.2."""
+    if not isinstance(item, str) or not re.fullmatch(link.upper() + r"\.[1-9][0-9]{0,2}", item):
+        raise CorpusError(f"invalid {link} address: {item}")
+    if int(item.split(".")[1]) > 254:
+        raise CorpusError(f"invalid host number: {item}")
+    return item
+
+
+def machine_plans(machines):
+    """Resolve each configuration to role:link:address words in fixture order."""
+    if not isinstance(machines, dict) or "default" not in machines:
+        raise CorpusError("machines needs a default configuration")
+    for name in machines:
+        if not isinstance(name, str) or not re.fullmatch("[a-zA-Z0-9_][a-zA-Z0-9_-]*", name):
+            raise CorpusError(f"invalid machine configuration name: {name}")
+
+    resolved = {}
+    visiting = set()
+
+    def resolve(name):
+        if not isinstance(name, str) or name not in machines:
+            raise CorpusError(f"unknown machine configuration: {name}")
+        if name in visiting:
+            raise CorpusError(f"machines: cyclic extends at {name}")
+        if name in resolved:
+            return resolved[name]
+        visiting.add(name)
+        spec = machines[name]
+        if not isinstance(spec, dict) or spec.keys() - MACHINE_LINKS.keys() - {"extends"}:
+            raise CorpusError(f"invalid machines configuration: {name}")
+        plan = resolve(spec["extends"]).copy() if "extends" in spec else {}
+        for role, links in MACHINE_LINKS.items():
+            if role in spec:
+                host = spec[role]
+                if not isinstance(host, dict) or set(host) != {"interfaces"}:
+                    raise CorpusError(f"{name}: expected interfaces for {role}")
+                interfaces = host["interfaces"]
+                if not isinstance(interfaces, dict) or not interfaces or interfaces.keys() - set(links):
+                    raise CorpusError(f"{name}: invalid interfaces for {role}")
+                for link, interface in interfaces.items():
+                    if not isinstance(interface, dict) or set(interface) != {"addresses"}:
+                        raise CorpusError(f"{name}: expected addresses for {role}.{link}")
+                    addresses = interface["addresses"]
+                    if not isinstance(addresses, list) or not addresses:
+                        raise CorpusError(f"{name}: expected a nonempty address list for {role}.{link}")
+                    plan[role, link] = [machine_address(link, item) for item in addresses]
+            for link in links:
+                if (role, link) not in plan:
+                    raise CorpusError(f"{name}: missing {role}.{link}")
+        visiting.remove(name)
+        resolved[name] = plan
+        return plan
+
+    return {name: [f"{role}:{link}:{address}" for role, links in MACHINE_LINKS.items()
+                   for link in links for address in resolve(name)[role, link]] for name in machines}
+
+
+def second_caller(case):
+    return sum(word.startswith("caller:lan:") for word in case.get("machine_plan", [])) > 1
+
+
+def machine_groups(cases):
+    groups = {}
+    for case in cases:
+        groups.setdefault(case["machines"], []).append(case)
+    for name, group in groups.items():
+        plan = ",".join(group[0]["machine_plan"])
+        yield name, plan, group
+
+
+def resolve_machines(corpus, cases):
+    if "machines" in corpus or any("machines" in case for case in cases):
+        plans = machine_plans(corpus.get("machines"))
+        for case in cases:
+            name = case.setdefault("machines", "default")
+            if not isinstance(name, str) or name not in plans:
+                raise CorpusError(f"{case.get('name')}: unknown machines: {name}")
+            case["machine_plan"] = plans[name]
+    for case in cases:
+        request = case.get("request")
+        steps = (request.get("steps", []) if isinstance(request, dict) else []) + case.get("cleanup", [])
+        if any(isinstance(step, dict) and "from" in step for step in steps) and not second_caller(case):
+            raise CorpusError(f"{case.get('name')}: a step sends from another caller, which its machines do not have")
+
+
+def add_machine_arguments(parser):
+    parser.add_argument("--list-machines", action="store_true")
+    parser.add_argument("--machines")
+    parser.add_argument("--skip-machines", action="store_true")
+
+
+def machine_selection(args, cases):
+    groups = list(machine_groups(cases))
+    if args.list_machines:
+        for name, plan, group in groups:
+            print(name, plan)
+        return []
+    return [case for name, plan, group in groups if not args.machines or name == args.machines for case in group]
+
+
+def skip_machines(cases):
+    return run_cases(cases, None, skip=lambda case, outcomes: f"unsupported machines: {case['machines']}")
+
+
 def read_checked_corpus(path, check):
     """(sections, cases, profiles, earlier cases) of a corpus; check(cases, profiles) is validate_cases or
     a suite's own, and returns the cases by protocol/name."""
     corpus, profiles = load_corpus(load_yaml(path))
     sections, cases = read_cases(corpus)
+    resolve_machines(corpus, cases)
     return sections, cases, profiles, check(cases, profiles)
 
 
@@ -1481,14 +1605,14 @@ def skip_reason(case, args, outcomes):
         return f"requires {unsupported[0]}, unsupported on this platform"
     if "scale" in requires and not getattr(args, "scale", False):
         return "requires --scale (a long run, not part of the default runs)"
-    if "second-client" in requires and not getattr(args, "second_client", None):
+    if second_caller(case) and not getattr(args, "second_client", None):
         return "requires second-client address (--second-client)"
     if "wan-renumber" in requires and not fixture_supports(args, "wan-renumber"):
         return "requires wan-renumber fixture (--fixture that supports wan-renumber)"
     if "lease-file" in requires and not (getattr(args, "state_file", None) or getattr(args, "state_command", None)):
         return "requires the daemon's lease files (--state-file or --state-command)"
-    if "lease-restart" in requires and not getattr(args, "phase", None):
-        return "requires lease-restart driver (--phase)"
+    if "lease-restart" in requires and not getattr(args, "router_call_dir", None):
+        return "requires lease-restart driver (--router-call-dir)"
     if "daemon-restart" in requires and not getattr(args, "fixture", None):
         return "requires daemon-restart fixture (--fixture)"
     blocked = []
@@ -1735,10 +1859,7 @@ def run_daemon_restart(case, args):
     try:
         # The fixture contract: restart the daemon from a cold start while recording its outgoing
         # packets, then leave lan-N.pcap and wan-N.pcap (one per interface) in DIRECTORY.
-        result = subprocess.run(shlex.split(args.fixture) + ["daemon-restart", directory, args.family],
-                                capture_output=True, text=True, check=False)
-        if result.returncode != 0:
-            raise AssertionError("fixture daemon-restart failed: " + (result.stderr or result.stdout).strip())
+        run_fixture(args, "daemon-restart", directory, args.family)
         lan = sorted(name for name in os.listdir(directory) if re.fullmatch(r"lan-\d+\.pcap", name))
         wan = sorted(name for name in os.listdir(directory) if re.fullmatch(r"wan-\d+\.pcap", name))
         if not lan or not wan:
@@ -1765,14 +1886,13 @@ def fixture_supports(args, capability):
     """Whether the fixture command of the run provides `capability` (`FIXTURE supports NAME` exits 0)."""
     if not getattr(args, "fixture", None):
         return False
-    result = subprocess.run(shlex.split(args.fixture) + ["supports", capability],
-                            capture_output=True, text=True, check=False)
+    result = run_step_command(shlex.split(args.fixture) + ["supports", capability])
     return result.returncode == 0
 
 
 def run_fixture(args, *arguments):
     """Run one fixture command; returns its standard output, fails the case when it fails."""
-    result = subprocess.run(shlex.split(args.fixture) + list(arguments), capture_output=True, text=True, check=False)
+    result = run_step_command(shlex.split(args.fixture) + list(arguments))
     if result.returncode != 0:
         raise AssertionError(f"fixture {arguments[0]} failed: " + (result.stderr or result.stdout).strip())
     return result.stdout
@@ -2102,19 +2222,25 @@ def run_case(sock, address, case, mutating=False, peer_url=None, args=None):
         run_auth_sequence(sock, address, case)
         return
     if request_spec["kind"] == "protocol_sequence":
-        if "second-client" not in case.get("requires", []):
+        if not second_caller(case):
             run_protocol_sequence(sock, address, case, peer_url, lease)
             return
         with client_sockets(args) as clients:
             run_protocol_sequence(sock, address, case, peer_url, lease, clients)
         return
     if request_spec["kind"] == "lease_restart":
-        # the driver restarts the daemon between the two phases
-        phase = args.phase
-        run_protocol_sequence(sock, address, {
-            "name": case["name"],
-            "request": {"steps": request_spec["phases"][phase],
-                        "cleanup": request_spec.get("cleanup", []) if phase == "verify" else []}}, peer_url, lease)
+        def run_phase(phase):
+            run_protocol_sequence(sock, address, {
+                "name": case["name"],
+                "request": {"steps": request_spec["phases"][phase]}}, peer_url, lease)
+
+        try:
+            run_phase("create")
+            run_restart({"router_call_dir": args.router_call_dir})
+            run_phase("verify")
+        finally:
+            run_cleanup(request_spec.get("cleanup", []), lambda step: run_protocol_step(
+                sock, address, step, {"case_name": case["name"]}, peer_url, lease))
         return
     if expect["kind"] == "lifecycle":
         if not mutating:
@@ -2132,7 +2258,12 @@ def case_label(case):
     return f"{case['protocol']}/{case['name']}"
 
 
-def run_one_case(case, run, failures=(AssertionError, OSError)):
+# What a failed case raises: a failed check, no answer, or a malformed HTTP reply of the daemon.
+# Any other exception is a bug of the harness and stops the run.
+CASE_FAILURES = (AssertionError, OSError, http.client.HTTPException)
+
+
+def run_one_case(case, run, failures=CASE_FAILURES):
     """run(case) and print its PASS / XFAIL / FAIL line; a case with known_failure is an XFAIL when it
     fails. Returns (status, detail)."""
     label = case_label(case)
@@ -2151,7 +2282,7 @@ def run_one_case(case, run, failures=(AssertionError, OSError)):
     return "PASS", ""
 
 
-def run_on_socket(args, selected, run, around=None, failures=(AssertionError, OSError)):
+def run_on_socket(args, selected, run, around=None, failures=CASE_FAILURES):
     """Run the selected cases of a runner that sends to --host and --port: run(sock, address, case)."""
     address = (args.host, args.port)
     with socket.socket(socket_family(args.family), socket.SOCK_DGRAM) as sock:
@@ -2161,7 +2292,7 @@ def run_on_socket(args, selected, run, around=None, failures=(AssertionError, OS
                          around=around, failures=failures)
 
 
-def run_cases(cases, run, skip=None, around=None, failures=(AssertionError, OSError), timestamps=False):
+def run_cases(cases, run, skip=None, around=None, failures=CASE_FAILURES, timestamps=False):
     """Run the cases one after the other. Returns {(protocol, name): (status, detail)}.
 
     run(case) runs one; skip(case, outcomes) gives the reason not to run it, or None; around(case) is
@@ -2197,6 +2328,7 @@ def run_driver_suite(parser, load, write_report, self_test, select, validate, ru
     starts per family runs nothing for a --case of the other family, or for an opt_in build without a case
     in that family. runs(corpus): the runs --list-runs
     prints (upnp_runs), one per line, its fields separated by tabs."""
+    add_machine_arguments(parser)
     args = parser.parse_args()
     corpus = load(args)
     if runs and args.list_runs:
@@ -2210,16 +2342,24 @@ def run_driver_suite(parser, load, write_report, self_test, select, validate, ru
         write_report(corpus, args.write_status, args)
         return 0
     try:
-        cases = select(corpus, args)
+        if args.list_machines:
+            machine_selection(args, flatten_cases(corpus))
+            return 0
+        cases = machine_selection(args, select(corpus, args))
         if args.list_cases:
             print_case_rows(cases, flag(corpus) if flag else None)
             return 0
         validate(corpus)
-        # an opt_in build may have no case in a family or restart phase the driver runs on its own
+        # an opt_in build may have no case in a family
         opt_in = ((corpus.get("builds") or {}).get(getattr(args, "build", None)) or {}).get("opt_in")
-        if not cases and not (empty_case_ok and (args.case or opt_in)):
+        if not cases and not args.machines and not (empty_case_ok and (args.case or opt_in)):
             raise CorpusError("no matching cases")
-        outcomes = run(corpus, args, cases)
+        if args.skip_machines:
+            outcomes = skip_machines(cases)
+            if args.results:
+                write_results_tsv(args.results, args.family, cases, outcomes)
+        else:
+            outcomes = run(corpus, args, cases)
     except CorpusError as error:
         parser.error(str(error))
     return print_summary(outcomes)
@@ -2254,6 +2394,7 @@ def flatten_cases(corpus):
             case_copy = copy.deepcopy(case)
             case_copy["section"] = name
             cases.append(case_copy)
+    resolve_machines(corpus, cases)
     return cases
 
 
@@ -2392,6 +2533,10 @@ def validate_pcp_request(where, request, family):
 REQUEST_VALIDATORS = {"UPnP": validate_upnp_request, "NAT-PMP": validate_natpmp_request}
 
 
+# The restart of a traffic stage, and the requirement that lets a driver skip or group its case.
+STAGE_RESTARTS = {"restart", "lease-restart"}  # the requirements a restart: daemon stage serves
+
+
 def validate_corpus(corpus):
     cases = flatten_cases(corpus)
     if not cases:
@@ -2421,6 +2566,12 @@ def validate_corpus(corpus):
             ports = resolved.get("expect", {}).get("external_ports")
             if ports is not None and len(ports) != len(requests):
                 raise ValueError(f"{where}: external_ports must have one entry per request")
+            restarts = [stage["restart"] for stage in resolved.get("expect", {}).get("traffic_stages", [])
+                        if "restart" in stage]
+            if any(item != "daemon" for item in restarts) or bool(restarts) != bool(
+                    set(resolved.get("requires", [])) & STAGE_RESTARTS):
+                raise ValueError(f"{where}: a restart stage (restart: daemon) needs requires: restart or "
+                                 "lease-restart, and each of these needs the stage")
             for probe_spec in case_traffic(resolved):
                 if probe_spec.get("protocol") not in ("tcp", "udp") or probe_spec.get("expect") not in (
                         "delivered", "blocked"):
@@ -2582,20 +2733,13 @@ def add_e2e_arguments(parser):
     parser.add_argument("--router-call-dir",
                         help="the directory the driver watches: after each request it snapshots the daemon "
                              "(lib_test.router_call)")
-    parser.add_argument("--route-through-router", action="store_true",
-                        help="route the WAN subnet through the router (replies of the LAN echo service)")
     parser.add_argument("--results", help="write the outcomes of the run to this file, for --write-status")
 
 
 def prepare_e2e_run(args):
-    """What the cases of an e2e run need of the options; the agents {name: URL}. Routes the WAN subnet of
-    the fixture (of any slot: the /24 or /64 of the router's external address) through the router."""
+    """Prepare runner options and return the agents by name."""
     if args.family == "ipv6" and args.external_address == E2E_EXTERNAL4:
         args.external_address = E2E_EXTERNAL6
-    if args.route_through_router:
-        wan = wan_network(args.external_address)
-        subprocess.run(["ip"] + (["-6"] if wan.version == 6 else []) + ["route", "replace", str(wan),
-                        "via", args.router], check=True)
     args.peer_addresses = key_value_pairs(args.peer_address)
     args.socket_family = socket_family(args.family)
     return key_value_pairs(args.agent)
@@ -2624,14 +2768,11 @@ def run_e2e_cases(args, cases, run, flag=None):
         finally:
             router_call(args.router_call_dir, "case-end")
 
-    outcomes = run_cases(cases, run, failures=(Exception,), timestamps=True,
+    outcomes = run_cases(cases, run, timestamps=True,
                          around=driver_steps if args.router_call_dir else None)
     if args.results:
         write_results_tsv(args.results, args.family, cases, outcomes)
     return outcomes
-
-
-ROUTER_CALL_TIMEOUT = 60
 
 
 def router_call(directory, command, timeout=ROUTER_CALL_TIMEOUT):
@@ -2645,11 +2786,14 @@ def router_call(directory, command, timeout=ROUTER_CALL_TIMEOUT):
     os.rename(name + ".tmp", name + ".req")
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if os.path.exists(name + ".resp"):
-            with open(name + ".resp", encoding="utf-8", errors="replace") as response:
-                text = response.read()
-            os.unlink(name + ".resp")
-            return text
+        for suffix in (".resp", ".fail"):
+            if os.path.exists(name + suffix):
+                with open(name + suffix, encoding="utf-8", errors="replace") as response:
+                    text = response.read()
+                os.unlink(name + suffix)
+                if suffix == ".fail":
+                    raise AssertionError(f"the driver command {command!r} failed: {text[-400:]!r}")
+                return text
         time.sleep(0.05)
     raise AssertionError(f"the driver did not answer {command!r}")
 
@@ -2693,12 +2837,6 @@ def check_external_port(wanted, port):
             raise AssertionError(f"external port {port} is the port of a static mapping")
     elif port != wanted:
         raise AssertionError(f"external port expected {wanted}, got {port}")
-
-
-def wan_network(external_address):
-    """The WAN subnet of a fixture: the /24 (IPv4) or /64 (IPv6) of the router's external address."""
-    address = ipaddress.ip_address(external_address)
-    return ipaddress.ip_network(f"{address}/{24 if address.version == 4 else 64}", strict=False)
 
 
 def suggested_address_of(spec, peer_addresses):
@@ -2929,9 +3067,6 @@ class CaseRun:
         result, port, nonce = self.send(spec, prior[2] if prior else None)
         if self.args.router_call_dir:
             router_call(self.args.router_call_dir, f"snapshot:{request_index}")
-        if request_index == 1 and "restart" in self.case.get("requires", []):
-            # the rest of the case runs on a restarted daemon (upnp_e2e: a mapping kept in the lease file)
-            run_restart({"router_call_dir": self.args.router_call_dir})
         if result != wanted:
             raise AssertionError(f"{spec.get('protocol_family', 'PCP')} response expected {wanted}, got {result}")
         ports = self.case["expect"].get("external_ports")
@@ -2953,6 +3088,9 @@ class CaseRun:
             self.active.pop(key, None)
         for stage in self.case["expect"].get("traffic_stages", []):
             if stage["after_request"] == request_index:
+                # the rest of the case runs on a restarted daemon, which restored its lease file
+                if stage.get("restart"):
+                    run_restart({"router_call_dir": self.args.router_call_dir})
                 self.run_traffic(stage.get("traffic", []))
                 if stage.get("lose_rules"):
                     lose_firewall_rules(self.args.router_call_dir)
@@ -3144,6 +3282,14 @@ def ssdp_notify_listener(iface_addr, family="ipv4", ifindex=0):
 # HTTP (UDA-1.1 §2.1, RFC 9112)
 
 
+def http_number(text, base=10):
+    """A length in a daemon's HTTP reply; a malformed one fails the case."""
+    try:
+        return int(text, base)
+    except ValueError:
+        raise AssertionError(f"malformed HTTP length {text!r}") from None
+
+
 def read_http_response(reader, head_only=False):
     """One response from a binary file object: {version, status, reason, headers, body}, None at EOF."""
     status_line = reader.readline(65537)
@@ -3165,7 +3311,7 @@ def read_http_response(reader, head_only=False):
         pass
     elif "chunked" in headers.get("transfer-encoding", "").lower():
         while True:
-            size = int(reader.readline(1024).split(b";")[0].strip() or b"0", 16)
+            size = http_number(reader.readline(1024).split(b";")[0].strip() or b"0", 16)
             if size == 0:
                 while reader.readline(1024) not in (b"\r\n", b"\n", b""):
                     pass
@@ -3173,7 +3319,7 @@ def read_http_response(reader, head_only=False):
             body += reader.read(size)
             reader.readline(1024)
     elif "content-length" in headers:
-        body = reader.read(int(headers["content-length"]))
+        body = reader.read(http_number(headers["content-length"]))
     else:
         body = reader.read()
     return {"version": parts[0], "status": status, "reason": parts[2] if len(parts) > 2 else "",
@@ -3241,6 +3387,14 @@ def http_request(url, method="GET", body=None, headers=None, timeout=5, source=N
 # The description and SCPD documents (UDA-1.1 §2.3, §2.5)
 
 
+def daemon_xml(body):
+    """The root element of an XML document of the daemon; malformed XML fails the case."""
+    try:
+        return ET.fromstring(body)
+    except ET.ParseError as error:
+        raise AssertionError(f"malformed XML from the daemon: {error}") from None
+
+
 def xml_text(element, path, namespaces):
     found = element.find(path, namespaces)
     return found.text.strip() if found is not None and found.text else None
@@ -3249,7 +3403,7 @@ def xml_text(element, path, namespaces):
 def parse_description(body, location):
     """The device description: {spec_version, udn, udns, device_types, services: [{type, id, scpd, control,
     event}] (absolute URLs), device (the tree: type, udn, friendly_name, services, devices)}."""
-    root = ET.fromstring(body)
+    root = daemon_xml(body)
     ns = {"d": UPNP_DEVICE_NS}
     if root.tag != f"{{{UPNP_DEVICE_NS}}}root":
         raise AssertionError(f"description root element is {root.tag}")
@@ -3293,7 +3447,7 @@ def fetch_description(location, timeout=5):
 def parse_scpd(body):
     """A service description: {spec_version, actions: {name: [{name, direction, variable}]}, variables:
     {name: {type, evented}}}."""
-    root = ET.fromstring(body)
+    root = daemon_xml(body)
     ns = {"s": UPNP_SERVICE_NS}
     if root.tag != f"{{{UPNP_SERVICE_NS}}}scpd":
         raise AssertionError(f"SCPD root element is {root.tag}")
@@ -3410,7 +3564,7 @@ def gena_unsubscribe(event_url, sid):
 
 def parse_propertyset(body):
     """{variable: value} of a GENA propertyset."""
-    root = ET.fromstring(body)
+    root = daemon_xml(body)
     values = {}
     for prop in root.findall(f"{{{UPNP_EVENT_NS}}}property"):
         for child in prop:
@@ -3610,7 +3764,7 @@ def run_ssdp_step(step, variables):
 def run_restart(variables, timeout=120):
     """Have the driver restart the daemon (its router_call command restart answers "restarted")."""
     answer = router_call(variables.get("router_call_dir"), "restart", timeout)
-    if "restarted" not in answer:
+    if answer.splitlines()[-1:] != ["restarted"]:
         raise AssertionError(f"the driver did not restart the daemon: {answer}")
 
 
@@ -3936,424 +4090,3 @@ def check_wan_exposure(agent, protocol, host, port, payload, timeout=1.0):
     outcome = traffic_agent.request_probe(agent, protocol, host, port, payload.encode().hex(), timeout=timeout)
     if "error" not in outcome:
         raise AssertionError(f"{protocol} {host_literal(host)}:{port} answered a WAN peer ({outcome})")
-
-
-# The daemon_options suite: every case runs under its own daemon configuration (config: [key=value,
-# ...]), and the driver starts a fresh daemon for each configuration. The PCP and NAT-PMP cases are
-# the kinds of the pcp_wire corpus (run_case); a UPnP case is one SOAP request (kind upnp).
-
-
-OPTION_NAME_PATTERN = re.compile(r'\{\s*UPNP[A-Z0-9_]+\s*,\s*"([a-z0-9_]+)"\s*\}')
-PERMISSION_LINE = re.compile(r"(allow|deny) [0-9-]+ [0-9./]+ [0-9-]+")
-CASE_SIDES = ("lan", "wan")     # where a case sends from: the LAN client, or a host on the WAN
-UPNP_OUTCOMES = ("SUCCESS", "NO_LISTENER", "NO_REPLY")     # and UPNP_<errorCode>
-
-
-def daemon_option_names(options_c):
-    """The option names of miniupnpd's configuration file, from the optionids table of options.c
-    (the names of every build: the #ifdefs are not evaluated)."""
-    with open(options_c, encoding="utf-8") as source:
-        names = set(OPTION_NAME_PATTERN.findall(source.read()))
-    if not names:
-        raise CorpusError(f"no option names found in {options_c}")
-    return names
-
-
-def missing_option(case, option_names):
-    """The option a case requires (requires: option:NAME) that options.c of this tree lacks, or None.
-    Such a case is skipped: a daemon refuses to start with an option it does not have."""
-    if option_names is None:
-        return None
-    for item in case.get("requires", []):
-        if item.startswith("option:") and item[len("option:"):] not in option_names:
-            return item[len("option:"):]
-    return None
-
-
-def case_config(case):
-    """The daemon configuration of a case: its config lines, in their order."""
-    return tuple(case.get("config", ()))
-
-
-def case_machine(case):
-    """The router setup of a case: its required fixtures of MACHINE_REQUIRES, in that order."""
-    return tuple(item for item in MACHINE_REQUIRES if item in case.get("requires", ()))
-
-
-def case_side(case):
-    return case.get("from", "lan")
-
-
-def config_label(config):
-    return "; ".join(config) if config else "fixture defaults"
-
-
-def config_options(config):
-    """{option: value} of the key=value lines of a configuration."""
-    return dict(line.split("=", 1) for line in config if not PERMISSION_LINE.fullmatch(line))
-
-
-def config_word(line):
-    """A configuration line as one word of --list-runs and --config: an allow / deny line has
-    blanks, and the driver splits on them. No configuration line holds a +."""
-    return line.replace(" ", "+")
-
-
-def config_line(word):
-    return word.replace("+", " ")
-
-
-def check_case_config(case, option_names=None):
-    """config is a list of key=value lines without blanks, of options miniupnpd knows (option_names,
-    when given); from is lan or wan."""
-    config = case.get("config")
-    if not isinstance(config, list):
-        raise CorpusError(f"{case.get('name')}: config must be a list of key=value lines")
-    for line in config:
-        if isinstance(line, str) and PERMISSION_LINE.fullmatch(line):
-            continue
-        if not isinstance(line, str) or not re.fullmatch(r"[a-z0-9_]+=[^\s=+]+", line):
-            raise CorpusError(f"{case['name']}: config line {line!r} is not key=value (no blanks) "
-                              "or an allow / deny line")
-        option = line.split("=", 1)[0]
-        if option_names is not None and option not in option_names and \
-                f"option:{option}" not in case.get("requires", []):
-            raise CorpusError(f"{case['name']}: {option} is not an option of miniupnpd (options.c)")
-    if case_side(case) not in CASE_SIDES:
-        raise CorpusError(f"{case['name']}: from must be one of {', '.join(CASE_SIDES)}")
-
-
-def check_upnp_case(case):
-    """A UPnP case: one AddPortMapping / DeletePortMapping on IPv4, a daemon whose HTTP port is
-    UPNP_HTTP_PORT (also when UPnP is off, or nothing there would prove nothing) and the outcomes it
-    accepts."""
-    where = case["name"]
-    if case.get("protocol") != "upnp" or case.get("families") != ["ipv4"]:
-        raise CorpusError(f"{where}: a UPnP case has protocol upnp and families [ipv4]")
-    request = case["request"]
-    if request.get("internal_client", "neighbour") != "neighbour":
-        raise CorpusError(f"{where}: internal_client can only be neighbour")
-    if request.get("action") not in ("AddPortMapping", "DeletePortMapping"):
-        raise CorpusError(f"{where}: unknown UPnP action {request.get('action')!r}")
-    try:
-        validate_upnp_request(where, request, "ipv4")
-    except ValueError as error:
-        raise CorpusError(str(error)) from None
-    options = config_options(case_config(case))
-    if options.get("http_port", options.get("port")) != str(UPNP_HTTP_PORT):
-        raise CorpusError(f"{where}: a UPnP case needs http_port={UPNP_HTTP_PORT} in its config")
-    expect = case.get("expect", {})
-    results = expect.get("result")
-    if expect.get("kind") != "upnp" or not isinstance(results, list) or not results or any(
-            not isinstance(result, str) or not (result in UPNP_OUTCOMES or re.fullmatch(r"UPNP_\d+", result))
-            for result in results):
-        raise CorpusError(f"{where}: a UPnP case expects kind upnp and a result list of "
-                          f"{', '.join(UPNP_OUTCOMES)} or UPNP_<errorCode>")
-
-
-def validate_option_cases(cases, profiles, option_names=None):
-    """Check every case of a daemon_options corpus (validate_cases for the PCP and NAT-PMP ones);
-    returns the cases by protocol/name, as validate_cases does."""
-    upnp = [case for case in cases if case.get("request", {}).get("kind") == "upnp"]
-    stepped = [case for case in cases if case.get("request", {}).get("kind") == "option_steps"]
-    for case in cases:
-        check_case_config(case, option_names)
-    for case in upnp:
-        check_upnp_case(case)
-    for case in stepped:
-        if case.get("expect", {}).get("kind") not in ("steps", "daemon_exits"):
-            raise CorpusError(f"{case['name']}: option_steps expects kind steps or daemon_exits")
-        for step in case["request"]["steps"]:
-            check_step(case["name"], step)
-    earlier_cases = validate_cases([case for case in cases if case not in upnp and case not in stepped], profiles)
-    identities = [(case["protocol"], case["name"]) for case in cases]
-    if len(identities) != len(set(identities)):
-        raise CorpusError("duplicate case names in YAML corpus")
-    earlier_cases.update({f"{case['protocol']}/{case['name']}": case for case in upnp + stepped})
-    return earlier_cases
-
-
-def config_runs(cases):
-    """(machine, config, side, family) of every run a driver makes, in corpus order of the router setups
-    and configurations: one daemon per setup and configuration, then a run from each side and family
-    that has cases."""
-    runs = {}
-    for case in cases:
-        for family in case["families"]:
-            runs.setdefault((case_machine(case), case_config(case)), {}).setdefault((case_side(case), family), None)
-    return [(machine, config, side, family) for (machine, config), sides in runs.items()
-            for side, family in sorted(sides, key=lambda key: (CASE_SIDES.index(key[0]), key[1]))]
-
-
-def cases_of_run(cases, machine, config, side):
-    """The cases a daemon with this router setup and configuration runs from this side."""
-    return [case for case in cases if case_machine(case) == tuple(machine) and case_config(case) == tuple(config)
-            and case_side(case) == side]
-
-
-def option_status_sections(sections):
-    """The sections for the status report: a case's description starts with its configuration and side."""
-    return [dict(section, cases=[
-        dict(case, description=f"[{config_label(case_config(case))}; from {case_side(case)}] "
-                               f"{case.get('description', '')}".strip())
-        for case in section["cases"]]) for section in sections]
-
-
-def upnp_outcome(router, client, spec):
-    """The result of a UPnP SOAP request (upnp_request): SUCCESS or UPNP_<errorCode>; NO_LISTENER
-    when nothing accepts the TCP connection, NO_REPLY when it is closed or times out without an
-    HTTP response."""
-    try:
-        return upnp_request(router, client, spec)[0]
-    except ConnectionRefusedError:
-        return "NO_LISTENER"
-    except (http.client.RemoteDisconnected, ConnectionResetError, socket.timeout):
-        return "NO_REPLY"
-
-
-def lan_neighbour(client):
-    """An address beside the client on its LAN, for a mapping to another host."""
-    return str(ipaddress.ip_address(client) + 1)
-
-
-def run_upnp_case(sock, address, case):
-    """One UPnP request from the address the socket sends to `address` from, for that address or
-    (internal_client: neighbour) the next one on its LAN; a mapping it made is deleted again."""
-    spec = dict(case["request"], protocol_family="UPnP")
-    client = client_address(sock, address)
-    if spec.get("internal_client") == "neighbour":
-        client = lan_neighbour(client)
-    result = upnp_outcome(address[0], client, spec)
-    cleanup_error = None
-    if result == "SUCCESS" and spec["action"] == "AddPortMapping":
-        try:
-            upnp_request(address[0], client, cleanup_request(spec))
-        except Exception as error:     # reported after the result, which it must not hide
-            cleanup_error = error
-    assert result in case["expect"]["result"], \
-        f"UPnP {spec['action']} expected {' or '.join(case['expect']['result'])}, got {result}"
-    if cleanup_error is not None:
-        raise AssertionError(f"cleanup DeletePortMapping failed: {cleanup_error!r}") from cleanup_error
-
-
-def run_option_case(sock, address, case, call_dir=None, daemon_down=False):
-    """One case of a daemon_options corpus: a daemon that must not start, option steps, a UPnP
-    request, or a PCP / NAT-PMP case (run_case)."""
-    if case["expect"].get("kind") == "daemon_exits":
-        assert daemon_down, "the daemon started"
-        run_option_steps(sock, address, case, call_dir)     # the reason, from its log
-    elif daemon_down:
-        raise AssertionError("the daemon did not start")
-    elif case["request"]["kind"] == "option_steps":
-        run_option_steps(sock, address, case, call_dir)
-    elif case["request"]["kind"] == "upnp":
-        run_upnp_case(sock, address, case)
-    else:
-        run_case(sock, address, case, mutating=True)
-
-
-# The steps of a daemon_options case (request kind option_steps): checks that need more than one
-# request, or that look at the router. A router step goes through the driver, the only one that can
-# reach the container: the runner drops the command into a directory the driver watches
-# (router_call), as `ruleset`, `log`, `cat:PATH`, `restart`, `firewall-flush`, `wan-probe:PORT` or
-# `wan-reserved` (daemon_options/README.md).
-
-
-STEP_KINDS = frozenset({"natpmp_address", "natpmp_map", "pcp_map", "upnp_add", "upnp_get", "http_get", "soap",
-                        "router", "sleep", "ssdp", "msearch"})
-
-
-def check_text(where, text, step):
-    for wanted in step.get("contains", ()):
-        assert wanted in text, f"{where}: {wanted!r} not found in: {text[-400:]!r}"
-    for unwanted in step.get("absent", ()):
-        assert unwanted not in text, f"{where}: {unwanted!r} found"
-
-
-def check_step(where, step):
-    """A step is one kind from STEP_KINDS with its arguments."""
-    kinds = STEP_KINDS.intersection(step) if isinstance(step, dict) else ()
-    if len(kinds) != 1:
-        raise CorpusError(f"{where}: a step has one of {', '.join(sorted(STEP_KINDS))}")
-
-
-def natpmp_address_step(sock, address, spec):
-    response = exchange(sock, address, b"\x00\x00")
-    assert len(response) == 12 and response[1] == 128, f"bad public address response {response.hex()}"
-    fields = pcp_packet_encoding.parse_natpmp_response(response)
-    assert fields["result"] == spec.get("result", 0), f"NAT-PMP result {fields['result']}"
-    if spec.get("equals") == "@ROUTER_LAN4@":
-        assert fields["address"] == address[0], fields["address"]
-    elif "equals" in spec:
-        assert fields["address"] == spec["equals"], fields["address"]
-    if "epoch_below" in spec:
-        assert fields["epoch"] < spec["epoch_below"], f"epoch {fields['epoch']}"
-    if spec.get("epoch_is_uptime"):
-        with open("/proc/uptime", encoding="ascii") as uptime:
-            assert abs(float(uptime.read().split()[0]) - fields["epoch"]) < 60, f"epoch {fields['epoch']}"
-
-
-def natpmp_map_step(sock, address, spec):
-    opcode = 1
-    request = pcp_packet_encoding.natpmp_packet(opcode, spec["port"], spec["port"], spec.get("lifetime", 600))
-    response = exchange(sock, address, request)
-    # an error reply of the mapping opcodes is as long as a success
-    assert len(response) == 16 and response[1] == 128 + opcode, f"bad NAT-PMP map response {response.hex()}"
-    result = pcp_packet_encoding.parse_natpmp_response(response)["result"]
-    assert result == spec.get("result", 0), f"NAT-PMP map result {result}"
-
-
-def pcp_map_step(sock, address, spec):
-    client = client_address(sock, address)
-    request = {"pcp": "MAP", "lifetime": spec.get("lifetime", 600), "protocol": spec.get("protocol", "tcp"),
-               "internal_port": spec["port"], "suggested_external_port": spec["port"]}
-    packet = build_map_packet(client, request, {}, nonce_of(spec) if "nonce_hex" in spec else None)[0]
-    if spec.get("third_party") == "neighbour":
-        mapped = ipaddress.ip_address("::ffff:" + lan_neighbour(client))
-        packet += pcp_packet_encoding.pcp_option(pcp_packet_encoding.OPTIONS["THIRD_PARTY"], mapped.packed)
-    response = exchange(sock, address, packet)
-    assert len(response) >= pcp_packet_encoding.MAP_REQUEST_SIZE, f"bad PCP MAP response {response.hex()}"
-    fields = pcp_packet_encoding.parse_map_response(response)
-    assert fields["result"] == spec.get("result", 0), f"PCP result {fields['result']}"
-    if "external" in spec:
-        mapped = ipaddress.ip_address(fields["external_address"])
-        shown = str(mapped.ipv4_mapped or mapped)
-        assert shown == spec["external"], f"external address {shown}"
-
-
-def daemon_url(address, path, https_port=None):
-    """The URL of `path` on the daemon's HTTP port, or on its https_port."""
-    host = host_literal(address[0])
-    return f"https://{host}:{https_port}{path}" if https_port else f"http://{host}:{UPNP_HTTP_PORT}{path}"
-
-
-def http_get_step(address, spec):
-    """A GET on the HTTP port, or over TLS on `https_port`."""
-    url = daemon_url(address, spec.get("path", "/rootDesc.xml"), spec.get("https_port"))
-    return http_request(url)[2].decode("utf-8", "replace")
-
-
-def soap_step(address, spec, client=None, saved=None):
-    """A SOAP action that succeeds, with the out arguments in `values`. `args` are its arguments: the
-    value $client is the client's address and $NAME what an earlier step of the case saved. `save`
-    {NAME: argument} keeps an out argument in `saved` for the steps after it."""
-    saved = {} if saved is None else saved
-    args = [(name, client if value == "$client" else
-             saved[value[1:]] if str(value).startswith("$") else value)
-            for name, value in spec.get("args", {}).items()]
-    status, result = soap_call(daemon_url(address, spec["path"]), spec["service"], spec["action"], args)
-    assert status == 200 and isinstance(result, dict), f"{spec['action']}: HTTP {status}, {result!r}"
-    for name, argument in spec.get("save", {}).items():
-        saved[name] = result[argument]
-    for name, value in spec.get("values", {}).items():
-        assert result.get(name) == value, f"{spec['action']}: {name} is {result.get(name)!r}, not {value!r}"
-
-
-def upnp_get_step(address, spec):
-    status, result = soap_call(daemon_url(address, "/ctl/IPConn"), UPNP_SERVICE, "GetSpecificPortMappingEntry",
-                               [("NewRemoteHost", ""), ("NewExternalPort", spec["port"]), ("NewProtocol", "TCP")])
-    if spec.get("present", True):
-        assert status == 200 and "NewInternalClient" in result, f"mapping {spec['port']} is missing: {result!r}"
-    else:
-        assert isinstance(result, SoapFault) and result.code == 714, f"mapping {spec['port']} is not absent: {result!r}"
-
-
-def check_ssdp_messages(where, messages, spec, router):
-    """SSDP messages (receive_ssdp) against a step: between `min` and `max` of them, and with
-    location_host / source "@ROUTER_LAN4@", each one's LOCATION host and sender is the router's address."""
-    count = len(messages)
-    assert spec.get("min", 0) <= count <= spec.get("max", 10**6), f"{where}: {count} messages"
-    for message in messages:
-        if spec.get("location_host") == "@ROUTER_LAN4@":
-            host = urllib.parse.urlsplit(message["headers"].get("location", "")).hostname
-            assert host == router, f"{where}: LOCATION {message['headers'].get('location')!r}, not {router}"
-        if spec.get("source") == "@ROUTER_LAN4@":
-            assert message["source"] == router, f"{where}: sent from {message['source']}, not {router}"
-
-
-def ssdp_step(sock, address, spec):
-    """The ssdp:alive NOTIFYs seen on the IPv4 SSDP group on the client's LAN in `seconds`."""
-    with ssdp_notify_listener(client_address(sock, address)) as listener:
-        alive = receive_ssdp(listener, spec["seconds"], lambda _start, headers: headers.get("nts") == "ssdp:alive")
-    check_ssdp_messages(f"NOTIFYs in {spec['seconds']} s", alive, spec, address[0])
-
-
-def msearch_step(sock, address, spec):
-    """A unicast M-SEARCH from the client to the router's SSDP port and the responses to it."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as search:
-        search.bind((client_address(sock, address), 0))
-        replies = ssdp_msearch(search, (address[0], SSDP_PORT), spec.get("st", "upnp:rootdevice"),
-                               host=f"{address[0]}:{SSDP_PORT}")
-    check_ssdp_messages("M-SEARCH responses", replies, spec, address[0])
-
-
-def run_option_step(sock, address, step, call_dir, saved):
-    kind = next(iter(STEP_KINDS.intersection(step)))
-    spec = step[kind]
-    if kind == "natpmp_address":
-        natpmp_address_step(sock, address, spec)
-    elif kind == "natpmp_map":
-        natpmp_map_step(sock, address, spec)
-    elif kind == "pcp_map":
-        pcp_map_step(sock, address, spec)
-    elif kind == "upnp_add":
-        client = client_address(sock, address)
-        request = {"action": "AddPortMapping", "protocol": "tcp", "external_port": spec["port"],
-                   "internal_port": spec["port"], "lease_duration": spec.get("lease", 600)}
-        result = upnp_outcome(address[0], client, request)
-        assert result in spec.get("results", ["SUCCESS"]), f"UPnP add: {result}"
-    elif kind == "upnp_get":
-        upnp_get_step(address, spec)
-    elif kind == "http_get":
-        check_text("http_get", http_get_step(address, spec), spec)
-    elif kind == "soap":
-        soap_step(address, spec, client_address(sock, address), saved)
-    elif kind == "router":
-        check_text(spec["command"], router_call(call_dir, spec["command"]), spec)
-    elif kind == "sleep":
-        time.sleep(spec)
-    elif kind == "ssdp":
-        ssdp_step(sock, address, spec)
-    elif kind == "msearch":
-        msearch_step(sock, address, spec)
-
-
-def run_option_steps(sock, address, case, call_dir):
-    pcp_address = (address[0], pcp_packet_encoding.PCP_PORT)
-    saved = {}     # what the case's soap steps save, for its later steps only
-    for index, step in enumerate(case["request"]["steps"], 1):
-        try:
-            run_option_step(sock, pcp_address, step, call_dir, saved)
-        except AssertionError as error:
-            raise AssertionError(f"step {index}: {error}") from error
-        except Exception as error:     # what a malformed reply raises fails the case, not the run
-            raise AssertionError(f"step {index}: {error!r}") from error
-
-
-PERMISSION_LINE_PATTERN = re.compile(r'memcmp\(\s*name\s*,\s*"(allow|deny)"')
-
-
-def permission_line_kinds(options_c):
-    """The permission lines options.c parses apart from its option table (allow, deny)."""
-    with open(options_c, encoding="utf-8") as source:
-        return sorted(set(PERMISSION_LINE_PATTERN.findall(source.read())))
-
-
-def option_coverage(cases, option_names):
-    """(varied, untested): the options of option_names that a case config sets, and the others,
-    each sorted. A permission line (allow / deny) is not an option and counts in neither."""
-    varied = {line.split("=", 1)[0] for case in cases for line in case_config(case) if "=" in line}
-    return sorted(varied & set(option_names)), sorted(set(option_names) - varied)
-
-
-def option_coverage_line(cases, option_names, permission_kinds=()):
-    """The INFO line of a self-test: how many options of miniupnpd a case config varies, which ones
-    no case sets, and how many cases vary a permission line."""
-    varied, untested = option_coverage(cases, option_names)
-    permission_cases = sum(1 for case in cases if any(
-        line.split(" ", 1)[0] in permission_kinds for line in case_config(case)))
-    line = (f"INFO options: {len(varied)} of {len(option_names)} varied by a case ({', '.join(varied) or 'none'}); "
-            f"untested: {', '.join(untested) or 'none'}")
-    if permission_kinds:
-        line += f"; permission lines ({'/'.join(permission_kinds)}): varied by {permission_cases} case(s)"
-    return line

@@ -146,7 +146,7 @@ router_call() {
     wan-probe:*) wan_probe "${1#wan-probe:}" ;;
     # the WAN of the plan is public: this one is reserved, and SIGUSR1 has the daemon look at it again
     wan-reserved)
-      "$DOCKER" exec "$ROUTER" sh -c "ip address add 198.51.100.1/24 dev wan0 && ip address del $WAN4.1/24 dev wan0 && kill -USR1 1" &&
+      "$DOCKER" exec "$ROUTER" sh -c "ip address add $RESERVED_WAN4/24 dev wan0 && ip address del $WAN4.1/24 dev wan0 && kill -USR1 1" &&
         sleep 1 && echo changed ;;
     *) echo "unknown router command: $1" ;;
   esac
@@ -161,17 +161,12 @@ chmod 700 "$CALL_DIR"
 ) &
 CALL_LOOP=$!
 
-# start_router RUN-NUMBER MACHINE CONFIG-LINE...: a fresh router daemon with this router setup
-# (fixtures separated by commas, or -) and these configuration lines, ready when it listens (at
-# least one protocol is on). A daemon which exits fails the cases of the run; one which runs
-# without listening stops the whole run (harness_lost).
+# start_router RUN-NUMBER CONFIG-LINE...: a fresh router daemon with these configuration lines,
+# ready when it listens (at least one protocol is on). A daemon which exits fails the cases of
+# the run; one which runs without listening stops the whole run (harness_lost).
 start_router() {
   router_log=$RUN_DIR/daemon-$1.log
-  machine=$2
-  shift 2
-  # lan4-secondary-router: .253 of the LAN subnet comes first, so the LAN address is a secondary one
-  export PCP_TEST_LAN4_FIRST=
-  case ",$machine," in *,lan4-secondary-router,*) PCP_TEST_LAN4_FIRST=$LAN4.253 ;; esac
+  shift
   export PCP_TEST_EXTRA_CONF
   PCP_TEST_EXTRA_CONF=$(printf '%s\n' "$@" | tr + ' ' | sed -e "s/@WAN4@/$WAN4/g" -e "s/@LAN4@/$LAN4/g" -e "s/@LAN6@/$LAN6/g")
   e2e_compose up --detach --force-recreate --no-deps router >/dev/null 2>&1 ||
@@ -205,12 +200,11 @@ start_router() {
   return 1
 }
 
-# run_cases SIDE FAMILY DOWN MACHINE CONFIG-LINE...: the runner from the LAN client or a host on the WAN link
+# run_cases SIDE FAMILY CONFIG-LINE...: the runner from the LAN client or a host on the WAN link
 run_cases() {
   side=$1 family=$2
   down=$3
-  machine=$4
-  shift 4
+  shift 3
   if [ "$side" = lan ]; then
     runner_host=$RUNNER_LAN router4=$ROUTER_LAN4 router6=$ROUTER_LAN6
   else
@@ -219,20 +213,20 @@ run_cases() {
   host=$router4
   [ "$family" = ipv4 ] || host=$router6
   for line in "$@"; do set -- "$@" --config "$line"; shift; done
-  for fixture in $(printf '%s' "$machine" | tr , ' '); do
-    [ "$fixture" = - ] || set -- "$@" --machine "$fixture"
-  done
   for selected in $SELECTED_CASES; do set -- "$@" --case "$selected"; done
+  [ -z "$skip" ] || set -- "$@" "$skip"
   [ "$down" = 0 ] || set -- "$@" --daemon-down
   # the host's paths, so that the report names the data file relative to the repository
   "$DOCKER" exec --user "$(id -u):$(id -g)" "$runner_host" python3 "$DIR/run_daemon_options_cases.py" \
-    --router-call-dir "$CALL_DIR" --host "$host" --family "$family" --side "$side" --platform linux \
+    --router-call-dir "$CALL_DIR" --machines "$machines" --host "$host" --family "$family" --side "$side" --platform linux \
     --status-file "$STATUS_FILE" --status-data-file "$E2E_STATUS_DATA_FILE" \
     --run-info "daemon=${DAEMON_OPTIONS_DAEMON:-$(git -C "$ROOT" branch --show-current 2>/dev/null || echo unknown)}" \
     --run-info "router=Linux nftables (Docker)" "$@"
 }
 
-# the runs: SIDE FAMILY MACHINE CONFIG-LINE..., one daemon per setup and configuration (consecutive lines)
+# shellcheck source=/dev/null
+. "$DIR/docker-machines.sh"
+
 case_args=
 for selected in $SELECTED_CASES; do case_args="$case_args --case $selected"; done
 # shellcheck disable=SC2086
@@ -240,25 +234,29 @@ runs=$(python3 "$DIR/run_daemon_options_cases.py" --list-runs $case_args)
 [ -n "$runs" ] || { echo "No cases matched the selection." >&2; exit 1; }
 active=-
 number=0
-while read -r side family machine config; do
-  if [ "$machine $config" != "$active" ]; then
-    [ "$number" = 0 ] || "$DOCKER" logs "$ROUTER" > "$RUN_DIR/daemon-$number.log" 2>&1 || true
-    number=$((number + 1))
-    active="$machine $config"
-    label=${config:-fixture defaults}
-    [ "$machine" = - ] || label="$label; router: $machine"
-    echo "=== daemon $number: $label"
-    router_up=1
-    # shellcheck disable=SC2086
-    start_router "$number" "$machine" $config || router_up=0
+while read -r machines plan side family config; do
+  if [ "$machines $config" != "$active" ]; then
+    active="$machines $config"
+    skip=
+    if ! docker_machines "$plan"; then
+      skip=--skip-machines
+      router_up=1
+    else
+      [ "$number" = 0 ] || "$DOCKER" logs "$ROUTER" > "$RUN_DIR/daemon-$number.log" 2>&1 || true
+      number=$((number + 1))
+      echo "=== daemon $number: ${config:-fixture defaults}"
+      router_up=1
+      # shellcheck disable=SC2086
+      start_router "$number" $config || router_up=0
+    fi
   fi
   echo "--- from $side, $family"
   # shellcheck disable=SC2086
-  run_cases "$side" "$family" "$((1 - router_up))" "$machine" $config || STATUS=1
+  run_cases "$side" "$family" "$((1 - router_up))" $config || STATUS=1
 done <<EOF
 $runs
 EOF
-"$DOCKER" logs "$ROUTER" > "$RUN_DIR/daemon-$number.log" 2>&1 || true
+[ "$number" = 0 ] || "$DOCKER" logs "$ROUTER" > "$RUN_DIR/daemon-$number.log" 2>&1 || true
 echo "Status report: $STATUS_FILE; daemon logs: $RUN_DIR"
 e2e_result "$STATUS"
 exit "$STATUS"

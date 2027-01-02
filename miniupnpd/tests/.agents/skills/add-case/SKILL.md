@@ -29,5 +29,4 @@ Some `pcp_wire` cases need a different command in step 5:
 |---|---|
 | `profiles:` has only `port-set` or `port-set-limited` | `run-docker.sh --profile PROFILE --case NAME` |
 | `profiles:` has only `short-lifetime`, `min-lifetime-only` or `udplite` | `run-docker.sh` without `--case`. The driver starts the daemon for these profiles with a fixed list of cases, so add a new case to its `run_profile` line. |
-| `requires: [lease-restart]` | `run-docker.sh` without `--case` |
 | `families: [ipv6]` | `run-docker.sh --case NAME`. The driver exits with 1, because the IPv4 pass finds no case. Read the result line of the case, not the exit code. |

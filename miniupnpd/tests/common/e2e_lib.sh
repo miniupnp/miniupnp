@@ -20,10 +20,11 @@ e2e_timestamp_output() {
 }
 
 # e2e_address_plan SLOT: the addresses of one fixture, so fixtures run side by side (Docker refuses
-# networks whose subnets overlap: bridges share the routing table of the host). Slots 1-128; the slot
-# is the third octet of both /24s.
+# networks whose subnets overlap: bridges share the routing table of the host). Slots 1-128; the plan is
+# the slot entry of common/address-plan.yaml. Reads ROOT.
 # Sets LAN4 / WAN4 (the first three octets of the /24s), LAN6 / WAN6 (the /64 prefixes, ending in
-# "::"), LAN6_PREFIX / WAN6_PREFIX (the same without it) and SLOT_SSH_PORT. A host is "$LAN4.12" or "${LAN6}12"; the router is .1 / ::1 on both sides.
+# "::"), LAN6_PREFIX / WAN6_PREFIX (the same without it), RESERVED_WAN4 (a reserved WAN address) and
+# SLOT_SSH_PORT. A host is "$LAN4.12" or "${LAN6}12"; the router is .1 / ::1 on both sides.
 e2e_address_plan() {
   case "$1" in
     ''|*[!0-9]*) echo "unknown fixture slot: $1 (1-128)" >&2; exit 2 ;;
@@ -31,8 +32,13 @@ e2e_address_plan() {
   if [ "$1" -lt 1 ] || [ "$1" -gt 128 ]; then
     echo "unknown fixture slot: $1 (1-128)" >&2; exit 2
   fi
-  LAN4=172.28.$1; WAN4=6.18.$1    # public space, so the daemon sees a normal WAN address
-  LAN6=2001:db8:1:$1::; WAN6=2001:db8:9000:$1::
+  # the slot plan of address-plan.yaml, read once: reserve_slot tries one slot after the other
+  [ -n "${SLOT_PLAN:-}" ] || SLOT_PLAN=$(python3 "$ROOT/miniupnpd/tests/common/address_plan.py" slot) || exit 2
+  eval "$SLOT_PLAN"
+  LAN4=${LAN4%%\{slot\}*}$1${LAN4#*\{slot\}}; WAN4=${WAN4%%\{slot\}*}$1${WAN4#*\{slot\}}
+  LAN6=${LAN6%%\{slot\}*}$1${LAN6#*\{slot\}}; WAN6=${WAN6%%\{slot\}*}$1${WAN6#*\{slot\}}
+  SECOND_LAN4=${SECOND_LAN4%%\{slot\}*}$1${SECOND_LAN4#*\{slot\}}
+  SECOND_LAN6=${SECOND_LAN6%%\{slot\}*}$1${SECOND_LAN6#*\{slot\}}
   LAN6_PREFIX=${LAN6%::}; WAN6_PREFIX=${WAN6%::}
   SLOT_SSH_PORT=$((2230 + $1))
 }
@@ -280,9 +286,10 @@ e2e_output() {
   echo "Output: $E2E_OUTPUT_DIR (status.md, status-data.json, logs)"
 }
 
-# The suite of the functions below: E2E_RUNNER (default the pcp_e2e runner) in DIR, and
-# E2E_RUNNER_ARGS, a list of options for it (upnp_e2e: --build).
-E2E_RUNNER=${E2E_RUNNER:-run_pcp_e2e_cases.py}
+# The driver sets E2E_RUNNER to the runner in DIR and may set E2E_RUNNER_ARGS.
+e2e_require_runner() {
+  [ -n "${E2E_RUNNER:-}" ] || { echo "The driver must set E2E_RUNNER" >&2; exit 2; }
+}
 
 # e2e_compose ARGS: docker compose on common/compose.yaml, with the variables of the fixture. The
 # traffic agents have the profile "agents": a suite with peers sets COMPOSE_PROFILES=agents.
@@ -315,6 +322,19 @@ e2e_wait_upnp() {
     sleep 0.5
   done
   echo "miniupnpd did not answer on $2:5000" >&2
+  return 1
+}
+
+# e2e_wait_pcp CONTAINER [SINCE]: until the daemon in CONTAINER, started after the unix time SINCE,
+# listens for PCP and NAT-PMP; it restores its lease file before that.
+e2e_wait_pcp() {
+  for _attempt in $(seq 1 40); do
+    if "$DOCKER" logs --since "${2:-0}" "$1" 2>&1 | grep -q 'Listening for NAT-PMP/PCP traffic'; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "miniupnpd did not listen for PCP in $1" >&2
   return 1
 }
 
@@ -359,19 +379,23 @@ EOF
     daemon-chain-forward:*) daemon_chain_forward "${1#daemon-chain-forward:}" ;;
     admin-clear) admin_clear ;;
     lease-file) read_lease_files ;;
-    *) echo "unknown router command: $1" ;;
+    *) echo "unknown router command: $1"; return 1 ;;
   esac
 }
 
-# e2e_serve_router_calls DIRECTORY: answer the requests waiting there; false when there were none.
+# e2e_serve_router_calls DIRECTORY: answer the requests waiting there; false when there were none. The
+# answer of a command that failed is NAME.fail, so the runner does not take its error text as output.
 e2e_serve_router_calls() {
   calls_served=1
   for request in "$1"/*.req; do
     [ -e "$request" ] || continue
     router_command=$(cat "$request")
     rm -f "$request"
-    router_call "$router_command" > "${request%.req}.part" 2>&1 || true
-    mv "${request%.req}.part" "${request%.req}.resp"
+    if router_call "$router_command" > "${request%.req}.part" 2>&1; then
+      mv "${request%.req}.part" "${request%.req}.resp"
+    else
+      mv "${request%.req}.part" "${request%.req}.fail"
+    fi
     calls_served=0
   done
   return "$calls_served"
@@ -387,6 +411,15 @@ e2e_serve_runner() {
   done
 }
 
+# e2e_serve_process PID DIRECTORY: answer the router calls in DIRECTORY while the runner in the background,
+# process PID of this shell, runs; then its exit status.
+e2e_serve_process() {
+  while kill -0 "$1" 2>/dev/null; do
+    e2e_serve_router_calls "$2" || sleep 0.05
+  done
+  wait "$1"
+}
+
 # e2e_collect_runner LOG [CONTAINER]: the end of the runner container (default RUNNER): its exit status in
 # runner_exit, its log in LOG.
 e2e_collect_runner() {
@@ -396,21 +429,79 @@ e2e_collect_runner() {
   "$DOCKER" rm "$container" >/dev/null
 }
 
+# machine_extras PLAN [ENTRY ...]: the addresses that PLAN needs beyond the fixture, one "LINK IPV4 IPV6"
+# line each; false for a plan the fixture cannot build. The fixture has the caller LAN.2, the router LAN.1
+# and WAN.1, the endpoint WAN.2 and each ENTRY; PLAN must have them all. A router LAN address before LAN.1
+# is the first IPv4 address of the interface, so that LAN.1 is a secondary one: its link is
+# router:lan-first, and only one can come first. Reads LAN4, LAN6, WAN4, WAN6.
+machine_extras() {
+  machine_plan=$1; shift
+  set -- caller:lan:LAN.2 router:lan:LAN.1 router:wan:WAN.1 endpoint:wan:WAN.2 "$@"
+  for fixture in "$@"; do
+    case ",$machine_plan," in *,"$fixture",*) ;; *) return 1 ;; esac
+  done
+  lan_first=yes
+  for word in $(printf '%s' "$machine_plan" | tr , ' '); do
+    [ "$word" != router:lan:LAN.1 ] || lan_first=
+    case " $* " in *" $word "*) continue ;; esac
+    host=${word##*.}
+    case "$word:$lan_first" in
+      router:lan:LAN.*:yes) echo "router:lan-first $LAN4.$host ${LAN6}$host"; lan_first=no ;;
+      router:lan:LAN.*:no) return 1 ;;
+      caller:lan:LAN.*|router:lan:LAN.*) echo "${word%:*} $LAN4.$host ${LAN6}$host" ;;
+      router:wan:WAN.*) echo "router:wan $WAN4.$host ${WAN6}$host" ;;
+      *) return 1 ;;
+    esac
+  done
+  return 0
+}
+
+# wire_machines PLAN: true for a plan of the wire fixtures, which add at most one caller; sets second to
+# its host number (empty for none). Reads what machine_extras reads.
+wire_machines() {
+  second=
+  extras=$(machine_extras "$1") || return 1
+  case "$extras" in
+    '') ;;
+    *"
+"*) return 1 ;;
+    "caller:lan "*)
+      second=${extras#caller:lan }
+      second=${second%% *}
+      second=${second##*.} ;;
+    *) return 1 ;;
+  esac
+}
+
 # e2e_start_family FAMILY PART [RUNNER OPTION ...]: start the runner of FAMILY in the LAN container
 # RUNNER-FAMILY. It takes the selected cases of FAMILY, as the client .2 (::2); the container's address of
 # the other family is .4 (::4), so the runners of both families can run at once. Its log goes to
 # RUN_DIR/runner-FAMILYPART.log and its rows to results-FAMILYPART.tsv (e2e_end_family). Uses DIR,
-# E2E_RUNNER, E2E_RUNNER_ARGS, LAN, RUNNER; RUN_DIR is /out in the container.
+# E2E_RUNNER, E2E_RUNNER_ARGS, LAN, LAN4, LAN6, RUNNER, SELECTED_CASES; RUN_DIR is /out in the container.
+# E2E_ROUTE routes the caller to WAN4 / WAN6 (with E2E_CLIENT6, its NAT66 address); else second (from
+# wire_machines, empty for none) adds the second caller.
 e2e_start_family() {
+  e2e_require_runner
   family=$1 part=$2; shift 2
   if [ "$family" = ipv4 ]; then router=$LAN4.1 client=$LAN4.2 ip4=$LAN4.2 ip6=${LAN6}4
   else router=${LAN6}1 client=${LAN6}2 ip4=$LAN4.4 ip6=${LAN6}2; fi
+  route=""; extra=
+  if [ -n "${E2E_ROUTE:-}" ]; then
+    if [ "$family" = ipv4 ]; then route=$WAN4.0/24
+    else route=${WAN6}/64 extra=${E2E_CLIENT6:+$E2E_CLIENT6/64}; fi
+  elif [ -n "${second:-}" ]; then
+    if [ "$family" = ipv4 ]; then extra=$LAN4.$second/24
+    else extra=$LAN6$second/64; fi
+    set -- "$@" --second-client "${extra%/*}"
+  fi
   mkdir -p "$RUN_DIR/calls"
   chmod 777 "$RUN_DIR" "$RUN_DIR/calls"   # the runner may be another user
   for selected in $SELECTED_CASES; do set -- "$@" --case "$selected"; done
   # shellcheck disable=SC2086 # E2E_RUNNER_ARGS is a list of options
   "$DOCKER" run -d --name "$RUNNER-$family" --network "$LAN" --ip "$ip4" --ip6 "$ip6" --cap-add NET_ADMIN \
-    --volume "$ROOT/miniupnpd/tests:/pcp-tests:ro" --volume "$RUN_DIR:/out" --entrypoint python3 "$IMAGE" \
+    --volume "$ROOT/miniupnpd/tests:/pcp-tests:ro" --volume "$RUN_DIR:/out" --env "CLIENT_ROUTE=$route" \
+    --env "CLIENT_GATEWAY=$router" --env "PCP_TEST_SECOND_CLIENT_CIDR=$extra" \
+    --entrypoint sh "$IMAGE" /pcp-tests/common/docker/client-entrypoint.sh \
     "/pcp-tests/${DIR##*/}/$E2E_RUNNER" ${E2E_RUNNER_ARGS:-} --family "$family" --router "$router" \
     --client-address "$client" --router-call-dir /out/calls --results "/out/results-$family$part.tsv" \
     "$@" >/dev/null
@@ -432,27 +523,45 @@ e2e_end_family() {
   fi
 }
 
+# e2e_each_group PLANS FUNCTION [ARGUMENT ...]: FUNCTION MACHINES PLAN [ARGUMENT ...] for each machine
+# group of PLANS, the "MACHINES PLAN" lines of a runner's --list-machines. A FUNCTION records its own
+# failures: called in a condition, it would run without set -e.
+e2e_each_group() {
+  each_plans=$1 each_function=$2; shift 2
+  while read -r each_machines each_plan <&3; do  # fd 3: a command of FUNCTION, as ssh, may read stdin
+    [ -n "$each_machines" ] || continue
+    "$each_function" "$each_machines" "$each_plan" "$@"
+  done 3<<EOF
+$each_plans
+EOF
+}
+
 # e2e_run_family FAMILY [RUNNER OPTION ...]: the selected cases of FAMILY of an e2e corpus (pcp_e2e,
 # upnp_e2e) in one runner, with its router calls answered: the router's external address, the traffic
 # agents and the peer addresses come from the driver's external, unowned_ip, lanip, *_url and *_ip. The
 # driver's e2e_case_start and e2e_case_end take its steps around each case (router_call).
 e2e_run_family() {
+  e2e_require_runner
   family=$1; shift
-  e2e_start_family "$family" "" --route-through-router ${E2E_UPNP:+--enable-upnp} \
+  # shellcheck disable=SC2086
+  plans=$(python3 "$DIR/$E2E_RUNNER" --list-machines --family "$family" ${E2E_RUNNER_ARGS:-} ${E2E_UPNP:+--enable-upnp})
+  e2e_each_group "$plans" e2e_family_group "$@"
+}
+
+# e2e_family_group MACHINES PLAN [RUNNER OPTION ...]: one machine group of e2e_run_family.
+e2e_family_group() {
+  machines=$1 plan=$2; shift 2
+  skip=
+  # the traffic fixtures add the WAN peers .130 and .200 (e2e_traffic), and no machine
+  extras=$(machine_extras "$plan" endpoint:wan:WAN.130 endpoint:wan:WAN.200) && [ -z "$extras" ] || skip=--skip-machines
+  E2E_ROUTE=1 e2e_start_family "$family" "-$machines" --machines "$machines" ${skip:+"$skip"} ${E2E_UPNP:+--enable-upnp} \
     --external-address "$external" \
     --agent "allowed-peer=$allow_url" --agent "denied-peer=$deny_url" --agent "third-peer=$third_url" \
     --peer-address "allowed-peer=$allow_ip" --peer-address "denied-peer=$deny_ip" \
     --peer-address "third-peer=$third_ip" --peer-address "client=$lanip" \
     --peer-address "router-wan=$external" --peer-address "unowned-wan=$unowned_ip" "$@"
   e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-$family"
-  e2e_end_family "$family" ""
-}
-
-# e2e_wire_options FAMILY: the options of the upnp_wire runner: a second client address .3 (::3), which it
-# adds itself, and the LAN prefixes.
-e2e_wire_options() {
-  if [ "$1" = ipv4 ]; then second=$LAN4.3; else second=${LAN6}3; fi
-  echo "--second-client $second --interface eth0 --lan4 $LAN4 --lan6 $LAN6"
+  e2e_end_family "$family" "-$machines"
 }
 
 # e2e_run_families [RUNNER OPTION ...]: the selected cases of both families, with their router calls
@@ -460,19 +569,55 @@ e2e_wire_options() {
 # runs at that moment, so these run first, one family after the other (--restart-cases only); then the
 # other cases of both families at once (--restart-cases skip).
 e2e_run_families() {
+  e2e_require_runner
+  # shellcheck disable=SC2086
+  plans=$(python3 "$DIR/$E2E_RUNNER" --list-machines ${E2E_RUNNER_ARGS:-})
+  e2e_each_group "$plans" e2e_families_group "$@"
+}
+
+# e2e_families_group MACHINES PLAN [RUNNER OPTION ...]: one machine group of e2e_run_families.
+e2e_families_group() {
+  machines=$1 plan=$2; shift 2
+  skip=
+  wire_machines "$plan" || skip=--skip-machines
+  e2e_wire_group --machines "$machines" ${skip:+"$skip"} --interface eth0 --lan4 "$LAN4" --lan6 "$LAN6" "$@"
+}
+
+# vm_runs RUNNER_OPTION ...: the wire runner (the driver's runner function) of a VM driver for each machine group. Only a
+# caller in a jail (CLIENT_IF, FreeBSD) gets the second caller of a plan (bsd_machines); the OpenBSD runner
+# runs on the host, which cannot change the host bridge, so these groups are SKIP.
+vm_runs() {
+	group_status=0
+	plans=$(runner --list-machines "$@") || return 1
+	e2e_each_group "$plans" vm_group "$@"
+	return "$group_status"
+}
+
+# vm_group MACHINES PLAN RUNNER_OPTION ...: one machine group of vm_runs; a failed runner sets group_status.
+vm_group() {
+	machines=$1 plan=$2; shift 2
+	if ! wire_machines "$plan" || { [ -n "$second" ] && [ -z "${CLIENT_IF:-}" ]; }; then
+		runner --machines "$machines" --skip-machines "$@" || group_status=1
+		return 0
+	fi
+	[ -z "${CLIENT_IF:-}" ] || bsd_machines "$plan" || exit 1
+	runner --machines "$machines" ${second:+--second-client "$LAN4.$second"} "$@" || group_status=1
+}
+
+# e2e_wire_group RUNNER OPTION ...: the runners of one machine group of the wire suites, named by
+# machines: the cases that restart the daemon one family after the other, then the others of both families
+# at once. Uses what e2e_start_family uses.
+e2e_wire_group() {
   for family in ipv4 ipv6; do
-    # shellcheck disable=SC2046 # e2e_wire_options is a list of options
-    e2e_start_family "$family" -restart --restart-cases only $(e2e_wire_options "$family") "$@"
+    e2e_start_family "$family" "-$machines-restart" --restart-cases only "$@"
     e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-$family"
-    e2e_end_family "$family" -restart
+    e2e_end_family "$family" "-$machines-restart"
   done
-  # shellcheck disable=SC2046 # e2e_wire_options is a list of options
-  e2e_start_family ipv4 "" --restart-cases skip $(e2e_wire_options ipv4) "$@"
-  # shellcheck disable=SC2046
-  e2e_start_family ipv6 "" --restart-cases skip $(e2e_wire_options ipv6) "$@"
+  e2e_start_family ipv4 "-$machines" --restart-cases skip "$@"
+  e2e_start_family ipv6 "-$machines" --restart-cases skip "$@"
   e2e_serve_runner "$RUN_DIR/calls" "$RUNNER-ipv4" "$RUNNER-ipv6"
-  e2e_end_family ipv4 ""
-  e2e_end_family ipv6 ""
+  e2e_end_family ipv4 "-$machines"
+  e2e_end_family ipv6 "-$machines"
 }
 
 # e2e_check_selection RESULTS: a run that ran no case, or not a selected one, failed.
@@ -494,6 +639,7 @@ e2e_check_selection() {
 # the PCP tests share (one column per platform: E2E_PLATFORM), and print the summary.  The KEY=VALUEs
 # are added to what the report says about the run.  Needs python3 with PyYAML on the host.
 e2e_write_report() {
+  e2e_require_runner
   artifacts=$1; shift
   PASS_TOTAL=$(awk -F '\t' '$4 == "PASS" { n++ } END { print n+0 }' "$RESULTS_FILE")
   FAIL_TOTAL=$(awk -F '\t' '$4 == "FAIL" { n++ } END { print n+0 }' "$RESULTS_FILE")

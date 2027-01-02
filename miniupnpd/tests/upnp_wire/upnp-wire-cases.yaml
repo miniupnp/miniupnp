@@ -119,6 +119,14 @@ defs:
     Protocol: 17
     LeaseTime: 3600
 
+machines:
+  default:
+    caller: { interfaces: { lan: { addresses: [LAN.2] } } }
+    router: { interfaces: { lan: { addresses: [LAN.1] }, wan: { addresses: [WAN.1] } } }
+    endpoint: { interfaces: { wan: { addresses: [WAN.2] } } }
+  two-clients:
+    extends: default
+    caller: { interfaces: { lan: { addresses: [LAN.2, LAN.3] } } }
 sections:
   - name: SSDP
     description: Discovery (UDA-1.1 §1). M-SEARCH for each search target of the build, malformed searches
@@ -1868,7 +1876,7 @@ sections:
         ref: "WANIPC2 §2.5.18"
         families: ["ipv4"]
         builds: ["igd2"]
-        requires: ["second-client"]
+        machines: two-clients
         description: "A delete of a mapping of another client gets 606 and the mapping stays."
         steps:
           - {"kind": "soap", "client": "second", "action": "AddPortMapping", "args": {"NewRemoteHost": "", "NewProtocol": "UDP", "NewInternalClient": "$client2", "NewEnabled": 1, "NewPortMappingDescription": "upnp-wire", "NewLeaseDuration": 3600, "NewExternalPort": 43102, "NewInternalPort": 43102}, "expect": {"status": 200}}
@@ -1905,7 +1913,7 @@ sections:
         ref: "WANIPC2 §2.5.19"
         families: ["ipv4"]
         builds: ["igd2"]
-        requires: ["second-client"]
+        machines: two-clients
         description: "In secure mode a range deletes the sender's mappings and keeps those of another client."
         steps:
           - {"kind": "soap", "action": "AddPortMapping", "args": {"NewRemoteHost": "", "NewProtocol": "UDP", "NewInternalClient": "$client", "NewEnabled": 1, "NewPortMappingDescription": "t", "NewLeaseDuration": 0, "NewExternalPort": 43122, "NewInternalPort": 43122}, "expect": {"status": 200}}
@@ -1920,7 +1928,7 @@ sections:
         ref: "WANIPC2 §2.5.19"
         families: ["ipv4"]
         builds: ["igd2"]
-        requires: ["second-client"]
+        machines: two-clients
         description: "In secure mode a range with only another client's mappings gets 606."
         steps:
           - {"kind": "soap", "client": "second", "action": "AddPortMapping", "args": {"NewRemoteHost": "", "NewProtocol": "UDP", "NewInternalClient": "$client2", "NewEnabled": 1, "NewPortMappingDescription": "t", "NewLeaseDuration": 0, "NewExternalPort": 43124, "NewInternalPort": 43124}, "expect": {"status": 200}}
@@ -1948,7 +1956,7 @@ sections:
         ref: "WANIPC2 §2.5.19"
         families: ["ipv4"]
         builds: ["igd2"]
-        requires: ["second-client"]
+        machines: two-clients
         description: "NewManage 0 leaves the mappings of another client."
         steps:
           - {"kind": "soap", "client": "second", "action": "AddPortMapping", "args": {"NewRemoteHost": "", "NewProtocol": "UDP", "NewInternalClient": "$client2", "NewEnabled": 1, "NewPortMappingDescription": "upnp-wire", "NewLeaseDuration": 3600, "NewExternalPort": 43100, "NewInternalPort": 43100}, "expect": {"status": 200}}
@@ -2021,7 +2029,7 @@ sections:
         ref: "WANIPC2 §2.5.21"
         families: ["ipv4"]
         builds: ["igd2"]
-        requires: ["second-client"]
+        machines: two-clients
         description: "NewManage 0 lists only the mappings of the caller."
         steps:
           - {"kind": "soap", "client": "second", "action": "AddPortMapping", "args": {"NewRemoteHost": "", "NewProtocol": "UDP", "NewInternalClient": "$client2", "NewEnabled": 1, "NewPortMappingDescription": "upnp-wire", "NewLeaseDuration": 3600, "NewExternalPort": 43103, "NewInternalPort": 43103}, "expect": {"status": 200}}
@@ -2690,7 +2698,7 @@ sections:
       - name: wanipc1-2.4.16-must-conflict-other-client
         ref: {igd1: "WANIPC1 §2.4.16", igd2: "WANIPC2 §2.5.16"}
         families: ["ipv4"]
-        requires: ["second-client"]
+        machines: two-clients
         description: "A port another client holds gets 718."
         steps:
           - {"kind": "soap", "client": "second", "action": "AddPortMapping", "args": {"NewRemoteHost": "", "NewProtocol": "UDP", "NewInternalClient": "$client2", "NewEnabled": 1, "NewPortMappingDescription": "upnp-wire", "NewLeaseDuration": 3600, "NewExternalPort": 43105, "NewInternalPort": 43105}, "expect": {"status": 200}}
@@ -2710,7 +2718,7 @@ sections:
       - name: wanipc1-2.4.16-impl-companion-port-other-client
         ref: {igd1: "WANIPC1 §2.4.16", igd2: "WANIPC2 §2.5.16"}
         families: ["ipv4"]
-        requires: ["second-client"]
+        machines: two-clients
         description: "An external port another client maps on the other transport is reserved for it (718)."
         steps:
           - {"kind": "soap", "client": "second", "action": "AddPortMapping", "args": {"NewRemoteHost": "", "NewProtocol": "TCP", "NewInternalClient": "$client2", "NewEnabled": 1, "NewPortMappingDescription": "t", "NewLeaseDuration": 0, "NewExternalPort": 43120, "NewInternalPort": 43120}, "expect": {"status": 200}}

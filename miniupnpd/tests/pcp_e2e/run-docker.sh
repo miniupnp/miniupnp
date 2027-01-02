@@ -11,6 +11,7 @@ set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../../.." && pwd)
 DIR=$ROOT/miniupnpd/tests/pcp_e2e
+E2E_RUNNER=run_pcp_e2e_cases.py
 DOCKER=${DOCKER:-docker}
 SUFFIX=$$
 KEEP=${PCP_E2E_KEEP:-0}
@@ -64,16 +65,31 @@ trap 'exit 143' TERM
 
 e2e_tools_image
 e2e_build_daemon
-e2e_compose up --detach --quiet-pull >/dev/null
-"$DOCKER" exec "$ROUTER" ip -6 address replace fd42:1::1/64 dev eth0 nodad
+# The router's NAT66 address and policy, after a start or a restart of its container (SINCE of
+# e2e_wait_pcp).
+router_setup() {
+  "$DOCKER" exec "$ROUTER" ip -6 address replace fd42:1::1/64 dev eth0 nodad || return 1
+  e2e_wait_pcp "$ROUTER" "$@" || return 1
+  sleep 2 # the DAD of the link-local addresses, which IPv6 forwarding needs for neighbor discovery
+  e2e_router_policy "$ROUTER"
+}
 
+e2e_compose up --detach --quiet-pull >/dev/null
 e2e_wait_agent "$ALLOW"
-sleep 2
-e2e_router_policy "$ROUTER"
+router_setup
 RESULTS_FILE=$RUN_DIR/results.tsv
 : > "$RESULTS_FILE"
 "$DOCKER" logs --timestamps "$ROUTER" > "$RUN_DIR/daemon-start.log" 2>&1 || true
 echo "Daemon startup log: $RUN_DIR/daemon-start.log"
+
+restart_daemon() {
+  if [ "${PCP_E2E_BREAK_RESTART:-0}" = 1 ]; then
+    "$DOCKER" exec "$ROUTER" rm -f /var/lib/miniupnpd/miniupnpd.leases /var/lib/miniupnpd/miniupnpd.leases6 || return 1
+  fi
+  restarted=$(date +%s)
+  "$DOCKER" restart "$ROUTER" || return 1
+  router_setup "$restarted"
+}
 
 snapshot_daemon_state() {
   state_file=$1
@@ -162,6 +178,7 @@ admin_clear() {
     echo ok
   '
 }
+
 
 lose_rules() {
   "$DOCKER" exec "$ROUTER" sh -c '
@@ -263,7 +280,7 @@ run_family() {
 
   active_section=
   active_section_nat66=0
-  e2e_run_family "$family" --nat66-client fd42:1::2 --nat66-router fd42:1::1
+  E2E_CLIENT6=fd42:1::2 e2e_run_family "$family" --nat66-client fd42:1::2 --nat66-router fd42:1::1
   if [ "$active_section_nat66" = 1 ]; then
     set_nat66 0
   fi

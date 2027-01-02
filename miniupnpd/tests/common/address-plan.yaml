@@ -1,0 +1,25 @@
+# The addresses of the test fixtures, read with address_plan.py. The corpus names hosts only (LAN.N,
+# WAN.N): CODING_STANDARD.md, "Machine setup". lan4 and wan4 are the first three octets, lan6 and wan6
+# the prefix up to "::"; host N is "$LAN4.N" or "${LAN6}N", the router is host 1 on both sides.
+
+# A Docker or VM slot (e2e_address_plan in e2e_lib.sh; a VM of freebsd_vm.sh gets its slot as
+# PCP_TEST_SLOT); {slot} is the slot number, 1-128. The WAN is public space, so the daemon sees a
+# normal WAN address.
+slot:
+  lan4: 172.28.{slot}
+  wan4: 6.18.{slot}
+  lan6: "2001:db8:1:{slot}::"
+  wan6: "2001:db8:9000:{slot}::"
+  # TEST-NET-2: a WAN address the daemon's reserved-address check refuses (ext_allow_private_ipv4)
+  reserved_wan4: 198.51.100.1
+  # a second LAN of the router, as lan4 and lan6 (pcp_wire/freebsd/setup.sh: the startup
+  # announcements must reach every LAN)
+  second_lan4: 172.29.{slot}
+  second_lan6: "2001:db8:2:{slot}::"
+
+# The self-tests of the shell helpers, in the documentation ranges.
+self-test:
+  lan4: 192.0.2
+  lan6: "2001:db8:1::"
+  wan4: 198.51.100
+  wan6: "2001:db8:2::"

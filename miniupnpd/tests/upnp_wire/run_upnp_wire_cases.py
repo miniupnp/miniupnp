@@ -10,7 +10,6 @@ import argparse
 import os
 import re
 import socket
-import subprocess
 import sys
 
 # python3 -I leaves the directory of the script off sys.path: add common/ beside it
@@ -26,6 +25,7 @@ from lib_test import (  # noqa: E402
     check_report_columns,
     fill_placeholders,
     flatten_cases,
+    second_caller,
     host_literal,
     load_yaml,
     print_build_runs,
@@ -93,7 +93,7 @@ def validate(corpus):
         for step in case["steps"] + case.get("cleanup", []):
             assert step.get("kind") in ("ssdp", "ssdp-listen", "http", "soap", "subscribe", "notify-wait",
                                         "restart", "upnp-lease", "wait"), f"{where}: unknown step kind {step.get('kind')}"
-        assert set(case.get("requires", [])) <= {"restart", "lease-file", "strict", "second-client",
+        assert set(case.get("requires", [])) <= {"restart", "lease-file", "strict",
                                                  "remote-host-name"}, f"{where}: unknown requires"
         assert case.get("strict_path", True) is True, f"{where}: strict_path is true or absent"
         assert not ("strict_path" in case and "strict" in case.get("requires", [])), (
@@ -157,7 +157,7 @@ def selected_cases(corpus, args):
 
 def missing_requirement(args):
     def reason(case, _outcomes):
-        if "second-client" in case.get("requires", []) and not args.second_client:
+        if second_caller(case) and not args.second_client:
             return "requires a second LAN address (--second-client)"
         if "strict" in case.get("requires", []) and not args.strict:
             return "requires a build with UPNP_STRICT (configure --strict)"
@@ -217,13 +217,8 @@ def self_test(corpus):
 def run_selected(corpus, args, cases):
     variables = build_variables(corpus, args)
     lease = LeaseSource(files=args.lease_file, call_dir=args.router_call_dir if args.lease_file_call else None)
-    if args.second_client:
-        prefix = "/64" if ":" in args.second_client else "/24"
-        subprocess.run(["ip", "address", "add", args.second_client + prefix, "dev", args.interface,
-                        # deprecated: only a step that binds it uses it, not the default source of the runner
-                        *(["nodad", "preferred_lft", "0"] if ":" in args.second_client else [])], check=True)
     outcomes = run_cases(cases, lambda case: run_case(case, variables, lease), skip=missing_requirement(args),
-                         failures=(Exception,), timestamps=True)
+                         timestamps=True)
     if args.results:
         write_results_tsv(args.results, args.family, cases, outcomes)
     return outcomes
@@ -234,7 +229,7 @@ def main():
     add_corpus_arguments(parser, CORPUS, "print the cases of --build and --family")
     parser.add_argument("--router", default="172.28.61.1", help="the daemon's LAN address of --family")
     parser.add_argument("--client-address", default="172.28.61.2", help="this client's LAN address of --family")
-    parser.add_argument("--second-client", help="a second LAN address of --interface, added by this runner")
+    parser.add_argument("--second-client", help="a second LAN address")
     parser.add_argument("--interface", help="the LAN interface (the IPv6 multicast scope)")
     parser.add_argument("--family", choices=("ipv4", "ipv6"), default="ipv4")
     parser.add_argument("--build", default="igd2", help="the daemon build: igd1, igd2, igd1-light or igd2-desc-v1")
