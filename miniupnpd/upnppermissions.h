@@ -18,6 +18,9 @@
 #include <regex.h>
 #endif
 
+extern uint16_t default_min_port;
+extern uint16_t default_max_port;
+
 /*! \file upnppermissions.h
  * \brief permissions for allowed or forbidden port mappings
  *

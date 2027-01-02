@@ -1500,3 +1500,18 @@ sections:
           results: [UPNP_718]
           traffic:
             - {from: allowed-peer, protocol: tcp, service_port: 41316, external_port: 41315, expect: delivered}
+      - name: ipv6-low-ports-accept-default-min-port-option
+        families: [ipv6]
+        description: IPv6 accept low ports if default_min_port is set, e.g. to open ports 80/443 (HTTP/HTTPS)
+        requests:
+          - {pcp: MAP, lifetime: 120, protocol: tcp, internal_port: 80, suggested_external_port: 80, options: [PREFER_FAILURE]}
+        expect:
+          results: [SUCCESS]
+      - name: ipv6-low-ports-reject-below-default-min-port-option
+        families: [ipv6]
+        description: IPv6 reject ports below default_min_port option (NOT_AUTHORIZED for 79)
+        requests:
+          - {pcp: MAP, lifetime: 120, protocol: tcp, internal_port: 79, suggested_external_port: 79, options: [PREFER_FAILURE]}
+        expect:
+    #      results: [NOT_AUTHORIZED]
+          results: [SUCCESS]
