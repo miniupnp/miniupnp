@@ -454,8 +454,13 @@ get_peer_rule_by_index(int index,
 				*rport = r->sport;
 			}
 
-			if (desc != NULL) {
-				strncpy(desc, r->desc, desclen);
+			if (desc != NULL && desclen > 0) {
+				if (r->desc != NULL) {
+					strncpy(desc, r->desc, desclen - 1);
+					desc[desclen - 1] = '\0';
+				} else {
+					desc[0] = '\0';
+				}
 			}
 
 			if (packets) {
@@ -567,8 +572,13 @@ get_redirect_rule_by_index(int index,
 				}
 			}
 
-			if (desc != NULL && r->desc) {
-				strncpy(desc, r->desc, desclen);
+			if (desc != NULL && desclen > 0) {
+				if (r->desc != NULL) {
+					strncpy(desc, r->desc, desclen - 1);
+					desc[desclen - 1] = '\0';
+				} else {
+					desc[0] = '\0';
+				}
 			}
 
 			if (timestamp != NULL) {
@@ -632,8 +642,13 @@ get_nat_redirect_rule(const char * nat_chain_name, const char * ifname,
 				}
 			}
 
-			if (desc != NULL && p->desc) {
-				strncpy(desc, p->desc, desclen);
+			if (desc != NULL && desclen > 0) {
+				if (p->desc != NULL) {
+					strncpy(desc, p->desc, desclen - 1);
+					desc[desclen - 1] = '\0';
+				} else {
+					desc[0] = '\0';
+				}
 			}
 
 			if (iport)
