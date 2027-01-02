@@ -16,8 +16,8 @@ mkdir -p "$OUT"
 SAN=${SANITIZER_FLAGS:--fsanitize=address,undefined -fno-sanitize-recover=undefined}
 ENGINE=${LIB_FUZZING_ENGINE:--fsanitize=fuzzer}
 CF="${CFLAGS:--g -O1} -D_GNU_SOURCE -I. -Wno-unused-parameter"
-HTTP_SRC="upnphttp.c upnpsoap.c upnpreplyparse.c minixml.c upnputils.c upnpglobalvars.c upnppermissions.c upnpdescgen.c"
-PCP_SRC="pcpserver.c natpmp.c pcplearndscp.c upnputils.c upnpglobalvars.c upnppermissions.c"
+HTTP_SRC="upnphttp.c upnpsoap.c upnpreplyparse.c minixml.c upnputils.c upnpglobalvars.c upnppermissions.c upnpdescgen.c minirandom.c"
+PCP_SRC="pcpserver.c natpmp.c pcplearndscp.c upnputils.c upnpglobalvars.c upnppermissions.c minirandom.c"
 WRAP="-Wl,--wrap=recv,--wrap=send,--wrap=close"
 LIBS="-luuid -lssl -lcrypto"
 

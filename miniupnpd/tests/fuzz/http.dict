@@ -1,5 +1,5 @@
-t0="\r\n\r\n"
-t1=" HTTP/1.1\r\n"
+t0="\x0D\x0A\x0D\x0A"
+t1=" HTTP/1.1\x0D\x0A"
 t2="\x22"
 t3="#"
 t4="&amp;"

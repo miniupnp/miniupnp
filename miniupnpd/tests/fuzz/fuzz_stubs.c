@@ -20,8 +20,18 @@
 
 #include "config.h"
 #include "upnpglobalvars.h"
+/* the headers of the stubbed functions, so that the compiler rejects a stub with an outdated prototype */
+#include "asyncsendto.h"
+#include "commonrdr.h"
+#include "getconnstatus.h"
+#include "getifaddr.h"
 #include "getifstats.h"
+#include "getroute.h"
+#include "portinuse.h"
+#include "upnpevents.h"
 #include "upnppermissions.h"
+#include "upnppinhole.h"
+#include "upnpredirect.h"
 
 static struct lan_addr_s lan;
 unsigned int fuzz_num_perm;	/* number of permission rules loaded by fuzz_init() */
@@ -108,13 +118,25 @@ int upnp_get_redirection_infos_by_index(int idx, unsigned short *ep, char *pr, u
 	if (pr) memcpy(pr, T[idx].proto, 4);
 	return fill(idx, iport, iaddr, iaddrlen, desc, desclen, rhost, rhostlen, ld);
 }
-unsigned short *upnp_get_portmappings_in_range(unsigned short s, unsigned short e, const char *pr, unsigned int *n)
+int upnp_get_redirection_infos_by_ituple(unsigned short iport, const char *iaddr, int proto, unsigned short *ep,
+                                         char *desc, int desclen, char *rhost, int rhostlen, unsigned int *ld)
+{
+	for (int k = 0; k < NT; k++)
+		if (T[k].iport == iport && proto == (strcmp(T[k].proto, "TCP") == 0 ? IPPROTO_TCP : IPPROTO_UDP)
+		    && strcmp(iaddr, T[k].iaddr) == 0) {
+			*ep = T[k].eport;
+			return fill(k, NULL, NULL, 0, desc, desclen, rhost, rhostlen, ld);
+		}
+	return -1;
+}
+unsigned short *upnp_get_portmappings_in_range(unsigned short s, unsigned short e, const char *pr, in_addr_t ia, unsigned int *n)
 {
 	unsigned short *a = malloc(NT * sizeof(*a));
 	*n = 0;
 	if (!a) return NULL;
 	for (int k = 0; k < NT; k++)
-		if (T[k].eport >= s && T[k].eport <= e && pr && strcmp(pr, T[k].proto) == 0) a[(*n)++] = T[k].eport;
+		if (T[k].eport >= s && T[k].eport <= e && pr && strcmp(pr, T[k].proto) == 0
+		    && (ia == 0 || ia == inet_addr(T[k].iaddr))) a[(*n)++] = T[k].eport;
 	return a;
 }
 
@@ -188,7 +210,7 @@ int port_in_use(const char *ifn, unsigned port, int proto, const char *ia, unsig
 int upnp_find_inboundpinhole(const char *ra, unsigned short rp, const char *ia, unsigned short ip, int pr,
                              char *de, int dl, unsigned int *lt)
 { (void)ra; (void)rp; (void)ia; (void)pr; if (ip != 22) return -2; if (de) snprintf(de, dl, "pinhole"); if (lt) *lt = 100; return 7; }
-int sendto_or_schedule(int s, const void *b, size_t n, int f, const struct sockaddr *d, socklen_t l)
-{ (void)s; (void)f; (void)d; (void)l; volatile unsigned char x = 0; for (size_t i = 0; i < n; i++) x ^= ((const unsigned char *)b)[i]; return (int)n; }
-int sendto_or_schedule2(int s, const void *b, size_t n, int f, const struct sockaddr *d, socklen_t l, const struct sockaddr_in6 *src)
+ssize_t sendto_or_schedule(int s, const void *b, size_t n, int f, const struct sockaddr *d, socklen_t l)
+{ (void)s; (void)f; (void)d; (void)l; volatile unsigned char x = 0; for (size_t i = 0; i < n; i++) x ^= ((const unsigned char *)b)[i]; return (ssize_t)n; }
+ssize_t sendto_or_schedule2(int s, const void *b, size_t n, int f, const struct sockaddr *d, socklen_t l, const struct sockaddr_in6 *src)
 { (void)src; return sendto_or_schedule(s, b, n, f, d, l); }
