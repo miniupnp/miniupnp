@@ -1066,12 +1066,12 @@ ProcessSSDPData(int s, const char *bufr, int n,
 		return;
 	}
 
-	if(memcmp(bufr, "NOTIFY", 6) == 0)
+	if(n >= 6 && memcmp(bufr, "NOTIFY", 6) == 0)
 	{
 		/* ignore NOTIFY packets. We could log the sender and device type */
 		return;
 	}
-	else if(memcmp(bufr, "M-SEARCH", 8) == 0)
+	else if(n >= 8 && memcmp(bufr, "M-SEARCH", 8) == 0)
 	{
 		i = 0;
 		while(i < n)
