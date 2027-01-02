@@ -23,6 +23,13 @@
 extern "C" {
 #endif
 
+struct timeval;
+int upnp_gettimeofday(struct timeval * tv);
+
+/* The address that this computer uses for the internet. Sends nothing.
+ * Return 0 when there is none. */
+int upnp_getlocaladdr(int ipv6, char * addr, int len);
+
 #if !(defined(_WIN32) || defined(__amigaos__) || defined(__amigaos4__))
 
 MINIUPNP_LIBSPEC struct UPNPDev *

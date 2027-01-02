@@ -34,6 +34,9 @@
     <ClCompile Include="..\upnpcommands.c">
       <Filter>sources</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\upnpmapping.c">
+      <Filter>sources</Filter>
+    </ClCompile>
     <ClCompile Include="..\upnpdev.c">
       <Filter>sources</Filter>
     </ClCompile>
@@ -79,6 +82,9 @@
       <Filter>headers</Filter>
     </ClInclude>
     <ClInclude Include="..\upnpcommands.h">
+      <Filter>headers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\include\upnpmapping.h">
       <Filter>headers</Filter>
     </ClInclude>
     <ClInclude Include="..\upnpdev.h">

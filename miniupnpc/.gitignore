@@ -41,5 +41,6 @@ testaddr_is_reserved
 validateaddr_is_reserved
 testupnpcommands
 validateupnpcommands
+validateupnpmapping
 wingenminiupnpcstrings
 doxygen/

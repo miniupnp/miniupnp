@@ -279,6 +279,39 @@ const struct {
 };
 
 /**
+ * put the HTTP headers before a XML body.
+ * return a malloc'ed buffer
+ */
+static char * build_xml_response(const char * status, const char * body,
+                                 size_t * response_len)
+{
+	size_t buffer_length = strlen(body) + 256;
+	char * response_buffer = malloc(buffer_length);
+
+	if(response_buffer == NULL)
+		return NULL;
+	*response_len = snprintf(response_buffer, buffer_length,
+	                         "HTTP/1.1 %s\r\n"
+	                         "Server: minihttptestserver\r\n"
+	                         "Content-Type: text/xml; charset=\"utf-8\"\r\n"
+	                         "Content-Length: %d\r\n"
+	                         "\r\n"
+	                         "%s",
+	                         status, (int)strlen(body), body);
+	return response_buffer;
+}
+
+/* root description of the fake IGD: both services have /ctl as controlURL */
+static const char ctl_description[] =
+	"<?xml version=\"1.0\"?>\r\n"
+	"<root xmlns=\"urn:schemas-upnp-org:device-1-0\"><device><serviceList>"
+	"<service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:2"
+	"</serviceType><controlURL>/ctl</controlURL></service>"
+	"<service><serviceType>urn:schemas-upnp-org:service:WANIPv6FirewallControl:1"
+	"</serviceType><controlURL>/ctl</controlURL></service>"
+	"</serviceList></device></root>\r\n";
+
+/**
  * build the reply of a fake IGD control point to a SOAP request.
  * The action comes from the SOAPAction header, the arguments
  * that change the reply from the request body.
@@ -293,8 +326,6 @@ char * build_ctl_response(const char * request, size_t * response_len)
 	int error = 0;
 	char body[1024];
 	int body_len;
-	char * response_buffer;
-	size_t buffer_length;
 
 	p = strstr(request, "SOAPAction: \"");
 	if(p == NULL ||
@@ -307,6 +338,8 @@ char * build_ctl_response(const char * request, size_t * response_len)
 	   || 0 == strcmp(action, "DeletePortMappingRange")
 	   || 0 == strcmp(action, "UpdatePinhole")) {
 		/* no output argument */
+	} else if(0 == strcmp(action, "GetExternalIPAddress")) {
+		args = "<NewExternalIPAddress>203.0.113.1</NewExternalIPAddress>";
 	} else if(0 == strcmp(action, "AddAnyPortMapping")) {
 		args = "<NewReservedPort>1001</NewReservedPort>";
 	} else if(0 == strcmp(action, "DeletePortMapping")) {
@@ -363,20 +396,8 @@ char * build_ctl_response(const char * request, size_t * response_len)
 	if(body_len < 0 || (size_t)body_len >= sizeof(body))
 		return NULL;
 
-	buffer_length = body_len + 256;
-	response_buffer = malloc(buffer_length);
-	if(response_buffer == NULL)
-		return NULL;
-	*response_len = snprintf(response_buffer, buffer_length,
-	                         "HTTP/1.1 %s\r\n"
-	                         "Server: minihttptestserver\r\n"
-	                         "Content-Type: text/xml; charset=\"utf-8\"\r\n"
-	                         "Content-Length: %d\r\n"
-	                         "\r\n"
-	                         "%s",
-	                         error ? "500 Internal Server Error" : "200 OK",
-	                         body_len, body);
-	return response_buffer;
+	return build_xml_response(error ? "500 Internal Server Error" : "200 OK",
+	                          body, response_len);
 }
 
 /**
@@ -495,7 +516,8 @@ void handle_http_connection(int c)
 	}
 
 	/* check if the request method is allowed */
-	if(0 != strcmp(request_method, mode == MODE_CTL ? "POST" : "GET")) {
+	if(0 != strcmp(request_method, "GET") &&
+	   (mode != MODE_CTL || 0 != strcmp(request_method, "POST"))) {
 		const char response405[] = "HTTP/1.1 405 Method Not Allowed\r\n"
 		                           "Allow: GET\r\n\r\n";
 		const char * pc;
@@ -521,6 +543,10 @@ void handle_http_connection(int c)
 
 	switch(mode) {
 	case MODE_CTL:
+		if(0 == strcmp(request_method, "GET")) {
+			response_buffer = build_xml_response("200 OK", ctl_description, &response_len);
+			break;
+		}
 		/* read the body, keep one byte for the terminating '\0' */
 		if(request_len >= sizeof(request_buffer))
 			request_len = sizeof(request_buffer) - 1;

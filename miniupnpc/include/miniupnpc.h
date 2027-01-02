@@ -44,7 +44,7 @@
 /*! \brief software version */
 #define MINIUPNPC_VERSION	"2.3.5"
 /*! \brief C API version */
-#define MINIUPNPC_API_VERSION	21
+#define MINIUPNPC_API_VERSION	22
 
 /*! \brief any (ie system chosen) port */
 #define UPNP_LOCAL_PORT_ANY     0

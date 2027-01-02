@@ -41,6 +41,17 @@ EXPORTS
    UPNP_DeletePinhole
    UPNP_GetFirewallStatus
    UPNP_GetOutboundPinholeTimeout
+; upnpmapping
+   miniupnpc_mappings_new
+   miniupnpc_mappings_free
+   miniupnpc_mappings_setup
+   miniupnpc_mappings_add_port
+   miniupnpc_mappings_update
+   miniupnpc_mappings_delete
+   miniupnpc_mappings_count
+   miniupnpc_mappings_next
+   miniupnpc_mappings_status
+   miniupnpc_mappings_verify
 ; upnperrors
    strupnperror
 ; portlistingparse

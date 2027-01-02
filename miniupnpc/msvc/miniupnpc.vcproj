@@ -189,6 +189,10 @@
 				>
 			</File>
 			<File
+				RelativePath="..\src\upnpmapping.c"
+				>
+			</File>
+			<File
 				RelativePath="..\upnpdev.c"
 				>
 			</File>
@@ -256,6 +260,10 @@
 			</File>
 			<File
 				RelativePath="..\upnpcommands.h"
+				>
+			</File>
+			<File
+				RelativePath="..\include\upnpmapping.h"
 				>
 			</File>
 			<File

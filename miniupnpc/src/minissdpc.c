@@ -455,13 +455,16 @@ parseMSEARCHReply(const char * reply, int size,
 	}
 }
 
-#if defined(CLOCK_MONOTONIC_FAST)
+#if defined(__linux__) && defined(CLOCK_BOOTTIME)
+/* CLOCK_MONOTONIC of Linux stops while the system is suspended */
+#define UPNP_CLOCKID CLOCK_BOOTTIME
+#elif defined(CLOCK_MONOTONIC_FAST)
 #define UPNP_CLOCKID CLOCK_MONOTONIC_FAST
 #elif defined(CLOCK_MONOTONIC)
 #define UPNP_CLOCKID CLOCK_MONOTONIC
 #endif
 
-static int upnp_gettimeofday(struct timeval * tv)
+int upnp_gettimeofday(struct timeval * tv)
 {
 #if defined(_WIN32)
 #if _WIN32_WINNT >= _WIN32_WINNT_VISTA
@@ -499,6 +502,39 @@ static int upnp_gettimeofday(struct timeval * tv)
 #else
 	return gettimeofday(tv, NULL);
 #endif
+}
+
+int upnp_getlocaladdr(int ipv6, char * addr, int len)
+{
+	int ret = 0;
+#ifndef NO_GETADDRINFO
+	struct addrinfo hints, * p;
+	struct sockaddr_storage ss;
+	socklen_t sslen = sizeof(ss);
+	SOCKET s;
+
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = ipv6 ? AF_INET6 : AF_INET;
+	hints.ai_socktype = SOCK_DGRAM;
+	hints.ai_flags = AI_NUMERICHOST;
+	/* documentation addresses, any port: connect() only selects the route */
+	if(getaddrinfo(ipv6 ? "2001:db8::1" : "192.0.2.1", "9", &hints, &p) != 0)
+		return 0;
+	s = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+	if(!ISINVALID(s)) {
+		ret = connect(s, p->ai_addr, MSC_CAST_INT p->ai_addrlen) == 0 &&
+		      getsockname(s, (struct sockaddr *)&ss, &sslen) == 0 &&
+		      getnameinfo((struct sockaddr *)&ss, sslen, addr, len,
+		                  NULL, 0, NI_NUMERICHOST) == 0;
+		closesocket(s);
+	}
+	freeaddrinfo(p);
+#else
+	(void)ipv6;
+	(void)addr;
+	(void)len;
+#endif
+	return ret;
 }
 /* port upnp discover : SSDP protocol */
 #define SSDP_PORT 1900
