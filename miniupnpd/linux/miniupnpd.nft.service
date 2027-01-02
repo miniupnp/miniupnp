@@ -8,11 +8,11 @@ Wants=network-online.target
 Type=notify
 ExecStart=/bin/sh -c 'exec %BINDIR%/miniupnpd -D \
 	-f %CONFIGDIR%/miniupnpd.conf \
-	-p /run/miniupnpd/miniupnpd.pid \
+	-P /run/miniupnpd/miniupnpd.pid \
 	-u "$(systemd-id128 --uuid machine-id)" "$@" \
 ' - $MINIUPNPD_ARGS
-ExecStartPre=%CONFIGDIR%/nft_init.sh
-ExecStopPost=%CONFIGDIR%/nft_removeall.sh
+ExecStartPre=+%CONFIGDIR%/nft_init.sh
+ExecStopPost=+%CONFIGDIR%/nft_removeall.sh
 
 Environment=MINIUPNPD_ARGS=
 EnvironmentFile=-/etc/conf.d/miniupnpd
@@ -21,6 +21,32 @@ StateDirectory=miniupnpd
 RuntimeDirectory=miniupnpd
 ConfigurationDirectory=miniupnpd
 PIDFile=/run/miniupnpd/miniupnpd.pid
+
+# Run the daemon as a temporary user, not as root.
+# The scripts still run as root: their commands start with "+".
+DynamicUser=yes
+# lease_file must be in StateDirectory: DynamicUser= makes the rest read-only.
+# CAP_DAC_READ_SEARCH: read miniupnpd.conf and the HTTPS key, whatever their mode.
+# CAP_SETPCAP: drop the capabilities that are needed only at the start.
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_BROADCAST CAP_NET_RAW CAP_DAC_READ_SEARCH CAP_SETPCAP
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_BROADCAST CAP_NET_RAW CAP_DAC_READ_SEARCH CAP_SETPCAP
+ProtectHome=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target
