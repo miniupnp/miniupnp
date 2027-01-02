@@ -19,6 +19,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#if defined(_WIN32_WINNT) && (_WIN32_WINNT < 0x0501)
+#include <wspiapi.h>	/* getaddrinfo() before Windows XP */
+#endif
 #include <io.h>
 #include <iphlpapi.h>
 #include "win32_snprintf.h"
@@ -42,6 +45,17 @@ static const IN6_ADDR in6addr_any_init = {0};
 #endif
 #if !defined(_WIN32_WINNT_VISTA)
 #define _WIN32_WINNT_VISTA 0x0600
+#endif
+#if defined(_WIN32_WINNT) && (_WIN32_WINNT < 0x0501)
+#ifndef IPPROTO_IPV6
+/* hidden by the Windows SDK when targeting Windows 2000 and older */
+#define IPPROTO_IPV6 41
+#endif
+#if _WIN32_WINNT < 0x0500
+/* with Windows 9x and NT 4.0, setting the IPv4 multicast options
+ * fails with WSAEINVAL if the socket is not bound */
+#define SET_MULTICAST_OPTIONS_AFTER_BIND
+#endif
 #endif
 #endif /* _WIN32 */
 #if defined(__amigaos__) || defined(__amigaos4__)
@@ -580,7 +594,9 @@ ssdpDiscoverDevices(const char * const deviceTypes[],
 		p->sin6_family = AF_INET6;
 		if(localport > 0 && localport < 65536)
 			p->sin6_port = htons((unsigned short)localport);
+#if !defined(_WIN32_WINNT) || (_WIN32_WINNT >= 0x0501)	/* in6addr_any is not available before Windows XP */
 		p->sin6_addr = in6addr_any; /* in6addr_any is not available with MinGW32 3.4.2 */
+#endif
 	} else {
 		struct sockaddr_in * p = (struct sockaddr_in *)&sockudp_r;
 		p->sin_family = AF_INET;
@@ -588,13 +604,44 @@ ssdpDiscoverDevices(const char * const deviceTypes[],
 			p->sin_port = htons((unsigned short)localport);
 		p->sin_addr.s_addr = INADDR_ANY;
 	}
-#ifdef _WIN32
+#if defined(_WIN32) && !(defined(_WIN32_WINNT) && (_WIN32_WINNT < 0x0500))
 /* This code could help us to use the right Network interface for
- * SSDP multicast traffic */
+ * SSDP multicast traffic.
+ * GetBestInterface() is not implemented in Windows NT 4.0 and Windows 95
+ * has no iphlpapi.dll, so let Winsock choose before Windows 2000 */
 /* Get IP associated with the index given in the ip_forward struct
  * in order to give this ip to setsockopt(sudp, IPPROTO_IP, IP_MULTICAST_IF) */
 	if(!ipv6) {
 		DWORD ifbestidx;
+#if defined(_WIN32_WINNT) && (_WIN32_WINNT < 0x0501)
+		/* GetAdaptersAddresses() is not available before Windows XP */
+		if (GetBestInterface(inet_addr("223.255.255.255"), &ifbestidx) == NO_ERROR) {
+			PMIB_IPADDRTABLE pTable = NULL;
+			ULONG tableSize = 0;
+
+			if (GetIpAddrTable(NULL, &tableSize, FALSE) == ERROR_INSUFFICIENT_BUFFER) {
+				pTable = (PMIB_IPADDRTABLE) HeapAlloc(GetProcessHeap(), 0, tableSize);
+			}
+			if (pTable != NULL) {
+				if (GetIpAddrTable(pTable, &tableSize, FALSE) == NO_ERROR) {
+					DWORD i;
+					for (i = 0; i < pTable->dwNumEntries; i++) {
+						if (pTable->table[i].dwIndex == ifbestidx && pTable->table[i].dwAddr != INADDR_ANY) {
+							/* Set the address of this interface to be used */
+							struct in_addr mc_if;
+							mc_if.s_addr = pTable->table[i].dwAddr;
+							if(setsockopt(sudp, IPPROTO_IP, IP_MULTICAST_IF, (const char *)&mc_if, sizeof(mc_if)) < 0) {
+								PRINT_SOCKET_ERROR("setsockopt");
+							}
+							((struct sockaddr_in *)&sockudp_r)->sin_addr = mc_if;
+							break;
+						}
+					}
+				}
+				HeapFree(GetProcessHeap(), 0, pTable);
+			}
+		}
+#else /* _WIN32_WINNT < 0x0501 */
 #if _WIN32_WINNT >= _WIN32_WINNT_VISTA
 		// While we don't need IPv6 support, the IPv4 only function is not available in UWP apps.
 		SOCKADDR_IN destAddr;
@@ -686,6 +733,7 @@ ssdpDiscoverDevices(const char * const deviceTypes[],
 				pAddresses = NULL;
 			}
 		}
+#endif /* _WIN32_WINNT < 0x0501 */
 	}
 #endif	/* _WIN32 */
 
@@ -713,6 +761,7 @@ ssdpDiscoverDevices(const char * const deviceTypes[],
 			PRINT_SOCKET_ERROR("setsockopt(IPV6_MULTICAST_HOPS,...)");
 		}
 	} else {
+#ifndef SET_MULTICAST_OPTIONS_AFTER_BIND
 #ifdef _WIN32
 		if(setsockopt(sudp, IPPROTO_IP, IP_MULTICAST_TTL, (const char *)&_ttl, sizeof(_ttl)) < 0)
 #else  /* _WIN32 */
@@ -722,6 +771,7 @@ ssdpDiscoverDevices(const char * const deviceTypes[],
 			/* not a fatal error */
 			PRINT_SOCKET_ERROR("setsockopt(IP_MULTICAST_TTL,...)");
 		}
+#endif /* #ifndef SET_MULTICAST_OPTIONS_AFTER_BIND */
 	}
 
 	if(multicastif && multicastif[0] != '\0')
@@ -765,10 +815,12 @@ ssdpDiscoverDevices(const char * const deviceTypes[],
 			if(mc_if.s_addr != INADDR_NONE)
 			{
 				((struct sockaddr_in *)&sockudp_r)->sin_addr.s_addr = mc_if.s_addr;
+#ifndef SET_MULTICAST_OPTIONS_AFTER_BIND
 				if(setsockopt(sudp, IPPROTO_IP, IP_MULTICAST_IF, (const char *)&mc_if, sizeof(mc_if)) < 0)
 				{
 					PRINT_SOCKET_ERROR("setsockopt IP_MULTICAST_IF");
 				}
+#endif
 			} else {
 				/* was not an ip address, try with an interface name */
 #ifndef _WIN32
@@ -825,6 +877,22 @@ ssdpDiscoverDevices(const char * const deviceTypes[],
 		PRINT_SOCKET_ERROR("bind");
 		goto close_and_return;
 	}
+
+#ifdef SET_MULTICAST_OPTIONS_AFTER_BIND
+	if(!ipv6) {
+		struct in_addr mc_if = ((struct sockaddr_in *)&sockudp_r)->sin_addr;
+		if(setsockopt(sudp, IPPROTO_IP, IP_MULTICAST_TTL, (const char *)&_ttl, sizeof(_ttl)) < 0)
+		{
+			/* not a fatal error */
+			PRINT_SOCKET_ERROR("setsockopt(IP_MULTICAST_TTL,...)");
+		}
+		if(mc_if.s_addr != INADDR_ANY &&
+		   setsockopt(sudp, IPPROTO_IP, IP_MULTICAST_IF, (const char *)&mc_if, sizeof(mc_if)) < 0)
+		{
+			PRINT_SOCKET_ERROR("setsockopt IP_MULTICAST_IF");
+		}
+	}
+#endif /* #ifdef SET_MULTICAST_OPTIONS_AFTER_BIND */
 
 	if(error)
 		*error = MINISSDPC_SUCCESS;
